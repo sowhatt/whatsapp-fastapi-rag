@@ -21,7 +21,7 @@ MODULES = {
     "returns": ("Retours", "checkout", False, "Suivez les retours et l’état du matériel."),
     "deposits": ("Cautions", "payments", False, "Suivez les cautions de vos locations."),
     "more": ("Plus", None, True, "Tous vos espaces de travail."),
-    "profile": ("Profil", None, True, "L’identité de votre boutique."),
+    "profile": ("Ma boutique", None, True, "Nom, couleur et contact de votre vitrine."),
     "settings": ("Paramètres", None, True, "Installation et notifications sur cet appareil."),
 }
 VERTICALS = {

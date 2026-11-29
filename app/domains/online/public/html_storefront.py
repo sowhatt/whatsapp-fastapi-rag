@@ -4,9 +4,10 @@ import json
 import re
 from html import escape
 from typing import Any
+from urllib.parse import quote
 
 # Change à chaque évolution du CSS/JS de la vitrine : contourne le cache navigateur (1 h).
-ASSET_VERSION = "20261129"
+ASSET_VERSION = "20261130"
 _HEX_COLOR = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
 
@@ -27,7 +28,7 @@ def _theme_style(store: dict[str, Any]) -> str:
     brand = _color(store.get("primary_color"), "#171717")
     accent = _color(store.get("accent_color"), "#1a7f37")
     on_brand = "#111111" if _is_light(brand) else "#ffffff"
-    return f"<style>:root{{--brand:{brand};--accent:{accent};--on-brand:{on_brand}}}</style>"
+    return f"<style>:root{{--brand:{brand};--accent:{accent};--on-brand:{on_brand}}}</style>" + _favicon(store)
 
 
 def _money(value: int | None, currency: str) -> str:
@@ -55,6 +56,23 @@ def _badge(product: dict[str, Any]) -> str:
     return f'<span class="badge badge-{tone}">{label}</span>'
 
 
+def _whatsapp_url(store: dict[str, Any], message: str) -> str | None:
+    """Lien wa.me vers le numéro publié par le commerçant ; None s'il n'en a pas publié."""
+    digits = "".join(ch for ch in str(store.get("contact_whatsapp") or "") if ch.isdigit())
+    if not 8 <= len(digits) <= 15:
+        return None
+    return f"https://wa.me/{digits}?text={quote(message, safe='')}"
+
+
+def _favicon(store: dict[str, Any]) -> str:
+    """Icône d'onglet : initiale de la boutique sur sa couleur (évite aussi le 404 /favicon.ico)."""
+    brand = _color(store.get("primary_color"), "#171717")
+    initial = escape(str(store.get("display_name") or "").strip()[:1].upper() or "W")
+    svg = (f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='{brand}'/>"
+           f"<text x='32' y='44' font-size='34' font-family='sans-serif' font-weight='700' text-anchor='middle' fill='#fff'>{initial}</text></svg>")
+    return f'<link rel="icon" href="data:image/svg+xml,{quote(svg, safe="")}">'
+
+
 def _info_band(store: dict[str, Any]) -> str:
     """Infos pratiques en tête de vitrine : retrait, livraison, paiement, adresse."""
     capabilities = set(store.get("capabilities") or [])
@@ -69,6 +87,9 @@ def _info_band(store: dict[str, Any]) -> str:
     if where:
         items.append(where)
     pills = "".join(f"<li>{escape(str(item))}</li>" for item in items)
+    chat = _whatsapp_url(store, f"Bonjour {store.get('display_name') or ''}, j'ai une question sur votre boutique.")
+    if chat:
+        pills += f'<li class="info-chat"><a href="{escape(chat, quote=True)}" rel="noopener" target="_blank">💬 Nous écrire sur WhatsApp</a></li>'
     return f'<ul class="info-band" aria-label="Informations pratiques">{pills}</ul>'
 
 
@@ -204,12 +225,14 @@ def render_product_page(*, store: dict[str, Any], product: dict[str, Any], base_
     initial = escape(str(product.get("name") or "").strip()[:1].upper() or "·")
     image_html = f'<img class="detail-image" src="{escape(image, quote=True)}" alt="{escape(str(product["name"]), quote=True)}">' if image else f'<div class="detail-placeholder" role="img" aria-label="Photo bientôt disponible"><span>{initial}</span></div>'
     disabled = "" if product.get("available") and price is not None else "disabled"
+    ask_url = _whatsapp_url(store, f"Bonjour, je suis intéressé(e) par « {product.get('name') or ''} » ({canonical}).")
+    ask = f'<a class="ask-whatsapp" href="{escape(ask_url, quote=True)}" rel="noopener" target="_blank">💬 Poser une question sur WhatsApp</a>' if ask_url else ""
     return f'''<!doctype html>
 <html lang="fr">
 <head>{_head(title, description, canonical, image, json_ld, _theme_style(store))}</head>
 <body data-store-slug="{escape(slug, quote=True)}">
 <header class="store-header"><div class="header-inner"><a class="back-link" href="/shop/{escape(slug)}">← Boutique</a><div class="store-name">{escape(str(store.get("display_name") or ""))}</div><button id="cart-button" class="cart-button">Panier <span id="cart-count">0</span></button></div></header>
-<main class="product-detail"><div class="detail-media">{image_html}</div><div class="detail-content"><h1>{escape(str(product.get("name") or ""))}</h1><div class="detail-price">{escape(_money(price, currency))}</div><div class="detail-stock">{_badge(product)}{'<p class="stock-note">Quantité limitée : le commerçant confirme votre commande avant préparation.</p>' if _availability_state(product) == "low_stock" else ""}</div><p>{escape(str(product.get("description") or ""))}</p><button class="add-to-cart primary-action" data-product-id="{int(product["id"])}" {disabled}>Ajouter au panier</button></div></main>
+<main class="product-detail"><div class="detail-media">{image_html}</div><div class="detail-content"><h1>{escape(str(product.get("name") or ""))}</h1><div class="detail-price">{escape(_money(price, currency))}</div><div class="detail-stock">{_badge(product)}{'<p class="stock-note">Quantité limitée : le commerçant confirme votre commande avant préparation.</p>' if _availability_state(product) == "low_stock" else ""}</div><p>{escape(str(product.get("description") or ""))}</p><button class="add-to-cart primary-action" data-product-id="{int(product["id"])}" {disabled}>Ajouter au panier</button>{ask}</div></main>
 {_FOOTER}
 {_CART_BAR}
 <div id="toast" class="toast" hidden></div>

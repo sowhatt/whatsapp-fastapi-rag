@@ -10,6 +10,7 @@ from app.domains.online.internal.order_service import get_order, list_orders, or
 from app.domains.online.internal.payment_service import update_payment_status
 from app.domains.online.internal.order_models import OnlineOrder
 from app.domains.online.internal.catalog_service import publish_product, unpublish_product
+from app.domains.online.internal.store_settings import store_profile_view, update_store_profile
 from app.domains.online.internal.stock_settings import (
     _UNSET, read_stock_settings, update_product_stock_settings,
 )
@@ -126,6 +127,32 @@ def orders(limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0),
     rows = list_orders(merchant_id=ctx.identity.merchant_id, db=ctx.db, limit=limit, offset=offset)
     total = ctx.db.query(OnlineOrder).filter(OnlineOrder.merchant_id == ctx.identity.merchant_id).count()
     return {"items": [order_projection(row) for row in rows], "has_more": offset + len(rows) < total}
+
+
+class StoreProfilePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    display_name: str | None = None
+    description: str | None = None
+    primary_color: str | None = None
+    contact_whatsapp: str | None = None
+    address: str | None = None
+    city: str | None = None
+
+
+@router.get("/store")
+def store_profile(ctx: MerchantContext = Depends(merchant_context)):
+    return store_profile_view(ctx.store)
+
+
+@router.put("/store")
+def update_store(payload: StoreProfilePayload, ctx: MerchantContext = Depends(merchant_context)):
+    """Le commerçant règle l'apparence et le contact de sa vitrine (liste fermée de champs)."""
+    try:
+        update_store_profile(store=ctx.store, fields=payload.model_dump(include=payload.model_fields_set), db=ctx.db)
+    except ValueError as exc:
+        ctx.db.rollback()
+        raise HTTPException(400, str(exc)) from None
+    return store_profile_view(ctx.store)
 
 
 @router.get("/notifications")

@@ -1,0 +1,47 @@
+import {el} from '../components/ui.js';
+import {api} from '../api.js';
+
+const FIELDS = ['display_name', 'description', 'contact_whatsapp', 'address', 'city'];
+
+export function shopSettingsView(initial) {
+  let data = initial; let message = ''; let ok = false; let saving = false;
+  const form = {}; FIELDS.forEach(k => { form[k] = data[k] || ''; }); form.primary_color = data.primary_color || '';
+  const root = el('section', {});
+  const preview = el('div', {class:'shop-preview', 'aria-hidden':'true'});
+  function paint() {
+    preview.style.background = form.primary_color || '#171717';
+    preview.replaceChildren(el('strong', {}, form.display_name || 'Ma boutique'), el('span', {}, form.description || 'Votre description apparaîtra ici.'));
+  }
+  function field(key, label, {multiline = false, hint = '', type = 'text', max = 150, mode} = {}) {
+    const input = el(multiline ? 'textarea' : 'input', {id:`f-${key}`, maxlength:String(max), ...(multiline ? {rows:'3'} : {type}), ...(mode ? {inputmode:mode} : {})});
+    input.value = form[key];
+    input.addEventListener('input', () => { form[key] = input.value; paint(); });
+    return el('div', {class:'field'}, el('label', {for:`f-${key}`}, label), input, hint ? el('p', {class:'muted'}, hint) : null);
+  }
+  async function save(event) {
+    event.preventDefault(); if (saving) return;
+    saving = true; message = ''; draw();
+    try { data = await api('/store', {method:'PUT', body:JSON.stringify(form)}); ok = true; message = 'Vos réglages sont enregistrés. Votre vitrine est à jour.'; }
+    catch (error) { ok = false; message = error.message; }
+    saving = false; draw();
+  }
+  function draw() {
+    const swatches = el('div', {class:'swatches', role:'radiogroup', 'aria-label':'Couleur de la boutique'}, data.palette.map(c =>
+      el('button', {type:'button', class:`swatch${form.primary_color === c.value ? ' on' : ''}`, role:'radio', 'aria-checked':String(form.primary_color === c.value),
+        'aria-label':c.label, style:`background:${c.value}`, onclick:() => { form.primary_color = c.value; draw(); }})));
+    root.replaceChildren(el('p', {class:'eyebrow'}, 'VOTRE VITRINE'), el('h1', {}, 'Ma boutique'),
+      el('p', {class:'intro'}, 'Ce que vos clients voient en ouvrant votre lien.'), preview,
+      el('form', {class:'panel shop-form', onsubmit:save},
+        field('display_name', 'Nom de la boutique'),
+        field('description', 'Description', {multiline:true, max:500, hint:'Une ou deux phrases pour présenter votre boutique.'}),
+        el('div', {class:'field'}, el('span', {class:'label'}, 'Couleur'), swatches),
+        field('contact_whatsapp', 'Numéro WhatsApp pour vos clients', {type:'tel', mode:'tel', max:20, hint:'Avec l’indicatif, par exemple +229 01 97 00 00 00. Laissez vide pour ne pas afficher de bouton WhatsApp.'}),
+        field('address', 'Adresse', {max:300}), field('city', 'Ville', {max:120}),
+        message ? el('p', {role:ok ? 'status' : 'alert', class:ok ? 'form-ok' : 'form-error'}, message) : null,
+        el('button', {type:'submit', class:'primary', ...(saving ? {disabled:''} : {})}, saving ? 'Enregistrement…' : 'Enregistrer')),
+      el('a', {class:'secondary', href:data.public_path, target:'_blank', rel:'noopener'}, 'Voir ma vitrine'));
+    paint();
+  }
+  draw();
+  return root;
+}

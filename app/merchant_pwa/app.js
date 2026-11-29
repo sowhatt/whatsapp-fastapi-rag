@@ -7,6 +7,7 @@ import {home} from './views/home.js';
 import {orders} from './views/orders.js';
 import {notifications} from './views/notifications.js';
 import {catalogView} from './views/catalog.js';
+import {shopSettingsView} from './views/shop-settings.js';
 import {moduleView} from './views/module-placeholder.js';
 let revision = 0;
 async function render() {
@@ -32,6 +33,7 @@ async function render() {
       view = orders(await api(`/orders${query}`), page, !!id);
     } else if (module?.enabled && module.key === 'catalog') view = catalogView(await api('/catalog'));
     else if (module?.enabled && module.key === 'notifications') view = notifications(await api('/notifications'), render);
+    else if (module?.enabled && module.key === 'profile') view = shopSettingsView(await api('/store'));
     else view = moduleView(module, bootstrap);
     if (current !== revision) return;
     content.replaceChildren(view); content.removeAttribute('aria-busy');

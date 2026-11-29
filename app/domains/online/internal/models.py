@@ -44,6 +44,9 @@ class OnlineStore(Base):
     latitude: Mapped[str | None] = mapped_column(String(40), nullable=True)
     longitude: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
+    # Numéro WhatsApp publié sur la vitrine : opt-in du commerçant, jamais déduit du compte.
+    contact_whatsapp: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
     # Pont stock Shop -> Online : boutique de préparation, tampon et seuil "dernières unités".
     fulfilment_shop_id: Mapped[int | None] = mapped_column(ForeignKey("shops.id"), nullable=True)
     stock_buffer: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")

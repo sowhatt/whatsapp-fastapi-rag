@@ -742,3 +742,13 @@ main:focus {
 .daily { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .step { width:44px; min-height:44px; border:1px solid var(--green); border-radius:10px; background:#fff; color:var(--green); font-size:20px; cursor:pointer; }
 .form-error { color:#9b1c1c; font-weight:600; }
+.shop-preview { border-radius:16px; color:#fff; padding:20px; margin-bottom:18px; display:flex; flex-direction:column; gap:6px; }
+.shop-preview strong { font-size:20px; }
+.shop-preview span { font-size:14px; opacity:.9; }
+.shop-form .field { display:flex; flex-direction:column; gap:6px; margin-bottom:16px; }
+.shop-form label,.shop-form .label { font-weight:650; font-size:14px; }
+.shop-form input,.shop-form textarea { font:inherit; min-height:44px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; width:100%; }
+.swatches { display:flex; flex-wrap:wrap; gap:10px; }
+.swatch { width:44px; height:44px; border-radius:50%; border:3px solid #fff; box-shadow:0 0 0 1px var(--line); cursor:pointer; }
+.swatch.on { box-shadow:0 0 0 3px var(--green); }
+.form-ok { color:var(--green); font-weight:600; }

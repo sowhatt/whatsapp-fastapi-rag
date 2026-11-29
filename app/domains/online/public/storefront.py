@@ -47,6 +47,7 @@ def _store_payload(store) -> dict[str, Any]:
         "postal_code": store.postal_code,
         "latitude": store.latitude,
         "longitude": store.longitude,
+        "contact_whatsapp": store.contact_whatsapp,
     }
 
 
