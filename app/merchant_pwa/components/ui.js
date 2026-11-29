@@ -33,10 +33,18 @@ export function errorState(error, retry) {
     el('p', {}, auth ? 'Ouvrez le lien de connexion reçu par WhatsApp pour accéder à votre espace. Vos données restent protégées.' : error.message),
     el('button', {class:'primary', onclick:retry}, auth ? 'Vérifier la connexion' : 'Réessayer'));
 }
+// L'API renvoie des dates UTC sans fuseau (« 2026-11-28T22:28:51 ») : on les lit comme UTC.
+export function orderDate(value) {
+  if (!value) return '';
+  const date = new Date(/(Z|[+-]\d\d:?\d\d)$/i.test(value) ? value : `${value}Z`);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('fr-FR', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}).format(date);
+}
 export function orderCards(rows) {
   if (!rows.length) return empty('Aucune commande pour le moment', 'Vos prochaines commandes apparaîtront ici.');
   return el('div', {class:'order-list'}, rows.map(row => el('a', {class:'order-card', href:row.href},
-    el('div', {}, el('strong', {}, row.reference), el('p', {}, row.payment_label)),
+    el('div', {}, el('strong', {}, row.reference), el('p', {}, row.payment_label),
+      row.created_at ? el('p', {class:'muted'}, `Reçue le ${orderDate(row.created_at)}`) : null),
     el('div', {class:'order-total'}, el('span', {class:'pill'}, row.status_label),
       el('strong', {}, new Intl.NumberFormat('fr-FR', {style:'currency', currency:row.currency}).format(row.total))))));
 }
