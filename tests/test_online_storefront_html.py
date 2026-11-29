@@ -116,3 +116,35 @@ def test_storefront_assets_wire_stepper_and_rayons():
     from app.domains.online.public.storefront_assets import STOREFRONT_CSS, STOREFRONT_JS
     assert "function syncCards" in STOREFRONT_JS and ".qty-plus" in STOREFRONT_JS and ".rayon" in STOREFRONT_JS
     assert "[hidden]{display:none!important}" in STOREFRONT_CSS and ".badge-low" in STOREFRONT_CSS
+
+
+def test_store_theme_uses_valid_brand_color_only():
+    html = render_store_page(store=_store(primary_color="#0f766e", accent_color="#f59e0b"), products=[], base_url="https://w.test")
+    assert "--brand:#0f766e" in html and "--accent:#f59e0b" in html and "--on-brand:#ffffff" in html
+    hostile = render_store_page(store=_store(primary_color="red;}</style><script>alert(1)</script>"), products=[], base_url="https://w.test")
+    assert "<script>alert(1)" not in hostile
+    assert "--brand:#171717" in hostile  # retombe sur la couleur par défaut
+
+
+def test_light_brand_color_gets_dark_text():
+    html = render_store_page(store=_store(primary_color="#fde047"), products=[], base_url="https://w.test")
+    assert "--on-brand:#111111" in html and "hero-light" in html
+
+
+def test_store_page_has_hero_banner_cart_bar_and_versioned_assets():
+    html = render_store_page(
+        store=_store(banner_url="https://cdn.example/banner.jpg", description="Épicerie à Cotonou", city="Cotonou"),
+        products=[{"id": 1, "name": "Riz", "price": 100, "available": True}], base_url="https://w.test",
+    )
+    assert 'class="hero has-banner"' in html and 'class="hero-img" src="https://cdn.example/banner.jpg"' in html
+    assert "Épicerie à Cotonou" in html and "1 produit" in html
+    assert 'id="cart-bar"' in html and "storefront.css?v=" in html and "storefront.js?v=" in html
+    assert html.count("<h1>") == 1  # un seul titre principal (SEO)
+
+
+def test_product_without_photo_shows_initial_not_link_text():
+    html = render_store_page(
+        store=_store(), base_url="https://w.test",
+        products=[{"id": 1, "name": "riz parfumé", "price": 100, "available": True}],
+    )
+    assert 'class="product-placeholder"' in html and "<span>R</span>" in html

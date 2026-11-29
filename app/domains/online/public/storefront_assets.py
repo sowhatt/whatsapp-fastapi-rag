@@ -21,6 +21,31 @@ STOREFRONT_CSS = r'''
 .stock-note{margin:10px 0 0;font-size:.9rem;color:#8a5a00}
 .qty-stepper{display:flex;align-items:center;justify-content:space-between;border:1.5px solid #111;border-radius:12px;overflow:hidden}.qty-stepper button{border:0;background:#111;color:#fff;width:46px;height:44px;font-size:1.25rem;font-weight:700;cursor:pointer}.qty-stepper button:disabled{opacity:.5}.qty-value{font-weight:800;min-width:34px;text-align:center}
 @media(max-width:520px){.info-band{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.info-band::-webkit-scrollbar{display:none}.info-band li{white-space:nowrap}.qty-stepper button{height:46px}}
+
+/* ---- v2 : habillage mobile d'abord (couleurs de la boutique via --brand / --on-brand) ---- */
+:root{--brand:#171717;--accent:#1a7f37;--on-brand:#fff}
+:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+.header-inner{padding:10px 20px}.store-logo{width:40px;height:40px;border-radius:12px}
+.store-name{font-weight:800;font-size:1.05rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cart-button,.add-to-cart,.primary-action,.checkout-submit,.catalog-toolbar button,.qty-stepper button,.rayon.active{background:var(--brand);color:var(--on-brand)}
+.rayon.active{border-color:var(--brand)}.qty-stepper{border-color:var(--brand)}.qty-value{color:var(--ink,#171717)}
+.hero{position:relative;display:flex;align-items:flex-end;min-height:150px;margin:0 0 18px;border-radius:22px;overflow:hidden;color:var(--on-brand);background:var(--brand);background:linear-gradient(135deg,var(--brand),color-mix(in srgb,var(--brand) 62%,#000))}
+.hero-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.hero.has-banner{min-height:190px;color:#fff}.hero.has-banner::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(0,0,0,.66),rgba(0,0,0,.08))}
+.hero-body{position:relative;z-index:1;padding:20px 22px;max-width:760px}.hero h1{margin:0 0 6px;font-size:1.65rem;line-height:1.1}
+.hero-desc{margin:0 0 8px;opacity:.95;line-height:1.45}.hero-meta{margin:0;font-size:.86rem;opacity:.85}
+.product-placeholder,.detail-placeholder{background:linear-gradient(135deg,#f4f4f1,#e8e8e3);color:#b9b9b1;font-size:2.8rem;font-weight:800;text-decoration:none}
+.product-card{transition:box-shadow .15s ease,transform .15s ease}.product-card:hover{box-shadow:0 10px 26px rgba(0,0,0,.09);transform:translateY(-2px)}
+.product-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.7em;line-height:1.35}
+.catalog-empty{grid-column:1/-1;padding:40px 12px;text-align:center;color:#777}
+.cart-bar{position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:20;display:none;align-items:center;justify-content:space-between;gap:10px;border:0;border-radius:16px;padding:14px 16px;background:var(--brand);color:var(--on-brand);font:inherit;font-weight:750;box-shadow:0 10px 30px rgba(0,0,0,.28);cursor:pointer}
+.store-footer{padding:26px 16px 40px;text-align:center;color:#999;font-size:.8rem}
+@media(max-width:700px){.cart-bar:not([hidden]){display:flex}.store-main{padding-bottom:96px}.toast{bottom:88px}.store-footer{padding-bottom:96px}.hero{border-radius:18px;min-height:130px}.hero.has-banner{min-height:170px}.hero h1{font-size:1.4rem}.hero-body{padding:16px 18px}.info-band{-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}.product-meta{margin:8px 0}}
+.product-image,.product-image *,.detail-media *{text-decoration:none}.product-placeholder span,.detail-placeholder span{color:#b9b9b1}
+.catalog-toolbar input{min-width:0}.catalog-toolbar button{flex:none}
+.back-link,.cart-button{white-space:nowrap}.store-header .back-link{flex:none}
+.on-home .store-name{opacity:0;transition:opacity .2s ease}.past-hero .on-home .store-name{opacity:1}
+@media(prefers-reduced-motion:reduce){.product-card{transition:none}.product-card:hover{transform:none}}
 '''
 
 STOREFRONT_JS = r'''
@@ -160,6 +185,7 @@ STOREFRONT_JS = r'''
       if(!response.ok)throw new Error(await problem(response,"Impossible de créer la commande."));
       var order=await response.json();
       localStorage.removeItem(tokenKey);currentCart=null;if(count)count.textContent="0";
+      updateBar();
       var trackingUrl="/shop/"+encodeURIComponent(slug)+"/order/"+encodeURIComponent(order.reference)+"?phone="+encodeURIComponent(payload.customer_phone);
       document.getElementById("cart-body").innerHTML='<div class="order-success"><strong>Commande enregistrée</strong><div class="order-reference">'+esc(order.reference)+'</div><div>Total : '+money(order.total,order.currency)+'</div><div>Statut : '+esc(order.status_label||order.status)+'</div><div>Paiement : '+esc(order.payment_status_label||order.payment_status)+'</div><p><a href="'+esc(trackingUrl)+'">Suivre ma commande</a></p></div>';
       document.getElementById("cart-footer").innerHTML="";
@@ -168,6 +194,7 @@ STOREFRONT_JS = r'''
 
 
   function syncCards(){
+    updateBar();
     document.querySelectorAll(".card-actions").forEach(function(box){
       var id=Number(box.dataset.productId);
       var item=(currentCart&&currentCart.items||[]).find(function(x){return x.product_id===id;});
@@ -177,6 +204,16 @@ STOREFRONT_JS = r'''
       add.hidden=qty>0;step.hidden=qty<=0;
       step.querySelector(".qty-value").textContent=String(qty);
     });
+  }
+  function updateBar(){
+    var bar=document.getElementById("cart-bar");
+    if(!bar)return;
+    var qty=currentCart?Number(currentCart.quantity_total||0):0;
+    bar.hidden=qty<=0;
+    if(qty>0){
+      document.getElementById("cart-bar-count").textContent=qty+(qty>1?" articles":" article");
+      document.getElementById("cart-bar-total").textContent=money(currentCart.subtotal,currentCart.currency);
+    }
   }
   var _loadCart=loadCart;loadCart=async function(){try{return await _loadCart();}finally{syncCards();}};
   var _setQuantity=setQuantity;setQuantity=async function(productId,quantity){var cart=await _setQuantity(productId,quantity);syncCards();return cart;};
@@ -216,6 +253,12 @@ STOREFRONT_JS = r'''
 
   var cartButton=document.getElementById("cart-button");
   if(cartButton)cartButton.addEventListener("click",openDrawer);
+  var hero=document.querySelector(".hero");
+  if(hero&&"IntersectionObserver" in window){
+    new IntersectionObserver(function(entries){document.body.classList.toggle("past-hero",!entries[0].isIntersecting);}).observe(hero);
+  }
+  var cartBar=document.getElementById("cart-bar");
+  if(cartBar)cartBar.addEventListener("click",openDrawer);
   loadCart().catch(function(){});
 })();
 '''

@@ -1,8 +1,33 @@
 from __future__ import annotations
 
 import json
+import re
 from html import escape
 from typing import Any
+
+# Change à chaque évolution du CSS/JS de la vitrine : contourne le cache navigateur (1 h).
+ASSET_VERSION = "20261129"
+_HEX_COLOR = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+
+
+def _color(value: Any, default: str) -> str:
+    return value if isinstance(value, str) and _HEX_COLOR.match(value) else default
+
+
+def _is_light(color: str) -> bool:
+    hex_value = color.lstrip("#")
+    if len(hex_value) == 3:
+        hex_value = "".join(ch * 2 for ch in hex_value)
+    red, green, blue = (int(hex_value[i:i + 2], 16) for i in (0, 2, 4))
+    return (0.299 * red + 0.587 * green + 0.114 * blue) > 160
+
+
+def _theme_style(store: dict[str, Any]) -> str:
+    """Couleurs de la boutique, validées (jamais de CSS libre venant de la base)."""
+    brand = _color(store.get("primary_color"), "#171717")
+    accent = _color(store.get("accent_color"), "#1a7f37")
+    on_brand = "#111111" if _is_light(brand) else "#ffffff"
+    return f"<style>:root{{--brand:{brand};--accent:{accent};--on-brand:{on_brand}}}</style>"
 
 
 def _money(value: int | None, currency: str) -> str:
@@ -62,7 +87,7 @@ def _rayons(products: list[dict[str, Any]]) -> str:
     return f'<nav class="rayons" aria-label="Rayons">{chips}</nav>'
 
 
-def _head(title: str, description: str, canonical: str, image_url: str | None, json_ld: dict) -> str:
+def _head(title: str, description: str, canonical: str, image_url: str | None, json_ld: dict, theme: str = "") -> str:
     image_meta = f'<meta property="og:image" content="{escape(image_url, quote=True)}">' if image_url else ""
     structured = '<script type="application/ld+json">' + json.dumps(json_ld, ensure_ascii=False) + '</script>'
     return f'''
@@ -77,8 +102,32 @@ def _head(title: str, description: str, canonical: str, image_url: str | None, j
 <meta property="og:url" content="{escape(canonical, quote=True)}">
 {image_meta}
 {structured}
-<link rel="stylesheet" href="/shop/assets/storefront.css">
+<meta name="theme-color" content="#ffffff">
+<link rel="stylesheet" href="/shop/assets/storefront.css?v={ASSET_VERSION}">
+{theme}
 '''
+
+
+def _hero(store: dict[str, Any], count: int) -> str:
+    name = escape(str(store.get("display_name") or "Boutique"))
+    banner = store.get("banner_url")
+    img = f'<img class="hero-img" src="{escape(banner, quote=True)}" alt="">' if banner else ""
+    description = store.get("description")
+    desc_html = f'<p class="hero-desc">{escape(str(description))}</p>' if description else ""
+    where = ", ".join(x for x in (store.get("address"), store.get("city")) if x)
+    meta = [f"{count} produit{'s' if count > 1 else ''}"] if count else []
+    if where:
+        meta.append(where)
+    meta_html = f'<p class="hero-meta">{escape(" · ".join(meta))}</p>' if meta else ""
+    classes = "hero" + (" has-banner" if banner else "") + (" hero-light" if not banner and _is_light(_color(store.get("primary_color"), "#171717")) else "")
+    return f'<section class="{classes}">{img}<div class="hero-body"><h1>{name}</h1>{desc_html}{meta_html}</div></section>'
+
+
+_CART_BAR = (
+    '<button id="cart-bar" class="cart-bar" type="button" hidden>'
+    '<span id="cart-bar-count"></span><span>Voir le panier</span><strong id="cart-bar-total"></strong></button>'
+)
+_FOOTER = '<footer class="store-footer">Boutique propulsée par <strong>Whatzabi</strong></footer>'
 
 
 def render_store_page(*, store: dict[str, Any], products: list[dict[str, Any]], base_url: str) -> str:
@@ -101,7 +150,8 @@ def render_store_page(*, store: dict[str, Any], products: list[dict[str, Any]], 
         if image:
             image_html = f'<img src="{escape(image, quote=True)}" alt="{escape(str(product["name"]), quote=True)}" loading="lazy">'
         else:
-            image_html = '<div class="product-placeholder">Photo bientôt disponible</div>'
+            initial = escape(str(product["name"]).strip()[:1].upper() or "·")
+            image_html = f'<div class="product-placeholder" role="img" aria-label="Photo bientôt disponible"><span>{initial}</span></div>'
         disabled = "" if product.get("available") and product.get("price") is not None else "disabled"
         category = escape(str(product.get("category") or ""), quote=True)
         cards.append(f'''
@@ -124,17 +174,20 @@ def render_store_page(*, store: dict[str, Any], products: list[dict[str, Any]], 
     logo_html = f'<img class="store-logo" src="{escape(logo, quote=True)}" alt="Logo">' if logo else ""
     return f'''<!doctype html>
 <html lang="fr">
-<head>{_head(title, description, canonical, store.get("banner_url") or logo, json_ld)}</head>
+<head>{_head(title, description, canonical, store.get("banner_url") or logo, json_ld, _theme_style(store))}</head>
 <body data-store-slug="{escape(slug, quote=True)}">
-<header class="store-header"><div class="header-inner">{logo_html}<div><h1>{escape(str(store.get("display_name") or "Boutique"))}</h1><p>{escape(str(store.get("description") or ""))}</p></div><button id="cart-button" class="cart-button">Panier <span id="cart-count">0</span></button></div></header>
+<header class="store-header on-home"><div class="header-inner">{logo_html}<div class="store-name">{escape(str(store.get("display_name") or "Boutique"))}</div><button id="cart-button" class="cart-button">Panier <span id="cart-count">0</span></button></div></header>
 <main class="store-main">
+{_hero(store, len(products))}
 {_info_band(store)}
 <section class="catalog-toolbar"><form method="get" action="/shop/{escape(slug)}"><input type="search" name="q" placeholder="Rechercher un produit"><button type="submit">Rechercher</button></form></section>
 {_rayons(products)}
-<section class="catalog-grid">{''.join(cards) if cards else '<p>Aucun produit publié pour le moment.</p>'}</section>
+<section class="catalog-grid">{''.join(cards) if cards else '<p class="catalog-empty">Aucun produit publié pour le moment.</p>'}</section>
 </main>
+{_FOOTER}
+{_CART_BAR}
 <div id="toast" class="toast" hidden></div>
-<script src="/shop/assets/storefront.js" defer></script>
+<script src="/shop/assets/storefront.js?v={ASSET_VERSION}" defer></script>
 </body></html>'''
 
 
@@ -148,14 +201,17 @@ def render_product_page(*, store: dict[str, Any], product: dict[str, Any], base_
     currency = product.get("currency") or store.get("currency") or "XOF"
     price = product.get("price")
     json_ld = {"@context": "https://schema.org", "@type": "Product", "name": product.get("name"), "image": [image] if image else [], "description": description, "offers": {"@type": "Offer", "url": canonical, "priceCurrency": currency, "price": str(price) if price is not None else None, "availability": "https://schema.org/InStock" if product.get("available") else "https://schema.org/OutOfStock"}}
-    image_html = f'<img class="detail-image" src="{escape(image, quote=True)}" alt="{escape(str(product["name"]), quote=True)}">' if image else '<div class="detail-placeholder">Photo bientôt disponible</div>'
+    initial = escape(str(product.get("name") or "").strip()[:1].upper() or "·")
+    image_html = f'<img class="detail-image" src="{escape(image, quote=True)}" alt="{escape(str(product["name"]), quote=True)}">' if image else f'<div class="detail-placeholder" role="img" aria-label="Photo bientôt disponible"><span>{initial}</span></div>'
     disabled = "" if product.get("available") and price is not None else "disabled"
     return f'''<!doctype html>
 <html lang="fr">
-<head>{_head(title, description, canonical, image, json_ld)}</head>
+<head>{_head(title, description, canonical, image, json_ld, _theme_style(store))}</head>
 <body data-store-slug="{escape(slug, quote=True)}">
 <header class="store-header"><div class="header-inner"><a class="back-link" href="/shop/{escape(slug)}">← Boutique</a><div class="store-name">{escape(str(store.get("display_name") or ""))}</div><button id="cart-button" class="cart-button">Panier <span id="cart-count">0</span></button></div></header>
 <main class="product-detail"><div class="detail-media">{image_html}</div><div class="detail-content"><h1>{escape(str(product.get("name") or ""))}</h1><div class="detail-price">{escape(_money(price, currency))}</div><div class="detail-stock">{_badge(product)}{'<p class="stock-note">Quantité limitée : le commerçant confirme votre commande avant préparation.</p>' if _availability_state(product) == "low_stock" else ""}</div><p>{escape(str(product.get("description") or ""))}</p><button class="add-to-cart primary-action" data-product-id="{int(product["id"])}" {disabled}>Ajouter au panier</button></div></main>
+{_FOOTER}
+{_CART_BAR}
 <div id="toast" class="toast" hidden></div>
-<script src="/shop/assets/storefront.js" defer></script>
+<script src="/shop/assets/storefront.js?v={ASSET_VERSION}" defer></script>
 </body></html>'''
