@@ -1,5 +1,6 @@
 import {el} from '../components/ui.js';
 import {api} from '../api.js';
+import {photoPicker, removePhoto} from '../components/image.js';
 
 const FIELDS = ['display_name', 'description', 'contact_whatsapp', 'address', 'city'];
 
@@ -25,6 +26,15 @@ export function shopSettingsView(initial) {
     catch (error) { ok = false; message = error.message; }
     saving = false; draw();
   }
+  function mediaBlock(kind, label, urlKey) {
+    const url = data[urlKey];
+    const set = value => { data = {...data, [urlKey]:value}; message = ''; draw(); };
+    return el('div', {class:'field'}, el('span', {class:'label'}, label),
+      url ? el('img', {class:kind === 'logo' ? 'thumb-lg' : 'banner-thumb', src:url, alt:''}) : null,
+      el('div', {class:'photo-row'},
+        photoPicker({kind, label:url ? 'Changer' : 'Ajouter', onDone:set, onError:m => { ok = false; message = m; draw(); }}),
+        url ? el('button', {type:'button', class:'link-danger', onclick:async () => { try { await removePhoto(kind); set(null); } catch (e) { ok = false; message = e.message; draw(); } }}, 'Retirer') : null));
+  }
   function draw() {
     const swatches = el('div', {class:'swatches', role:'radiogroup', 'aria-label':'Couleur de la boutique'}, data.palette.map(c =>
       el('button', {type:'button', class:`swatch${form.primary_color === c.value ? ' on' : ''}`, role:'radio', 'aria-checked':String(form.primary_color === c.value),
@@ -35,6 +45,7 @@ export function shopSettingsView(initial) {
         field('display_name', 'Nom de la boutique'),
         field('description', 'Description', {multiline:true, max:500, hint:'Une ou deux phrases pour présenter votre boutique.'}),
         el('div', {class:'field'}, el('span', {class:'label'}, 'Couleur'), swatches),
+        data.media_enabled ? [mediaBlock('logo', 'Logo', 'logo_url'), mediaBlock('banner', 'Bannière', 'banner_url')] : null,
         field('contact_whatsapp', 'Numéro WhatsApp pour vos clients', {type:'tel', mode:'tel', max:20, hint:'Avec l’indicatif, par exemple +229 01 97 00 00 00. Laissez vide pour ne pas afficher de bouton WhatsApp.'}),
         field('address', 'Adresse', {max:300}), field('city', 'Ville', {max:120}),
         message ? el('p', {role:ok ? 'status' : 'alert', class:ok ? 'form-ok' : 'form-error'}, message) : null,

@@ -39,6 +39,26 @@ def _base_url(request: Request) -> str:
 
     return base_url
 
+@router.get("/shop/media/{name}")
+def shop_media(name: str):
+    """Photos de boutique servies par l'application (le bucket reste privé). Les noms sont des UUID non devinables."""
+    from app.domains.online.internal import media_storage
+    from app.domains.online.internal.media_service import KEY_RE
+
+    storage = media_storage.get_storage()
+    if storage is None or not KEY_RE.match(name):
+        raise HTTPException(404)
+    try:
+        found = storage.get(name)
+    except media_storage.StorageError:
+        raise HTTPException(503) from None
+    if found is None:
+        raise HTTPException(404)
+    body, content_type = found
+    return Response(body, media_type=content_type if content_type.startswith("image/") else "application/octet-stream",
+                    headers={"Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"})
+
+
 @router.get("/shop/{slug}", response_class=HTMLResponse)
 def online_store_page(slug: str, request: Request, q: str | None = Query(default=None, max_length=100), db: Session = Depends(get_db)):
     try:

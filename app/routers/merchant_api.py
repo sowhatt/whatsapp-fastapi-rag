@@ -10,6 +10,7 @@ from app.domains.online.internal.order_service import get_order, list_orders, or
 from app.domains.online.internal.payment_service import update_payment_status
 from app.domains.online.internal.order_models import OnlineOrder
 from app.domains.online.internal.catalog_service import publish_product, unpublish_product
+from app.domains.online.internal import media_service, media_storage
 from app.domains.online.internal.store_settings import store_profile_view, update_store_profile
 from app.domains.online.internal.stock_settings import (
     _UNSET, read_stock_settings, update_product_stock_settings,
@@ -139,9 +140,42 @@ class StoreProfilePayload(BaseModel):
     city: str | None = None
 
 
+def _store_view(store):
+    return {**store_profile_view(store), "logo_url": store.logo_url, "banner_url": store.banner_url,
+            "media_enabled": media_storage.get_storage() is not None}
+
+
 @router.get("/store")
 def store_profile(ctx: MerchantContext = Depends(merchant_context)):
-    return store_profile_view(ctx.store)
+    return _store_view(ctx.store)
+
+
+class MediaPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: str
+    product_id: int | None = None
+    data: str | None = None
+
+
+@router.post("/media")
+def upload_media(payload: MediaPayload, ctx: MerchantContext = Depends(merchant_context)):
+    """Enregistre le logo, la bannière ou la photo d'un produit (image déjà compressée par l'appli)."""
+    try:
+        res = media_service.save_image(store=ctx.store, kind=payload.kind, data=payload.data, product_id=payload.product_id, db=ctx.db)
+    except ValueError as exc:  # inclut MediaUnavailable
+        ctx.db.rollback()
+        raise HTTPException(400, str(exc)) from None
+    return res
+
+
+@router.post("/media/remove")
+def remove_media(payload: MediaPayload, ctx: MerchantContext = Depends(merchant_context)):
+    try:
+        media_service.remove_image(store=ctx.store, kind=payload.kind, product_id=payload.product_id, db=ctx.db)
+    except ValueError as exc:
+        ctx.db.rollback()
+        raise HTTPException(400, str(exc)) from None
+    return {"ok": True}
 
 
 @router.put("/store")
@@ -152,7 +186,7 @@ def update_store(payload: StoreProfilePayload, ctx: MerchantContext = Depends(me
     except ValueError as exc:
         ctx.db.rollback()
         raise HTTPException(400, str(exc)) from None
-    return store_profile_view(ctx.store)
+    return _store_view(ctx.store)
 
 
 @router.get("/notifications")
@@ -215,11 +249,13 @@ def catalog_view(ctx):
     merchant_id = ctx.identity.merchant_id
     settings = read_stock_settings(merchant_id=merchant_id, db=ctx.db)["products"]
     prices = dict(ctx.db.query(Product.id, Product.price).filter(Product.merchant_id == merchant_id).all())
+    images = media_service.product_images(merchant_id=merchant_id, db=ctx.db)
     items = [{"product_id": p["product_id"], "name": p["name"], "price": prices.get(p["product_id"], 0),
+              "image_url": images.get(p["product_id"]),
               "currency": ctx.store.currency, "is_published": p["is_published"], "stock_mode": p["stock_mode"],
               "stock_mode_label": STOCK_MODE_LABELS[p["stock_mode"]], "daily_quantity": p["daily_quantity"]}
              for p in settings]
-    return {"items": items, "total_count": len(items),
+    return {"items": items, "total_count": len(items), "media_enabled": media_storage.get_storage() is not None,
             "published_count": sum(1 for i in items if i["is_published"])}
 
 
