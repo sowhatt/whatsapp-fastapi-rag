@@ -22,6 +22,7 @@ from app.services.subscription_access_service import evaluate_subscription_acces
 from app.services.activation_invitation_service import (
     ActivationInvitationError,
     activate_invitation,
+    activation_context,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -33,7 +34,21 @@ class LoginPayload(BaseModel):
     password: str = Field(min_length=8, max_length=200)
 
 
+class ActivationTimezone(BaseModel):
+    shop_id: int = Field(gt=0)
+    business_timezone: str = Field(max_length=80)
+    confirmed: bool
+    previous_timezone: str | None
+    country_code: str = Field(pattern=r"^[A-Z]{2}$")
+    previous_country_code: str | None = None
+
+
+class ActivationContextPayload(BaseModel):
+    token: str = Field(min_length=20, max_length=500)
+
+
 class ActivationPayload(BaseModel):
+    shop_timezones: list[ActivationTimezone] = Field(default_factory=list)
     token: str = Field(min_length=20, max_length=500)
     password: str = Field(min_length=8, max_length=200)
 
@@ -247,6 +262,19 @@ def _accessible_shops(db: Session, merchant_id: int, user: MerchantUser) -> list
     ]
 
 
+@router.get("/shop-timezone.js", include_in_schema=False)
+def timezone_script():
+    return FileResponse(PWA_DIR / "shop-timezone.js", media_type="application/javascript")
+
+
+@router.post("/activation-context")
+def read_activation_context(payload: ActivationContextPayload, db: Session = Depends(get_db)):
+    try:
+        return activation_context(db, payload.token)
+    except ActivationInvitationError as exc:
+        raise HTTPException(410, {"code": exc.code, "message": exc.message})
+
+
 @router.post("/activate")
 def activate_account(
     payload: ActivationPayload,
@@ -257,6 +285,7 @@ def activate_account(
             db,
             token=payload.token,
             password=payload.password,
+            shop_timezones=[item.model_dump() for item in payload.shop_timezones],
         )
 
         db.commit()

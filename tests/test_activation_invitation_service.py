@@ -10,6 +10,8 @@ from app.db.base import Base
 from app.models.activation_invitation import ActivationInvitation
 from app.models.merchant import Merchant
 from app.models.merchant_user import MerchantUser
+from app.models.shop import Shop
+from app.models.user_shop_membership import UserShopMembership
 from app.services.activation_invitation_service import (
     INVITATION_PURPOSE_PILOT_OWNER,
     ActivationInvitationError,
@@ -61,7 +63,19 @@ def create_account(db):
     db.add(user)
     db.flush()
 
+    shop = Shop(merchant_id=merchant.id, name="Boutique Invitation", code="MAIN")
+    db.add(shop)
+    db.flush()
+    db.add(UserShopMembership(user_id=user.id, shop_id=shop.id, role="OWNER", is_active=False))
+    db.flush()
     return merchant, user
+
+
+def timezone_choices(db, user):
+    shops = db.query(Shop).join(UserShopMembership, UserShopMembership.shop_id == Shop.id).filter(UserShopMembership.user_id == user.id).all()
+    return [dict(shop_id=shop.id, country_code="BJ", business_timezone="Africa/Porto-Novo",
+                 confirmed=True, previous_timezone=shop.business_timezone,
+                 previous_country_code=shop.country_code) for shop in shops]
 
 
 def test_create_invitation_stores_hash_not_raw_token(db):
@@ -188,6 +202,7 @@ def test_activation_sets_password_and_consumes_invitation(db):
         db,
         token=result.token,
         password="MotDePasse123!",
+        shop_timezones=timezone_choices(db, user),
     )
 
     assert activation.user.is_active is True
@@ -219,6 +234,7 @@ def test_used_invitation_cannot_be_reused(db):
         db,
         token=result.token,
         password="MotDePasse123!",
+        shop_timezones=timezone_choices(db, user),
     )
 
     with pytest.raises(ActivationInvitationError) as exc:
@@ -309,6 +325,7 @@ def test_pending_pilot_can_be_invited_and_activated(db):
         db,
         token=invitation.token,
         password="PiloteSecret123!",
+        shop_timezones=timezone_choices(db, result.user),
     )
 
     assert activation.user.is_active is True

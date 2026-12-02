@@ -518,6 +518,7 @@ function renderFinanceOverview(data) {
 }
 
 let financeRequest=0;
+let financeDisplayContext=null;
 async function loadFinanceOverview(
   period = state.financePeriod || 'month',
 ) {
@@ -553,6 +554,11 @@ async function loadFinanceOverview(
   } catch (error) {
     if(request!==financeRequest || before!==token) return;
     invalidateFinance();
+    if(error.status===409 && error.body?.detail?.code==='shop_timezone_required'){
+      setFinanceStatus('Terminez la configuration de cette boutique');
+      await ShopTimezone.mount($('financeTimezoneSetup'), {api, current:()=>request===financeRequest && before===token, saved:async()=>{await loadFinanceOverview(state.financePeriod);}});
+      return;
+    }
     console.error(
       'Finance overview error:',
       error
@@ -2718,13 +2724,15 @@ function setSettingsStatus(message = '', isError = false) {
 }
 
 async function loadCommerceSettings() {
+  const contextToken=token;
+  void ShopTimezone.mount($('settingsTimezoneSetup'), {api, current:()=>token===contextToken, saved:async()=>{invalidateFinance();await loadCommerceSettings();}});
   setSettingsStatus('Chargement…');
 
   try {
     const data = await api('/pwa/settings/commerce');
+    if(contextToken!==token)return;
 
     $('settingsBusinessName').value = data.shop_name || '';
-    $('settingsTimezone').value = data.business_timezone || '';
     $('settingsBusinessType').value =
       data.business_type || 'general_retail';
 
@@ -2800,7 +2808,7 @@ $('commerceSettingsForm')?.addEventListener(
         {
           method: 'PATCH',
           body: JSON.stringify({
-            business_timezone: $('settingsTimezone').value.trim(),
+
             shop_name:
               $('settingsBusinessName').value.trim(),
             business_type:
@@ -5614,6 +5622,13 @@ function commercialReceipt(label, receipt) {
 
 function invalidateFinance() {
   state.finance=null;
+  const context=String(state.merchant?.id)+':'+String(state.merchant?.shop_id);
+  if(financeDisplayContext!==context && $('refundReceipt'))$('refundReceipt').textContent='';
+  financeDisplayContext=context;
+  if($('financeTimezoneSetup')){$('financeTimezoneSetup').hidden=true;$('financeTimezoneSetup').replaceChildren();}
+  for(const id of ['financeTimezone','financeQuality','commercialDetailStatus','financeCurrentLabel'])if($(id))$(id).textContent='';
+  if($('refundDueList'))$('refundDueList').replaceChildren();
+  if($('refundForm'))$('refundForm').hidden=true;
   for(const id of ['financeRevenue','financeGrossMargin','financeMarginRate','financeSalesPaid','financeSupplierPaid','financeReceivables','financeOverdue','financePayables','financeExpenses','financeCashflow','financeStockValue','financePotentialSales','financeAssets','financeLiabilities','financeNetPosition','financeRefundsDue','financeRefundsPaid','statRevenue','statExpenses','statDebt','statSupplierDebt']) if($(id))$(id).textContent='—';
   if($('commercialPeriodRead'))$('commercialPeriodRead').textContent='Lecture en attente — aucun résultat de période exportable';
   if($('commercialDetailRows'))$('commercialDetailRows').replaceChildren();

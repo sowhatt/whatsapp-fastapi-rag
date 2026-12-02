@@ -537,8 +537,9 @@
             </div>
           </div>
 
+          <section id="settingsTimezoneSetup" class="card" hidden></section>
           <form id="commerceSettingsForm" class="settings-form">
-            <label>Fuseau métier de la boutique (IANA)<input id="settingsTimezone" placeholder="Africa/Porto-Novo" required></label>
+
             <label>
               <span>Nom du commerce</span>
               <input
@@ -569,7 +570,7 @@
             </label>
 
             <label>
-              <span>Pays</span>
+              <span>Pays du commerce</span>
               <select id="settingsCountry" required>
                 <option value="">Choisir un pays</option>
                 <option value="BJ">Bénin</option>
@@ -892,6 +893,7 @@
         </div>
 
         <label>Date de référence des périodes<input id="financeAsOf" type="date"></label>
+        <section id="financeTimezoneSetup" class="card" hidden></section>
         <p id="financeTimezone"></p>
         <h2 id="financeCurrentLabel">Encours actuel</h2>
         <p id="financeQuality" role="status" hidden></p>
@@ -1623,7 +1625,8 @@
   </main>
   <script src="/auth/quick-auth.js?v=2" defer></script>
   <script src="/auth/passkeys.js?v=1" defer></script>
-  <script src="/auth/app.js?v=54-commercial-20261117" defer></script>
+  <script src="/auth/shop-timezone.js?v=2" defer></script>
+  <script src="/auth/app.js?v=56-timezone-20261119" defer></script>
   <script src="/auth/offline-sales.js?v=4-commercial-20261117" defer></script>
   <script src="/auth/smart-catalog.js?v=47-auth-rc1-20261115" defer></script>
   <script src="/auth/express-sale.js?v=18-commercial-20261117" defer></script>

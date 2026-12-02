@@ -17,9 +17,9 @@ def zone(db, shop_id):
     else:
         names={r[0] for r in db.query(Shop.business_timezone).filter(Shop.merchant_id==get_current_merchant(db)).all()}
         name=names.pop() if len(names)==1 else None
-    if not name: raise HTTPException(409,'Configurer explicitement le fuseau métier de la boutique avant Finance')
+    if not name: raise HTTPException(409, {'code':'shop_timezone_required','message':'Terminez la configuration de cette boutique'})
     try: return ZoneInfo(name)
-    except (ZoneInfoNotFoundError,ValueError):raise HTTPException(409,'Fuseau métier invalide')
+    except (ZoneInfoNotFoundError,ValueError):raise HTTPException(409, {'code':'shop_timezone_required','message':'Fuseau métier invalide'})
 
 def bounds(since,until,tz):
     from datetime import date

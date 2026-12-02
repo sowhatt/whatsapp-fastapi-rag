@@ -35,7 +35,7 @@
     h1 { font-size: 26px; margin: 24px 0 10px; }
     p { color: #64748b; line-height: 1.6; }
     label { display: block; margin: 20px 0 8px; font-weight: 600; }
-    input {
+    input, select {
       width: 100%;
       height: 46px;
       border: 1px solid #cbd5e1;
@@ -79,6 +79,7 @@
       </p>
 
       <form id="activation-form">
+        <div id="shop-timezones"></div>
         <label for="password">Créer un mot de passe</label>
         <input id="password" type="password"
                minlength="8" maxlength="200"
@@ -102,6 +103,7 @@
     </section>
   </main>
 
+  <script src="/auth/shop-timezone.js?v=2"></script>
   <script>
     (() => {
       "use strict";
@@ -123,8 +125,34 @@
         return;
       }
 
+      let choices=[];
+      let ready=false;
+      function success(){
+        token="";form.reset();
+        document.getElementById("activation-section").hidden=true;
+        document.getElementById("success-section").hidden=false;
+      }
+      async function readContext(){
+        const response=await fetch('/auth/activation-context',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({token})});
+        const data=await response.json();
+        if(!response.ok)throw Error(data.detail?.message || 'Invitation indisponible.');
+        return data;
+      }
+      async function initialize(){
+        button.disabled=true;
+        try{
+          const data=await readContext();
+          if(data.activated){success();return;}
+          const area=document.getElementById('shop-timezones');area.replaceChildren();
+          choices=data.shops.map(shop=>{const box=document.createElement('section');area.append(box);return ShopTimezone.fields(box,shop,data.timezones);});
+          ready=true;
+        }catch(error){message.textContent=error.message;message.hidden=false;}
+        finally{button.disabled=false;}
+      }
+      void initialize();
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
+        if(!ready){await initialize();return;}
 
         const password = document.getElementById("password").value;
         const confirmation = document.getElementById("confirmation").value;
@@ -145,7 +173,7 @@
             method: "POST",
             headers: { "Content-Type": "application/json" },
             cache: "no-store",
-            body: JSON.stringify({ token, password })
+            body: JSON.stringify({ token, password, shop_timezones: choices.map(read=>read()) })
           });
 
           if (!response.ok) {
@@ -164,6 +192,8 @@
           document.getElementById("activation-section").hidden = true;
           document.getElementById("success-section").hidden = false;
         } catch (error) {
+          // If POST committed but its response was lost, read its state instead of activating twice.
+          try {if((await readContext()).activated){success();return;}} catch (_) {}
           message.textContent = error.message;
           message.hidden = false;
         } finally {

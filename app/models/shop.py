@@ -28,3 +28,4 @@ class Shop(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     business_timezone: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    country_code: Mapped[str | None] = mapped_column(String(2), nullable=True)

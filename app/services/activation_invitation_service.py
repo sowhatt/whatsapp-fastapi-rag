@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 from app.auth import hash_password
 from app.models.activation_invitation import ActivationInvitation
 from app.models.merchant import Merchant
+from app.models.shop import Shop
+from app.services.shop_timezone import configure, shop_context, supported_zones
 from app.models.merchant_user import MerchantUser
 from app.models.user_phone import UserPhone
 from app.models.user_shop_membership import UserShopMembership
@@ -121,6 +123,7 @@ def get_valid_invitation(
     *,
     token: str,
     purpose: str | None = None,
+    allow_used: bool = False,
 ) -> ActivationInvitation:
     token = token.strip()
 
@@ -135,6 +138,8 @@ def get_valid_invitation(
         .filter(
             ActivationInvitation.token_hash == _hash_token(token),
         )
+        .with_for_update()
+        .populate_existing()
         .first()
     )
 
@@ -150,7 +155,7 @@ def get_valid_invitation(
             "Invitation invalide.",
         )
 
-    if invitation.used_at is not None:
+    if invitation.used_at is not None and not allow_used:
         raise ActivationInvitationError(
             "invitation_used",
             "Cette invitation a déjà été utilisée.",
@@ -176,6 +181,7 @@ def activate_invitation(
     *,
     token: str,
     password: str,
+    shop_timezones: list[dict] | None = None,
 ) -> ActivationResult:
     invitation = get_valid_invitation(
         db,
@@ -202,6 +208,18 @@ def activate_invitation(
             "account_not_found",
             "Compte associé à l'invitation introuvable.",
         )
+
+    if invitation.purpose == INVITATION_PURPOSE_PILOT_OWNER:
+        shops = activation_shops(db, invitation)
+        choices = {item["shop_id"]: item for item in (shop_timezones or [])}
+        if not shops or len(choices) != len(shop_timezones or []) or set(choices) != {s.id for s in shops}:
+            from fastapi import HTTPException
+            raise HTTPException(422, "Confirmez le fuseau de chaque boutique avant activation.")
+        for shop in shops:
+            choice = choices[shop.id]
+            configure(db, shop, choice["business_timezone"], choice["confirmed"],
+                      choice["previous_timezone"], user.id,
+                      choice["country_code"], choice.get("previous_country_code"))
 
     password_hash = hash_password(password)
 
@@ -246,3 +264,19 @@ def activate_invitation(
         merchant=merchant,
         user=user,
     )
+
+
+def activation_shops(db, invitation):
+    return (db.query(Shop).join(UserShopMembership, UserShopMembership.shop_id == Shop.id)
+            .filter(Shop.merchant_id == invitation.merchant_id,
+                    UserShopMembership.user_id == invitation.user_id)
+            .order_by(Shop.id).with_for_update(of=Shop).populate_existing().all())
+
+
+def activation_context(db, token):
+    invitation = get_valid_invitation(db, token=token, allow_used=True)
+    merchant = db.get(Merchant, invitation.merchant_id)
+    shops = activation_shops(db, invitation) if invitation.purpose == INVITATION_PURPOSE_PILOT_OWNER else []
+    return {"activated": invitation.used_at is not None,
+            "shops": [shop_context(s, merchant.country_code) for s in shops],
+            "timezones": supported_zones()}

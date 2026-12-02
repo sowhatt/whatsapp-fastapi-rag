@@ -1,9 +1,10 @@
-const CACHE = 'whatzabi-pwa-v71-commercial-20261117';
+const CACHE = 'whatzabi-pwa-v73-timezone-20261119';
 const ASSETS = [
   '/auth/express-sale.css?v=2-cart-price-1',
   '/auth/app',
   '/auth/styles.css?v=34-commercial-20261117',
-  '/auth/app.js?v=54-commercial-20261117',
+  '/auth/app.js?v=56-timezone-20261119',
+  '/auth/shop-timezone.js?v=2',
   '/auth/offline-sales.js?v=4-commercial-20261117',
   '/auth/express-sale.js?v=18-commercial-20261117',
   '/auth/smart-catalog.js?v=47-auth-rc1-20261115',
