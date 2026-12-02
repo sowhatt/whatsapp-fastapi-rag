@@ -9,9 +9,16 @@ function actions(order) {
     try { await api(path, {method:'PATCH', body:JSON.stringify({status})}); window.dispatchEvent(new Event('merchant-refresh')); }
     catch (error) { feedback.textContent = error.message; button.disabled = false; }
   };
+  const revalidate = order.needs_revalidation ? [
+    el('p', {class:'muted'}, 'Le stock réservé pour cette commande a expiré. Revalidez-le pour pouvoir la confirmer.'),
+    el('button', {type:'button', class:'primary', onclick:async event => {
+      const button = event.currentTarget; button.disabled = true;
+      try { await api(`/orders/${order.id}/revalidate`, {method:'POST', body:'{}'}); window.dispatchEvent(new Event('merchant-refresh')); }
+      catch (error) { feedback.textContent = error.message; button.disabled = false; }
+    }}, 'Revalider le stock')] : [];
   const next = (order.actions || []).map((a, i) => el('button', {type:'button', class:i === 0 ? 'primary' : 'mode', onclick:run(`/orders/${order.id}/status`, a.status, CONFIRM[a.status])}, a.label));
   const pay = (order.payment_actions || []).map(a => el('button', {type:'button', class:'mode', onclick:run(`/orders/${order.id}/payment`, a.status)}, a.label));
-  return el('section', {class:'panel'}, el('h2', {}, 'Traiter la commande'), next.length || pay.length ? [...next, ...pay] : el('p', {class:'muted'}, 'Aucune action disponible : cette commande est terminée ou annulée.'), feedback);
+  return el('section', {class:'panel'}, el('h2', {}, 'Traiter la commande'), revalidate.length || next.length || pay.length ? [...revalidate, ...next, ...pay] : el('p', {class:'muted'}, 'Aucune action disponible : cette commande est terminée ou annulée.'), feedback);
 }
 export function orders(data, page, detail) {
   if (detail) {

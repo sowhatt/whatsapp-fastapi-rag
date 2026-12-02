@@ -301,7 +301,9 @@ def update_order_status(
             )
         except ReservationSetError as exc:
             action = "confirmer" if target == "confirmed" else "terminer"
-            raise ValueError(f"{exc} Revalidez avant de {action} la commande.") from exc
+            # Le message de base se termine déjà par « Revalidez le stock. » : on le remplace, on ne le double pas.
+            message = str(exc).replace(" Revalidez le stock.", "").strip()
+            raise ValueError(f"{message} Revalidez avant de {action} la commande.") from exc
 
     core_status = {
         "pending": TransactionStatus.PENDING,

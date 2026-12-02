@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.merchant.identity import MerchantContext, merchant_context
 from app.merchant.verticals import configuration
-from app.domains.online.internal.order_service import get_order, list_orders, order_summary, update_order_status
+from app.domains.online.internal.order_service import get_order, list_orders, order_summary, revalidate_order_reservations, update_order_status
 from app.domains.online.internal.payment_service import update_payment_status
 from app.domains.online.internal.order_models import OnlineOrder
 from app.domains.online.internal.catalog_service import publish_product, unpublish_product
@@ -37,6 +37,16 @@ NEXT_ACTIONS = {
     "ready": [("completed", "Remettre au client (terminée)"), ("cancelled", "Annuler la commande")],
 }
 PAYABLE = {"unpaid", "cash_on_delivery", "mobile_money_pending"}
+
+
+def payment_action_due(status: str, payment_status: str) -> bool:
+    """Un paiement est « à traiter » : jamais pour une commande annulée, et pour le paiement à la remise
+    seulement une fois la commande prête ou remise (l'argent n'existe pas avant)."""
+    if status == "cancelled":
+        return False
+    if payment_status == "cash_on_delivery":
+        return status in {"ready", "completed"}
+    return payment_status in {"unpaid", "mobile_money_pending", "failed"}
 
 
 class OrderStatusBody(BaseModel):
@@ -93,9 +103,10 @@ def dashboard(ctx: MerchantContext = Depends(merchant_context)):
     summary = order_summary(merchant_id=ctx.identity.merchant_id, db=ctx.db)
     labels = (("pending", "À confirmer"), ("confirmed", "À préparer"), ("preparing", "En préparation"), ("ready", "Prêtes"))
     result["stats"] = [{"label": label, "value": summary["by_status"].get(key, 0)} for key, label in labels]
-    unpaid = ctx.db.query(OnlineOrder).filter(
+    unpaid = sum(1 for status, pay in ctx.db.query(OnlineOrder.status, OnlineOrder.payment_status).filter(
         OnlineOrder.merchant_id == ctx.identity.merchant_id, OnlineOrder.status != "cancelled",
-        OnlineOrder.payment_status.in_(["unpaid", "cash_on_delivery", "mobile_money_pending", "failed"])).count()
+        OnlineOrder.payment_status.in_(["unpaid", "cash_on_delivery", "mobile_money_pending", "failed"])).all()
+        if payment_action_due(status, pay))
     result["stats"].append({"label": "Paiements à traiter", "value": unpaid})
     for label, value in (("Commandes à confirmer", summary["by_status"].get("pending", 0)),
                          ("Stocks à revalider", summary["attention"]["needs_revalidation"]),
@@ -116,9 +127,12 @@ def orders(limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0),
         if row is None:
             raise HTTPException(404, "Commande introuvable.")
         detail = order_projection(row)
-        detail["actions"] = [{"status": s, "label": l} for s, l in NEXT_ACTIONS.get(row["status"], [])]
+        needs_revalidation = bool((row.get("actions") or {}).get("needs_revalidation"))
+        detail["needs_revalidation"] = needs_revalidation
+        detail["actions"] = [{"status": s, "label": l} for s, l in NEXT_ACTIONS.get(row["status"], [])
+                             if not (needs_revalidation and s == "confirmed")]
         detail["payment_actions"] = ([{"status": "paid", "label": "Marquer comme payée"}]
-                                      if row["payment_status"] in PAYABLE else [])
+                                      if row["payment_status"] in PAYABLE and payment_action_due(row["status"], row["payment_status"]) else [])
         try:
             detail["whatsapp_url"] = whatsapp_handoff_url(
                 recipient=row["customer_phone"], message=f'Bonjour, à propos de votre commande {row["reference"]}.')
@@ -315,6 +329,18 @@ def change_order_status(order_id: int, payload: OrderStatusBody, ctx: MerchantCo
     require_module(ctx, "orders")
     try:
         update_order_status(merchant_id=ctx.identity.merchant_id, order_id=order_id, status=payload.status, db=ctx.db)
+    except ValueError as exc:
+        ctx.db.rollback()
+        raise _order_error(exc) from None
+    return order_projection(get_order(merchant_id=ctx.identity.merchant_id, order_id=order_id, db=ctx.db))
+
+
+@router.post("/orders/{order_id}/revalidate")
+def revalidate_order(order_id: int, ctx: MerchantContext = Depends(merchant_context)):
+    """Re-réserve le stock d'une commande dont la réservation a expiré."""
+    require_module(ctx, "orders")
+    try:
+        revalidate_order_reservations(merchant_id=ctx.identity.merchant_id, order_id=order_id, db=ctx.db)
     except ValueError as exc:
         ctx.db.rollback()
         raise _order_error(exc) from None

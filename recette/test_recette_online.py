@@ -222,6 +222,7 @@ def test_ma_boutique_enregistre_et_la_vitrine_suit(merchant, page):
 
 def test_logo_envoi_affichage_et_retrait(merchant, page, tmp_path):
     merchant.goto("/merchant/module/profile")
+    expect(merchant.locator("h1")).to_have_text("Ma boutique")  # attend l'affichage avant de chercher le champ photo
     picker = merchant.locator(".file-input").first
     if picker.count() == 0:
         pytest.skip("Photos non activées (variables MEDIA_S3_* absentes).")
@@ -240,6 +241,7 @@ def test_logo_envoi_affichage_et_retrait(merchant, page, tmp_path):
 
 def test_photo_produit_envoi_et_retrait(merchant, tmp_path):
     merchant.goto("/merchant/catalog")
+    expect(merchant.locator(".catalog-row").first).to_be_visible()
     merchant.locator(".catalog-name").first.click()
     picker = merchant.locator(".catalog-detail .file-input")
     if picker.count() == 0:
@@ -247,6 +249,6 @@ def test_photo_produit_envoi_et_retrait(merchant, tmp_path):
     image = tmp_path / "p.png"; image.write_bytes(PNG)
     picker.set_input_files(str(image))
     expect(merchant.locator(".catalog-row .thumb").first).to_be_visible(timeout=15000)
-    merchant.locator(".catalog-name").first.click()
+    # La fiche reste ouverte après l'envoi : le bouton « Retirer » est déjà visible.
     merchant.get_by_role("button", name="Retirer").click()
     expect(merchant.locator(".catalog-row .thumb")).to_have_count(0)
