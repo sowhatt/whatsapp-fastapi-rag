@@ -22,6 +22,10 @@ from app.shared.notifications.push_schema import install_web_push_schema
 from app.shared.outbox.schema import install_outbox_schema
 from app.shared.tenancy.rls import install_foundation_rls
 
+from app.core.observability import capture_exception, init_sentry
+
+init_sentry("online")
+
 app = FastAPI(title="Whatzabi Online")
 
 
@@ -31,7 +35,9 @@ async def merchant_private_responses(request, call_next):
         return await call_next(request)
     try:
         response = await call_next(request)
-    except Exception:
+    except Exception as exc:
+        # L'erreur est masquée au client : on la remonte quand même à Sentry.
+        capture_exception(exc)
         response = JSONResponse({"detail": "Service temporairement indisponible."}, status_code=500)
     if response.status_code == 422:
         response = JSONResponse({"detail": "Requête invalide."}, status_code=422)

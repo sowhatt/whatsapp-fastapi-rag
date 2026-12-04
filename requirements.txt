@@ -15,3 +15,4 @@ py-vapid==1.9.6
 urllib3>=2,<3
 PyJWT>=2.9,<3
 boto3>=1.34
+sentry-sdk[fastapi]>=2.40,<3
