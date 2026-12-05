@@ -159,6 +159,9 @@ def _run_once(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
+    from app.core.observability import init_sentry
+
+    init_sentry("online-outbox-worker")
     parser = argparse.ArgumentParser(
         description="Dispatch Whatzabi Online notification outbox events.",
     )

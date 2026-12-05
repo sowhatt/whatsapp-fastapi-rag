@@ -38,6 +38,10 @@ from app.routers.admin_web import router as admin_web_router
 from app.security import require_admin_token, require_admin_user
 from app.models import merchant as _merchant_model  # noqa: F401 - garantit l'enregistrement de la table "merchants" avant toute résolution de clé étrangère
 
+from app.core.observability import init_sentry
+
+init_sentry("shop")
+
 app = FastAPI(title="WhatsApp FastAPI Railway")
 
 
