@@ -27,6 +27,7 @@ from app.domains.online.internal.order_models import OnlineOrder, OnlineOrderIte
 from app.domains.online.internal.stock_policy import resolve_stock_policy
 from app.models.customer import Customer  # noqa: F401  (FK de Sale/Payment.customer_id)
 from app.models.merchant import Merchant
+from app.models.merchant_user import MerchantUser  # noqa: F401  (FK de ShopOperation.user_id)
 from app.models.payment import Payment
 from app.models.payment_allocation import PaymentAllocation
 from app.models.product import Product

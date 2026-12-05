@@ -4,15 +4,18 @@
 Par défaut : simulation (aucune écriture). `--apply` écrit, une transaction par commande.
 Idempotent : une commande qui a déjà sa vente est ignorée (et son paiement complété si besoin).
 
-    DATABASE_URL=... python scripts/backfill_online_sales.py            # simulation
-    DATABASE_URL=... python scripts/backfill_online_sales.py --apply    # écriture
-    ... --merchant-id 2   pour se limiter à un commerçant
+    python -B -m scripts.backfill_online_sales             # simulation
+    python -B -m scripts.backfill_online_sales --apply     # écriture
+    python -B -m scripts.backfill_online_sales --merchant-id 2   # un seul commerçant
+
+À lancer depuis la racine du dépôt, avec DATABASE_URL pointant vers la base voulue.
 """
 from __future__ import annotations
 
 import argparse
 import sys
 
+import app.online_main  # noqa: F401  (charge tous les modèles, comme le processus réel d'Online)
 from app.db.session import SessionLocal
 from app.domains.online.internal.order_models import OnlineOrder
 from app.domains.online.internal.shop_sale_bridge import record_order_sale, sale_key
