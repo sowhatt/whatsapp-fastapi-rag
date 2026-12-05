@@ -6,6 +6,7 @@ from app.domains.core.public.transactions import update_commerce_transaction
 from app.domains.online.internal.mutation import tenant_mutation
 from app.shared.tenancy.rls import apply_rls_context
 from app.domains.online.internal.order_models import OnlineOrder
+from app.domains.online.internal.shop_sale_bridge import record_order_sale
 from app.domains.online.internal.payment_policy import OnlinePaymentStatus
 from app.shared.events import DomainEvent, PaymentEvents
 from app.shared.outbox import enqueue_domain_event
@@ -85,6 +86,8 @@ def update_payment_status(
     )
 
     if target == OnlinePaymentStatus.PAID.value:
+        # Commande déjà remise : le paiement solde la créance de la vente du Shop.
+        record_order_sale(order=order, db=db)
         enqueue_domain_event(
             db,
             DomainEvent(

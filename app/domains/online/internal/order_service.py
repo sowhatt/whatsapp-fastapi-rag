@@ -19,6 +19,7 @@ from app.models.product import Product
 from app.domains.core.public.transactions import TransactionStatus, update_commerce_transaction
 from app.domains.online.internal.mutation import tenant_mutation
 from app.domains.online.internal.stock_policy import resolve_stock_policy
+from app.domains.online.internal.shop_sale_bridge import record_order_sale
 from app.domains.online.internal.shop_stock_settlement import settle_order_stock
 from app.shared.tenancy.rls import apply_rls_context
 
@@ -330,6 +331,8 @@ def update_order_status(
             order_reference=order.reference,
             quantities=_order_quantities(order, db=db), db=db,
         )
+        # La vente suit le stock : même transaction, donc tout ou rien.
+        record_order_sale(order=order, db=db)
 
     if target == "cancelled":
         release_reservations(
