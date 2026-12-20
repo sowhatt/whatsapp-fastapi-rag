@@ -25,9 +25,15 @@ from app.services.time_intelligence_query_service import (
     detect_time_intelligence_query,
     handle_time_intelligence_query,
 )
+from app.services.channel_permissions import (
+    denial_for_action,
+    denial_for_permission,
+    denial_for_read_family,
+)
 from app.services.shop_name_command import (
     handle_shop_name_answer,
     handle_shop_name_request,
+    is_shop_name_request,
 )
 from app.services.user_guide_service import (
     handle_user_guide_request,
@@ -221,6 +227,7 @@ def display_channel(value: str) -> str:
     return {
         "cash": "cash", "credit": "crédit", "moov_money": "Moov Money",
         "mtn_momo": "MTN MoMo", "bank": "banque", "unknown": "non précisé",
+        "mobile_money": "Mobile Money", "card": "carte", "bank_transfer": "virement / banque",
     }.get(value, value)
 
 
@@ -546,6 +553,9 @@ def get_pending_action(sender_id: str) -> dict[str, Any] | None:
 
 
 def set_pending_action(sender_id: str, action: dict[str, Any]) -> None:
+    if action.get("type") == "purchase":
+        from uuid import uuid4
+        action.setdefault("idempotency_key", str(uuid4()))
     action["_touched_at"] = time.time()
     pending_actions[sender_id] = action
 
@@ -593,7 +603,19 @@ def is_ready_for_confirmation(
     )
 
 
+def _deny(sender_id: str, message: str) -> dict[str, Any]:
+    """Réponse de refus : on oublie aussi l'opération en attente."""
+    pending_actions.pop(sender_id, None)
+    return {"status": "reply", "reply_text": message, "action": None}
+
+
 def execute_confirmed_action(action: dict[str, Any], db: Session) -> str:
+    # Dernier verrou : le rôle est revérifié au moment d'écrire, même si
+    # l'opération a été préparée plus tôt.
+    denial = denial_for_action(db, action.get("type"))
+    if denial is not None:
+        return denial
+
     # Verrou de dernier recours : aucune écriture ne peut passer
     # par cette fonction sans une étape de confirmation affichée
     # auparavant au même expéditeur.
@@ -742,15 +764,27 @@ def _extract_due_date_from_text(text: str) -> "date | None":
         if annee_int < 100:
             annee_int += 2000
         try:
-            return date(annee_int, int(mois), int(jour))
+            echeance = date(annee_int, int(mois), int(jour))
         except ValueError:
             return None
+        # « le 30/08 » dit en novembre vise l'an prochain : une échéance
+        # sans année n'est jamais dans le passé.
+        if not annee and echeance < date.today():
+            try:
+                echeance = date(annee_int + 1, int(mois), int(jour))
+            except ValueError:
+                return None
+        return echeance
     return None
 
 
 def advance_workflow(
     sender_id: str, action: dict[str, Any], db: Session, prefix: str = "", text: str | None = None
 ) -> dict[str, Any]:
+
+    denial = denial_for_action(db, action.get("type"))
+    if denial is not None:
+        return _deny(sender_id, denial)
 
     # Toujours conserver le message ayant déclenché l'opération.
     # C'est particulièrement important lorsque detect_intent est
@@ -1142,6 +1176,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
     # routeurs de lecture : un nom comme « Bilan Market » ou « Stock
     # Express » ne doit pas être pris pour une demande de bilan/stock.
     if pending and pending.get("_awaiting") == "merchant_shop_name":
+        denial = denial_for_permission(db, "settings.update", "de modifier le nom de la boutique")
+        if denial is not None:
+            return _deny(sender_id, denial)
         if lower in {"non", "annuler", "cancel"}:
             return {
                 "status": "reply",
@@ -1190,6 +1227,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
     read_only_route = detect_read_only_query(text)
 
     if read_only_route is not None:
+        denial = denial_for_read_family(db, read_only_route.family)
+        if denial is not None:
+            return _deny(sender_id, denial)
         try:
             reply = handle_read_only_query(
                 route=read_only_route,
@@ -1237,6 +1277,10 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
     # besoin du couple confirmation IA + oui/non des ventes/achats.
     # Vérifié avant tout le reste : "nom de la boutique" ne doit
     # jamais être intercepté par un autre pattern générique.
+    if is_shop_name_request(text):
+        denial = denial_for_permission(db, "settings.update", "de modifier le nom de la boutique")
+        if denial is not None:
+            return _deny(sender_id, denial)
     shop_name_reply = handle_shop_name_request(text, merchant, db)
     if shop_name_reply is not None:
         return {
@@ -1248,6 +1292,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
     # Le reçu est une simple lecture : il n'abandonne pas le workflow
     # en cours et ne nécessite aucune confirmation.
     if is_receipt_request(text):
+        denial = denial_for_permission(db, "sale.read", "de consulter les ventes")
+        if denial is not None:
+            return _deny(sender_id, denial)
         return {
             "status": "reply",
             "reply_text": handle_receipt_request(text, db),
@@ -1259,6 +1306,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
     # par client » ou « liste des ventes » seraient pris pour le début
     # d'une nouvelle vente à créer (le mot « ventes » matche ce pattern).
     if is_sales_list_request(text):
+        denial = denial_for_permission(db, "sale.read", "de consulter les ventes")
+        if denial is not None:
+            return _deny(sender_id, denial)
         return {
             "status": "reply",
             "reply_text": render_sales_list(text, db),
@@ -1355,6 +1405,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
                 sale_id = int(parsed_number)
     cancel_match = sale_id is not None
     if cancel_match or cancel_last_match:
+        denial = denial_for_action(db, "cancel_sale")
+        if denial is not None:
+            return _deny(sender_id, denial)
         if cancel_match:
             sale = db.query(Sale).filter(Sale.reference_number == sale_id).first()
         else:
@@ -1413,6 +1466,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
             if parsed_number is not None:
                 view_sale_id = int(parsed_number)
         if view_sale_id is not None:
+            denial = denial_for_permission(db, "sale.read", "de consulter les ventes")
+            if denial is not None:
+                return _deny(sender_id, denial)
             return {"status": "reply", "reply_text": render_sale_detail(view_sale_id, db), "action": None}
 
     # "Mon stock" est aussi une simple lecture : consultable à tout
@@ -1424,6 +1480,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
     # réponse à une question bloquée au lieu d'être reconnu comme la
     # commande de consultation.
     if is_stock_view_request(text):
+        denial = denial_for_permission(db, "stock.read", "de consulter le stock")
+        if denial is not None:
+            return _deny(sender_id, denial)
         return {"status": "reply", "reply_text": render_stock_overview(db), "action": None}
 
     # Consultation du prix d'un produit ("quel est le prix du riz ?",
@@ -1444,6 +1503,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
     ):
         product_query = price_query_match.group(1).strip(" ?.!")
         if product_query:
+            denial = denial_for_permission(db, "product.read", "de consulter les produits")
+            if denial is not None:
+                return _deny(sender_id, denial)
             return {"status": "reply", "reply_text": render_product_price(product_query, db), "action": None}
 
     # Le bilan est aussi une simple lecture : consultable à tout moment,
@@ -1453,6 +1515,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
     # raccourci ici — jamais le chiffre "8" du menu, qui pourrait être
     # la réponse légitime à une question de quantité ou de montant.
     if is_summary_keyword_request(text):
+        denial = denial_for_permission(db, "report.read", "de consulter le bilan")
+        if denial is not None:
+            return _deny(sender_id, denial)
         since, until, label = resolve_period_from_text(text)
         return {
             "status": "reply",
@@ -1572,6 +1637,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
         return advance_workflow(sender_id, pending, db)
 
     if pending and pending.get("_awaiting") == "create_product_price":
+        denial = denial_for_action(db, "catalog_create")
+        if denial is not None:
+            return _deny(sender_id, denial)
         price = parse_french_number(text)
         if price is None or price <= 0:
             return {
@@ -1779,6 +1847,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
     advisor_query = detect_business_advisor_query(text)
 
     if advisor_query:
+        denial = denial_for_permission(db, "report.read", "de consulter ces chiffres")
+        if denial is not None:
+            return _deny(sender_id, denial)
         try:
             refresh_analytics(db)
 
@@ -1822,6 +1893,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
     )
 
     if adaptive_forecast_query:
+        denial = denial_for_permission(db, "report.read", "de consulter ces chiffres")
+        if denial is not None:
+            return _deny(sender_id, denial)
         try:
             refresh_analytics(db)
 
@@ -1865,6 +1939,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
     forecast_query = detect_business_forecast_query(text)
 
     if forecast_query:
+        denial = denial_for_permission(db, "report.read", "de consulter ces chiffres")
+        if denial is not None:
+            return _deny(sender_id, denial)
         try:
             refresh_analytics(db)
 
@@ -1907,6 +1984,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
     time_query = detect_time_intelligence_query(text)
 
     if time_query:
+        denial = denial_for_permission(db, "report.read", "de consulter ces chiffres")
+        if denial is not None:
+            return _deny(sender_id, denial)
         try:
             refresh_analytics(db)
 
@@ -1988,6 +2068,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
     inventory_query = detect_inventory_query(text)
 
     if inventory_query:
+        denial = denial_for_permission(db, "stock.read", "de consulter le stock")
+        if denial is not None:
+            return _deny(sender_id, denial)
         try:
             refresh_analytics(db)
 
@@ -2029,6 +2112,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
     financial_query = detect_financial_query(text)
 
     if financial_query:
+        denial = denial_for_permission(db, "report.read", "de consulter ces chiffres")
+        if denial is not None:
+            return _deny(sender_id, denial)
         try:
             refresh_analytics(db)
 
@@ -2071,16 +2157,31 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
     # générique de menu).
     customer_name = extract_customer_detail_name(text)
     if customer_name:
+        denial = denial_for_permission(db, "customer.read", "de consulter les clients")
+        if denial is not None:
+            return _deny(sender_id, denial)
         return {"status": "reply", "reply_text": render_customer_detail(customer_name, db), "action": None}
     supplier_name = extract_supplier_detail_name(text)
     if supplier_name:
+        denial = denial_for_permission(db, "supplier.read", "de consulter les fournisseurs")
+        if denial is not None:
+            return _deny(sender_id, denial)
         return {"status": "reply", "reply_text": render_supplier_detail(supplier_name, db), "action": None}
     if is_customer_list_request(text):
+        denial = denial_for_permission(db, "customer.read", "de consulter les clients")
+        if denial is not None:
+            return _deny(sender_id, denial)
         return {"status": "reply", "reply_text": render_customer_list(db), "action": None}
     if is_supplier_list_request(text):
+        denial = denial_for_permission(db, "supplier.read", "de consulter les fournisseurs")
+        if denial is not None:
+            return _deny(sender_id, denial)
         return {"status": "reply", "reply_text": render_supplier_list(db), "action": None}
 
     if business_intent == "daily_summary":
+        denial = denial_for_permission(db, "report.read", "de consulter le bilan")
+        if denial is not None:
+            return _deny(sender_id, denial)
         since, until, label = resolve_period_from_text(text)
         summary_reply = render_period_summary(
             get_period_summary_data(db, since=since, until=until, label=label)
@@ -2092,6 +2193,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
         }
 
     if business_intent == "financial_intelligence":
+        denial = denial_for_permission(db, "report.read", "de consulter ces chiffres")
+        if denial is not None:
+            return _deny(sender_id, denial)
         try:
             # BI-01 V1 :
             # on rafraîchit les vues à la demande pour garantir que
@@ -2236,6 +2340,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
         }
 
     if business_intent == "stock_view":
+        denial = denial_for_permission(db, "stock.read", "de consulter le stock")
+        if denial is not None:
+            return _deny(sender_id, denial)
         return {"status": "reply", "reply_text": render_stock_overview(db), "action": None}
 
     if business_intent == "catalog_manage":
@@ -2300,8 +2407,14 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
     # dictionnaire est construit avant le lookup), gaspillant une
     # requête base de données à chaque fois même sans rapport.
     if business_intent == "customer_manage":
+        denial = denial_for_permission(db, "customer.read", "de consulter les clients")
+        if denial is not None:
+            return _deny(sender_id, denial)
         return {"status": "reply", "reply_text": render_customer_list(db), "action": None}
     if business_intent == "supplier_manage":
+        denial = denial_for_permission(db, "supplier.read", "de consulter les fournisseurs")
+        if denial is not None:
+            return _deny(sender_id, denial)
         return {"status": "reply", "reply_text": render_supplier_list(db), "action": None}
 
     business_messages = {
@@ -2313,6 +2426,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
     }
 
     if business_intent == "merchant_create":
+        denial = denial_for_permission(db, "settings.update", "de modifier le nom de la boutique")
+        if denial is not None:
+            return _deny(sender_id, denial)
         action = {
             "type": "merchant_profile",
             "_awaiting": "merchant_shop_name",
@@ -2348,6 +2464,9 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
             return {"status": "reply", "reply_text": format_partial_operation(partial), "action": partial}
         return {"status": "reply", "reply_text": "Je n’ai pas compris. Précise d’abord Vente ou Achat.", "action": None}
     if action["type"] == "summary":
+        denial = denial_for_permission(db, "report.read", "de consulter le bilan")
+        if denial is not None:
+            return _deny(sender_id, denial)
         since, until, label = resolve_period_from_text(text)
         summary_reply = render_period_summary(
             get_period_summary_data(db, since=since, until=until, label=label)

@@ -1,3 +1,4 @@
+from app.services.operation_currency import operation_currency
 from fastapi import APIRouter, HTTPException, Depends
 from sqlalchemy.orm import Session
 
@@ -86,8 +87,12 @@ def create_financial_entry(payload: FinancialEntryCreate, db: Session = Depends(
     if payload.entry_type not in {"income", "expense", "transfer", "adjustment"}:
         raise HTTPException(status_code=400, detail="Type d'opération invalide")
 
-    if payload.channel not in {"cash", "moov_money", "mtn_momo", "bank"}:
-        raise HTTPException(status_code=400, detail="Canal de paiement invalide")
+    # Le canal est déjà normalisé par FinancialEntryCreate (référentiel
+    # app.services.payment_channels) ; contrôle défensif pour les appels internes.
+    from app.services.payment_channels import canonical_channel
+    if canonical_channel(payload.channel) is None:
+        raise HTTPException(status_code=422, detail="Moyen de paiement inconnu")
+    payload.channel = canonical_channel(payload.channel)
 
     if payload.amount <= 0:
         raise HTTPException(status_code=400, detail="Le montant doit être supérieur à zéro")
@@ -106,7 +111,7 @@ def create_financial_entry(payload: FinancialEntryCreate, db: Session = Depends(
         )
 
     entry = FinancialEntry(
-        entry_type=payload.entry_type,
+        currency_code=operation_currency(db),        entry_type=payload.entry_type,
         amount=payload.amount,
         channel=payload.channel,
         label=payload.label,

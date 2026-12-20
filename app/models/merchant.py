@@ -42,6 +42,14 @@ class Merchant(Base):
         index=True,
     )
 
+    # Formule commerciale : starter (propriétaire seul), pro, business. Modifiée par l'administration.
+    plan: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="pro",
+        server_default="pro",
+    )
+
     # Date facultative de fin d'accès.
     subscription_ends_at: Mapped[datetime | None] = mapped_column(
         DateTime,

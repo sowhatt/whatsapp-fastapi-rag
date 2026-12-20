@@ -1,90 +1,127 @@
-const CACHE = 'whatzabi-pwa-v56-lot4-1';
-
+const CACHE = 'whatzabi-pwa-v127-scanner-20261220';
 const ASSETS = [
-  '/auth/express-sale.css?v=2-cart-price-1',
+  '/auth/express-sale.css?v=7-categories-20261208',
   '/auth/app',
-  '/auth/styles.css?v=29-exports-1-sale-photo-1',
-  '/auth/app.js?v=42-lot4-1',
-  '/auth/offline-sales.js?v=2',
-  '/auth/express-sale.js?v=13-cart-price-1',
-  '/auth/smart-catalog.js?v=46',
-  '/auth/purchases.js?v=7-lot4-1',
+  '/auth/styles.css?v=66-scanner-20261220',
+  '/auth/app.js?v=85-releve-20261216',
+  '/auth/categories.js?v=1-categories-20261208',
+  '/auth/product-categories.js?v=1-classement-20261215',
+  '/auth/customer-statement.js?v=1-releve-20261216',
+  '/auth/onboarding.js?v=1-demarrage-20261208',
+  '/auth/offline-sales.js?v=4-commercial-20261117',
+  '/auth/express-sale.js?v=26-categories-20261208',
+  '/auth/smart-catalog.js?v=51-categories-20261208',
+  '/auth/quick-auth.js?v=2',
+  '/auth/passkeys.js?v=1',
+  '/auth/unit-picker.js?v=1-unites-20261119',
+  '/auth/labels.js?v=2-roles-20261121',
+  '/auth/calculator.js?v=2-calculatrice-20261119',
+  '/auth/purchases.js?v=32-categories-20261208',
+  '/auth/team.js?v=1-equipe-20261123',
+  '/auth/price-changes.js?v=2-prix-20261125',
+  '/auth/price-requests.js?v=1-demandes-20261125',
+  '/auth/push.js?v=2-bilan-20261204',
+  '/auth/cash-register.js?v=4-accueil-20261123',
+  '/auth/inventory.js?v=5-scanner-20261220',
+  '/auth/activity.js?v=1-journal-20261219',
   '/auth/manifest.webmanifest',
   '/auth/icon.svg',
 ];
 
+
+// CacheStorage is only an asset store. Never touch IndexedDB or client outboxes.
+function generation(name) {
+  const match = /^whatzabi-pwa-v(\d+)-/.exec(name);
+  return match ? Number(match[1]) : null;
+}
+const GENERATION = generation(CACHE);
+
+async function pruneObsoleteAssets() {
+  const keys = await caches.keys();
+  await Promise.all(keys.filter(key => {
+    const version = generation(key);
+    return version !== null && version < GENERATION;
+  }).map(key => caches.delete(key)));
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) => cache.addAll(ASSETS))
-      .then(() => self.skipWaiting())
-  );
+  event.waitUntil((async () => {
+    // Corrected releases never replace a newer installed generation.
+    // Operational rollback must also keep this worker (legacy code lacks this guard).
+    if ((await caches.keys()).some(key => generation(key) > GENERATION)) {
+      throw new Error('Refusing obsolete worker: newer generation exists');
+    }
+    try {
+      const cache = await caches.open(CACHE);
+      await cache.addAll(ASSETS.map(url =>
+        new Request(new URL(url, self.location.origin), { cache: 'reload' })
+      ));
+    } catch (error) {
+      await caches.delete(CACHE);
+      throw error;
+    }
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter((key) => key !== CACHE)
-            .map((key) => caches.delete(key))
-        )
-      )
-      .then(() => self.clients.claim())
-  );
+  event.waitUntil((async () => {
+    await pruneObsoleteAssets();
+    await self.clients.claim();
+  })());
 });
 
 self.addEventListener('fetch', (event) => {
+  // A legacy worker can finish an untracked cache.put after our activation.
+  // Sweep again on controlled traffic; a stale cache is NEVER used for fallback.
+  const cleanup = pruneObsoleteAssets();
+  event.waitUntil(cleanup);
   const url = new URL(event.request.url);
-
-  if (
-    event.request.method !== 'GET' ||
-    url.pathname.startsWith('/pwa/') ||
-    url.pathname === '/auth/me'
-  ) {
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin ||
+      event.request.headers.has('Authorization') ||
+      url.pathname.startsWith('/auth/quick/') || url.pathname === '/auth/passkeys' ||
+      url.pathname.startsWith('/auth/passkeys/') ||
+      !ASSETS.includes(url.pathname + url.search)) {
     return;
   }
-
-  if (
-    url.pathname === '/auth/app' ||
-    url.pathname === '/auth/app.js' ||
-    url.pathname === '/auth/offline-sales.js' ||
-    url.pathname === '/auth/smart-catalog.js' ||
-    url.pathname === '/auth/purchases.js' ||
-    url.pathname === '/auth/styles.css'
-  ) {
-    event.respondWith(
-      fetch(event.request, { cache: 'no-store' })
-        .then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => {
-              cache.put(event.request, copy);
-            });
-          }
-          return response;
-        })
-        .catch(() => caches.match(event.request))
-    );
-    return;
-  }
-
-  event.respondWith(
-    caches.match(event.request).then((cached) => {
+  event.respondWith((async () => {
+    try {
+      // Precache is immutable for this generation: no asynchronous runtime writes
+      // that could resurrect a retired worker's cache or mix asset generations.
+      return await fetch(event.request, { cache: 'no-store' });
+    } catch (error) {
+      const cached = await caches.match(event.request, { cacheName: CACHE });
       if (cached) return cached;
+      throw error;
+    }
+  })());
+});
 
-      return fetch(event.request).then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => {
-            cache.put(event.request, copy);
-          });
-        }
-        return response;
-      });
-    })
-  );
+
+// Notifications push : affichage et ouverture de l'écran concerné.
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch (error) { data = {}; }
+  event.waitUntil(self.registration.showNotification(data.title || 'Whatzabi', {
+    body: data.body || '',
+    tag: data.tag || undefined,
+    icon: '/auth/icon.svg',
+    badge: '/auth/icon.svg',
+    data: { url: data.url || '/auth/app', tab: data.tab || null, view: data.view || null },
+  }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const { url, tab, view } = event.notification.data || {};
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const open = windows.find((client) => client.url.startsWith(self.location.origin));
+    if (open) {
+      await open.focus();
+      if (tab || view) open.postMessage({ type: 'push-open', tab, view });
+      return;
+    }
+    await self.clients.openWindow(url || '/auth/app');
+  })());
 });

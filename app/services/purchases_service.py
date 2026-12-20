@@ -61,14 +61,12 @@ def normalize_channel(value: str) -> str:
     }:
         return "unknown"
 
-    if "moov" in lower:
-        return "moov_money"
+    # Valeurs spéciales conservées : "unknown" (canal non précisé, aucun
+    # paiement inventé) et "credit" ; le reste suit le référentiel unique.
+    from app.services.payment_channels import guess_channel
 
-    if "mtn" in lower or "momo" in lower:
-        return "mtn_momo"
-
-    if "bank" in lower or "banque" in lower or "virement" in lower:
-        return "bank"
+    if guess_channel(lower, default="") in {"mobile_money", "bank_transfer", "card"}:
+        return guess_channel(lower)
 
     if "credit" in lower or "crédit" in lower or "dette" in lower:
         return "credit"
@@ -215,9 +213,9 @@ def resolve_purchase_intent(intent: dict[str, Any], db: Session) -> ResolvedPurc
 
     elif payment_channel in {
         "cash",
-        "moov_money",
-        "mtn_momo",
-        "bank",
+        "mobile_money",
+        "card",
+        "bank_transfer",
     }:
         paid_amount = total_amount
 
@@ -283,7 +281,7 @@ def build_purchase_create_payload(resolved: ResolvedPurchase) -> PurchaseCreate:
             for line in resolved.lines
         ],
         paid_amount=resolved.paid_amount,
-        payment_channel=resolved.payment_channel,
+        payment_channel=_purchase_payload_channel(resolved),
         due_date=getattr(resolved, "due_date", None),
         original_amount=resolved.original_amount,
         original_currency=resolved.original_currency,
@@ -291,8 +289,29 @@ def build_purchase_create_payload(resolved: ResolvedPurchase) -> PurchaseCreate:
     )
 
 
+def _purchase_payload_channel(resolved) -> str:
+    """Canal transmis à PurchaseCreate (référentiel unique).
+
+    "credit" / "unknown" ne sont pas des canaux de trésorerie : sans montant
+    payé, aucun règlement n'est créé et "cash" n'est qu'une valeur neutre ;
+    avec un montant payé, on refuse plutôt que d'inventer un canal.
+    """
+    from app.services.payment_channels import canonical_channel
+
+    channel = canonical_channel(resolved.payment_channel)
+    if channel:
+        return channel
+    if int(resolved.paid_amount or 0) > 0:
+        raise PurchaseServiceError(
+            "Précise le moyen de paiement (espèces, Mobile Money, carte ou virement)."
+        )
+    return "cash"
+
+
 def create_purchase_from_intent(intent: dict[str, Any], db: Session, create_purchase_func: Callable[[PurchaseCreate, Session], Any]) -> Any:
-    return create_purchase_func(build_purchase_create_payload(resolve_purchase_intent(intent, db)), db)
+    payload = build_purchase_create_payload(resolve_purchase_intent(intent, db))
+    payload.idempotency_key = intent.get("idempotency_key")
+    return create_purchase_func(payload, db)
 
 
 def preview_purchase_from_intent(intent: dict[str, Any], db: Session) -> dict[str, Any]:

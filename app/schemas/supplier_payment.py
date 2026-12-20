@@ -1,31 +1,38 @@
-from pydantic import BaseModel, Field, ConfigDict, field_serializer
-from uuid import UUID
-from datetime import datetime, timezone
+from pydantic import BaseModel, Field, field_validator
+from datetime import datetime
+from app.services.finance_time import aware
 
 
 class SupplierPaymentCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    idempotency_key: UUID | None = None
-    shop_id: int | None = Field(default=None, strict=True, gt=0)
-    paid_at: datetime | None = None
-    purchase_id: int = Field(strict=True, gt=0)
-    supplier_id: int | None = Field(default=None, strict=True, gt=0)
-    amount: int = Field(strict=True, gt=0, le=2000000000)
-    channel: str = Field(min_length=1, max_length=30)
-    reference: str | None = Field(default=None, max_length=100)
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=128, pattern=r'^[A-Za-z0-9._:-]+$')
+    effective_at: datetime | None = None
+    _effective = field_validator('effective_at')(aware)
+    purchase_id: int
+    supplier_id: int | None = None
+    amount: int
+    channel: str
+    reference: str | None = None
+
+    @field_validator("channel", mode="before")
+    @classmethod
+    def _canal_paiement_channel(cls, value):
+        from app.services.payment_channels import validate_channel
+        return validate_channel(value)
 
 
 class SupplierPaymentRead(BaseModel):
-    paid_at: datetime
+    currency_code: str | None = None
+    idempotency_key: str | None = None
+    merchant_id: int | None = None
+    shop_id: int | None = None
+    effective_at: datetime | None = None
+    effective_at_source: str | None = None
+    allocations: list[dict] | None = None
     id: int
     purchase_id: int
     supplier_id: int | None
     amount: int
     channel: str
     reference: str | None = None
-
-    @field_serializer('paid_at')
-    def serialize_paid_at(self, value):
-        return value.replace(tzinfo=timezone.utc).isoformat() if value.tzinfo is None else value.isoformat()
 
     model_config = {"from_attributes": True}

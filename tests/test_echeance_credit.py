@@ -70,7 +70,10 @@ def test_echeance_absolue_jour_mois():
     send("oui")
 
     sale = db.query(Sale).filter(Sale.id == 1).first()
-    assert sale.due_date == date(date.today().year, 8, 30)
+    attendu = date(date.today().year, 8, 30)
+    if attendu < date.today():  # sans année, une échéance passée vise l'an prochain
+        attendu = date(date.today().year + 1, 8, 30)
+    assert sale.due_date == attendu
 
 
 def test_alerte_echeance_depassee_dans_fiche_vente():

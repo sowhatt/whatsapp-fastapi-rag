@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel
 
 
@@ -42,5 +44,10 @@ class ProductRead(BaseModel):
     purchase_price: int
     price: int
     threshold: int
+    # Lecture seule (migration 009) ; facultatif pour rester compatible.
+    created_at: datetime | None = None
+    # Vrai si le produit est géré dans la boutique active (ligne d'inventaire).
+    # None = pas de contexte boutique.
+    in_shop: bool | None = None
 
     model_config = {"from_attributes": True}

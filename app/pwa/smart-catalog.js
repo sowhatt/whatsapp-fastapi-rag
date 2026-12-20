@@ -1,5 +1,5 @@
 (() => {
-  let controls=null,scanning=false,zxingPromise=null,detectedBarcode='',nativeStream=null,nativeTimer=null,aiTimer=null,aiBusy=false,validationBusy=false,saleBarcodeMode=false;
+  let controls=null,scanning=false,zxingPromise=null,detectedBarcode='',nativeStream=null,nativeTimer=null,aiTimer=null,aiBusy=false,validationBusy=false,saleBarcodeMode=false,purchaseBarcodeMode=false,purchaseSourceMode=false,inventoryBarcodeMode=false;
   const $=id=>document.getElementById(id);
   function ensureUI(){if($('barcodeLiveView'))return;const v=document.createElement('section');v.id='barcodeLiveView';v.className='barcode-live-view';v.hidden=true;v.innerHTML=`<div class="barcode-live-head"><button id="barcodeLiveBack" type="button" class="ghost">‹ Retour</button><strong>Scanner le code-barres</strong></div><div class="barcode-camera-frame"><video id="barcodeLiveVideo" autoplay playsinline muted></video><div id="barcodeTarget" class="barcode-target" aria-hidden="true"><span></span></div></div><div id="barcodeDetectedBox" hidden style="margin:14px 0;padding:12px;border-radius:14px;background:#e8f3f1;text-align:center"><small style="display:block;color:#607874">✓ Code-barres détecté</small><strong id="barcodeDetectedValue" style="display:block;margin-top:4px;font-size:20px;letter-spacing:.06em"></strong></div><img id="barcodeAutoCapture" hidden alt="Capture automatique" style="width:100%;max-height:150px;object-fit:contain;border-radius:12px;margin:8px 0"><p id="barcodeLiveStatus" class="barcode-live-status">Recherche du code-barres…</p><p class="muted small">Garde le code dans le cadre. Whatzabi capture automatiquement des images et l’IA tente de lire l’EAN.</p><div id="barcodeUnknownActions" hidden style="display:grid;gap:8px"><button id="barcodePhotoFallback" type="button">📷 Photographier le produit</button><button id="barcodeNameBtn" type="button" class="ghost">⌨️ Saisir le nom</button><button id="barcodeVoiceBtn" type="button" class="ghost">🎙️ Dicter le nom</button></div>`;document.querySelector('.catalog-sheet-card')?.appendChild(v);$('barcodeLiveBack').onclick=openCatalogMenu;$('barcodePhotoFallback').onclick=openPhotoFallback;$('barcodeNameBtn').onclick=enterName;$('barcodeVoiceBtn').onclick=dictateName}
   function setStatus(t){if($('barcodeLiveStatus'))$('barcodeLiveStatus').textContent=t}
@@ -7,7 +7,7 @@
   function showDetected(code){detectedBarcode=code;$('barcodeDetectedValue').textContent=`EAN / GTIN : ${code}`;$('barcodeDetectedBox').hidden=false;$('barcodeTarget')?.classList.add('detected');sessionStorage.setItem('whatzabi_pending_barcode',code)}
   function loadZXing(){if(window.ZXingBrowser)return Promise.resolve(window.ZXingBrowser);if(zxingPromise)return zxingPromise;zxingPromise=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://unpkg.com/@zxing/browser@0.2.1';s.async=true;s.onload=()=>window.ZXingBrowser?ok(window.ZXingBrowser):no();s.onerror=no;document.head.appendChild(s)});return zxingPromise}
   function captureFrame(){const video=$('barcodeLiveVideo');if(!video?.videoWidth)return null;const c=document.createElement('canvas');const max=1280,scale=Math.min(1,max/video.videoWidth);c.width=Math.round(video.videoWidth*scale);c.height=Math.round(video.videoHeight*scale);c.getContext('2d').drawImage(video,0,0,c.width,c.height);return c}
-  async function lookup(code){showDetected(code);setStatus('Recherche du produit…');navigator.vibrate?.(80);const token=localStorage.getItem('whatzabi_token')||'',r=await fetch(`/pwa/catalog/barcode/${encodeURIComponent(code)}`,{headers:{Authorization:`Bearer ${token}`}});let b=null;try{b=await r.json()}catch{}if(!r.ok)throw new Error(b?.detail||'Produit absent du référentiel.');return b}
+  async function lookup(code){showDetected(code);setStatus('Recherche du produit…');navigator.vibrate?.(80);const token=window.whatzabiAccessToken()||'',r=await fetch(`/pwa/catalog/barcode/${encodeURIComponent(code)}`,{headers:{Authorization:`Bearer ${token}`}});let b=null;try{b=await r.json()}catch{}if(!r.ok)throw new Error(b?.detail||'Produit absent du référentiel.');return b}
   function renderResult(b){
     try{catalogAnalysis=b}catch{}
 
@@ -80,6 +80,17 @@
 
         fields.appendChild(qty);
         fields.appendChild(price);
+
+        const category=document.createElement('input');
+        category.className='invoice-line-category';
+        category.setAttribute('list','categoryOptions');
+        category.setAttribute('aria-label','Catégorie');
+        category.autocomplete='off';
+        category.maxLength=100;
+        category.placeholder='Catégorie (ex. Femme)';
+        category.value=c.category||window.whatzabiCategories?.suggest(c.name)||'';
+        category.style.gridColumn='1 / -1';
+        fields.appendChild(category);
         a.appendChild(fields);
 
         const m=document.createElement('div');
@@ -131,10 +142,58 @@
     stopCameraOnly();
     showDetected(code);
 
+    if(inventoryBarcodeMode){
+      setStatus('Recherche du produit…');
+      try{
+        const token=window.whatzabiAccessToken()||'';
+        const response=await fetch('/pwa/inventory/barcode/'+encodeURIComponent(code),{
+          headers:{Authorization:'Bearer '+token}
+        });
+        let body=null;
+        try{body=await response.json()}catch{}
+        if(!response.ok) throw new Error(body?.detail||'Produit introuvable.');
+        inventoryBarcodeMode=false;
+        if($('catalogSheet')) $('catalogSheet').hidden=true;
+        window.whatzabiInventoryScanned?.(body.product_id,body.name,code);
+      }catch(err){
+        scanning=true;
+        setStatus(err?.message||'Code-barres non reconnu pour cette boutique.');
+        $('barcodeUnknownActions').hidden=true;
+        try{await openCamera();startNativeDetector().catch(()=>{});startZXingWatcher().catch(()=>{})}catch{}
+      }
+      return;
+    }
+
+    if(purchaseBarcodeMode){
+      setStatus('Recherche du produit…');
+      try{
+        const token=window.whatzabiAccessToken()||'';
+        const response=await fetch('/pwa/purchases/barcode/'+encodeURIComponent(code),{
+          headers:{Authorization:'Bearer '+token}
+        });
+        let body=null;
+        try{body=await response.json()}catch{}
+        purchaseBarcodeMode=false;
+        if($('catalogSheet')) $('catalogSheet').hidden=true;
+        if(response.ok){
+          window.whatzabiPurchaseSelectProduct?.(body.product_id,code);
+        }else if(response.status===404){
+          window.whatzabiPurchaseUnknownBarcode?.(code);
+        }else{
+          throw new Error(body?.detail||'Lecture impossible.');
+        }
+      }catch(err){
+        purchaseBarcodeMode=false;
+        if($('catalogSheet')) $('catalogSheet').hidden=true;
+        try{toast(err?.message||'Code-barres non lu.')}catch{}
+      }
+      return;
+    }
+
     if(saleBarcodeMode){
       setStatus('Ajout du produit au panier…');
       try{
-        const token=localStorage.getItem('whatzabi_token')||'';
+        const token=window.whatzabiAccessToken()||'';
         const response=await fetch('/pwa/sales/barcode/'+encodeURIComponent(code),{
           headers:{Authorization:'Bearer '+token}
         });
@@ -167,7 +226,7 @@
       $('barcodeUnknownActions').hidden=false;
     }
   }
-  async function aiReadFrame(){if(!scanning||aiBusy)return;const canvas=captureFrame();if(!canvas)return;aiBusy=true;$('barcodeTarget')?.classList.add('locking');setStatus('Capture automatique — l’IA cherche le numéro…');try{const blob=await new Promise(r=>canvas.toBlob(r,'image/jpeg',.88));const fd=new FormData();fd.append('image',blob,'barcode.jpg');fd.append('source','barcode');const token=localStorage.getItem('whatzabi_token')||'';const r=await fetch('/pwa/catalog/analyze',{method:'POST',headers:{Authorization:`Bearer ${token}`},body:fd});if(r.ok){const b=await r.json(),candidate=(b.candidates||[]).find(c=>normalizeCode(c.barcode));const code=normalizeCode(candidate?.barcode);if(code){const data=canvas.toDataURL('image/jpeg',.88);$('barcodeAutoCapture').src=data;$('barcodeAutoCapture').hidden=false;sessionStorage.setItem('whatzabi_barcode_capture',data);await onDetected(code);return}}}catch{}finally{aiBusy=false;$('barcodeTarget')?.classList.remove('locking')}if(scanning)setStatus('Aucun EAN lisible — rapproche le code, je continue automatiquement.')}
+  async function aiReadFrame(){if(!scanning||aiBusy)return;const canvas=captureFrame();if(!canvas)return;aiBusy=true;$('barcodeTarget')?.classList.add('locking');setStatus('Capture automatique — l’IA cherche le numéro…');try{const blob=await new Promise(r=>canvas.toBlob(r,'image/jpeg',.88));const fd=new FormData();fd.append('image',blob,'barcode.jpg');fd.append('source','barcode');const token=window.whatzabiAccessToken()||'';const r=await fetch('/pwa/catalog/analyze',{method:'POST',headers:{Authorization:`Bearer ${token}`},body:fd});if(r.ok){const b=await r.json(),candidate=(b.candidates||[]).find(c=>normalizeCode(c.barcode));const code=normalizeCode(candidate?.barcode);if(code){const data=canvas.toDataURL('image/jpeg',.88);$('barcodeAutoCapture').src=data;$('barcodeAutoCapture').hidden=false;sessionStorage.setItem('whatzabi_barcode_capture',data);await onDetected(code);return}}}catch{}finally{aiBusy=false;$('barcodeTarget')?.classList.remove('locking')}if(scanning)setStatus('Aucun EAN lisible — rapproche le code, je continue automatiquement.')}
   function startAILoop(){if(aiTimer)clearInterval(aiTimer);setTimeout(()=>aiReadFrame(),700);aiTimer=setInterval(()=>aiReadFrame(),2200)}
   async function openCamera(){nativeStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});const video=$('barcodeLiveVideo');video.srcObject=nativeStream;await video.play();const track=nativeStream.getVideoTracks()[0];try{const caps=track.getCapabilities?.()||{},advanced=[];if(caps.focusMode?.includes('continuous'))advanced.push({focusMode:'continuous'});if(advanced.length)await track.applyConstraints({advanced})}catch{}setStatus('Recherche du code-barres…');startAILoop()}
   async function startNativeDetector(){if(!('BarcodeDetector'in window))return;const formats=await BarcodeDetector.getSupportedFormats(),wanted=['ean_13','ean_8','upc_a','upc_e','code_128'].filter(f=>formats.includes(f));if(!wanted.length)return;const detector=new BarcodeDetector({formats:wanted}),video=$('barcodeLiveVideo');const scan=async()=>{if(!scanning)return;try{const codes=await detector.detect(video);if(codes?.[0]?.rawValue){onDetected(codes[0].rawValue);return}}catch{}nativeTimer=setTimeout(scan,140)};scan()}
@@ -198,6 +257,7 @@
   function updateValidationButton(){
     const btn=$('catalogPrepareBtn');
     if(!btn) return;
+    if(purchaseSourceMode){btn.textContent='✓ Ajouter à l’achat';btn.hidden=false;return;}
 
     const code=normalizeCode(
       sessionStorage.getItem('whatzabi_pending_barcode')
@@ -233,7 +293,7 @@
   }
 
   function exactExistingMatch(body,index,candidate){const matches=body?.matches?.[String(index)]||body?.matches?.[index]||[];const target=String(candidate?.name||'').trim().toLocaleLowerCase();return matches.find(m=>m.score>=0.99&&String(m.name||'').trim().toLocaleLowerCase()===target)||null}
-  async function createValidatedProduct(candidate){const payload={name:String(candidate?.name||'').trim(),product_type:null,brand:candidate?.brand||null,variant:candidate?.variant||null,packaging:candidate?.packaging||null,unit:candidate?.unit||'unité',stock:Number(candidate?.quantity||0),purchase_price:Number(candidate?.purchase_price||0),price:0,threshold:0};if(!payload.name)throw new Error('Nom du produit manquant.');const token=localStorage.getItem('whatzabi_token')||'',r=await fetch('/pwa/products',{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify(payload)});let body=null;try{body=await r.json()}catch{}if(!r.ok)throw new Error(body?.detail||'Impossible de créer le produit.');return body}
+  async function createValidatedProduct(candidate){const payload={name:String(candidate?.name||'').trim(),product_type:null,brand:candidate?.brand||null,variant:candidate?.variant||null,packaging:candidate?.packaging||null,unit:candidate?.unit||'unité',stock:Number(candidate?.quantity||0),purchase_price:Number(candidate?.purchase_price||0),price:0,threshold:0};if(!payload.name)throw new Error('Nom du produit manquant.');const token=window.whatzabiAccessToken()||'',r=await fetch('/pwa/products',{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify(payload)});let body=null;try{body=await r.json()}catch{}if(!r.ok)throw new Error(body?.detail||'Impossible de créer le produit.');return body}
   async function addSelectedPhotoProduct(e){
     if(e){
       e.preventDefault();
@@ -316,7 +376,7 @@
       return output;
     }
 
-    const token=localStorage.getItem('whatzabi_token')||'';
+    const token=window.whatzabiAccessToken()||'';
     const started=performance.now();
 
     const response=await fetch('/pwa/currencies/convert-batch',{
@@ -417,7 +477,8 @@
           if(raw==='') return null;
           const value=Number(raw);
           return Number.isFinite(value) ? Math.max(0,value) : null;
-        })()
+        })(),
+        category:String(card.querySelector('.invoice-line-category')?.value||'').trim()
       };
 
       if(!candidate.name) return;
@@ -451,12 +512,14 @@
     }
   }
 
-  async function associateValidatedBarcode(code,productId){const token=localStorage.getItem('whatzabi_token')||'',r=await fetch(`/pwa/catalog/barcode/${encodeURIComponent(code)}/associate`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({product_id:Number(productId)})});let body=null;try{body=await r.json()}catch{}if(!r.ok)throw new Error(body?.detail||'Impossible d’associer le code-barres.');return body}
+  async function associateValidatedBarcode(code,productId){const token=window.whatzabiAccessToken()||'',r=await fetch(`/pwa/catalog/barcode/${encodeURIComponent(code)}/associate`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({product_id:Number(productId)})});let body=null;try{body=await r.json()}catch{}if(!r.ok)throw new Error(body?.detail||'Impossible d’associer le code-barres.');return body}
   async function validatePendingBarcode(e){const code=normalizeCode(sessionStorage.getItem('whatzabi_pending_barcode'));if(!code)return;if(e){e.preventDefault();e.stopImmediatePropagation()}if(validationBusy)return;let body=null;try{body=catalogAnalysis}catch{}if(!body){try{body=JSON.parse(sessionStorage.getItem('whatzabi_catalog_draft')||'null')}catch{}}const candidates=body?.candidates||[];if(!candidates.length){toast?.('Photographie ou saisis d’abord le produit.');return}const index=Math.min(selectedIndex(),candidates.length-1),candidate=candidates[index];validationBusy=true;const btn=$('catalogPrepareBtn');if(btn){btn.disabled=true;btn.textContent='Validation…'}try{const match=exactExistingMatch(body,index,candidate);if(match){const learned=await associateValidatedBarcode(code,match.product_id);sessionStorage.removeItem('whatzabi_pending_barcode');sessionStorage.removeItem('whatzabi_catalog_selected');sessionStorage.setItem('whatzabi_catalog_draft',JSON.stringify(learned));try{await refresh()}catch{}try{toast(`Produit déjà présent — EAN ${code} associé`)}catch{}renderResult(learned);if(btn){btn.textContent='✓ Produit mémorisé';btn.disabled=true}return}sessionStorage.setItem('whatzabi_product_form_barcode',code);const sheet=$('catalogSheet');if(sheet)sheet.hidden=true;if(typeof window.whatzabiOpenProductDraft!=='function')throw new Error('Le formulaire produit est indisponible.');window.whatzabiOpenProductDraft(candidate);try{toast('Produit reconnu. Complète le stock et les prix avant de l’ajouter.')}catch{}if(btn){btn.disabled=false;btn.textContent='✓ Valider et ajouter au catalogue'}return;}catch(err){try{toast(err.message)}catch{}if(btn){btn.disabled=false;btn.textContent='✓ Valider et ajouter au catalogue'}}finally{validationBusy=false}}
-  document.addEventListener('click',e=>{const b=e.target.closest('[data-catalog-source="barcode"]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();startLiveScanner()},true);
+  document.addEventListener('click',e=>{const b=e.target.closest('[data-catalog-source="barcode"]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();purchaseBarcodeMode=purchaseSourceMode;startLiveScanner();if(purchaseSourceMode)setStatus('Scanne le code-barres du produit acheté.')},true);
 
   function openCatalogMenu(){
     saleBarcodeMode=false;
+    purchaseBarcodeMode=false;
+    inventoryBarcodeMode=false;
     scanning=false;
     stopCameraOnly();
 
@@ -479,7 +542,98 @@
     sessionStorage.removeItem('whatzabi_catalog_selected');
   }
 
+  document.addEventListener('click',e=>{if(e.target.closest('#catalogCloseBtn')){saleBarcodeMode=false;purchaseBarcodeMode=false;inventoryBarcodeMode=false;purchaseSourceMode=false;scanning=false;stopCameraOnly()}},true);
+
+
+  // ---- Achat : mêmes entrées que le catalogue (photo produit / facture / code-barres) ----
+  // Ici rien n'est créé au catalogue par ce module : le résultat alimente le panier d'achat.
+  window.whatzabiOpenPurchaseScan=function(){
+    saleBarcodeMode=false;
+    purchaseBarcodeMode=false;
+    openCatalogMenu();
+    purchaseSourceMode=true;
+    if($('catalogTitle')) $('catalogTitle').textContent='Scanner pour l’achat';
+  };
+
+  function purchaseMatch(body,index){
+    const list=body?.matches?.[String(index)]||body?.matches?.[index]||[];
+    const top=[...list].sort((a,b)=>(b.score||0)-(a.score||0))[0];
+    return top&&top.score>=0.9?top:null;
+  }
+
+  async function addToPurchase(e){
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    let body=null;
+    try{body=catalogAnalysis}catch{}
+    if(!body){try{body=JSON.parse(sessionStorage.getItem('whatzabi_catalog_draft')||'null')}catch{}}
+    const candidates=body?.candidates||[];
+    const pendingCode=normalizeCode(sessionStorage.getItem('whatzabi_pending_barcode'));
+    const close=()=>{purchaseSourceMode=false;sessionStorage.removeItem('whatzabi_pending_barcode');const sh=$('catalogSheet');if(sh)sh.hidden=true};
+
+    if(catalogSource==='invoice'&&!pendingCode){
+      const items=[];
+      document.querySelectorAll('#catalogCandidateList .catalog-candidate[data-invoice-index]').forEach(card=>{
+        if(card.querySelector('.invoice-line-selected')&&!card.querySelector('.invoice-line-selected').checked)return;
+        const index=Number(card.dataset.invoiceIndex),original=candidates[index]||{};
+        const name=String(card.querySelector('.invoice-line-name')?.value||original.name||'').trim();
+        if(!name)return;
+        const raw=String(card.querySelector('.invoice-line-purchase-price')?.value??'').trim();
+        const price=raw===''?null:Number(raw);
+        const match=purchaseMatch(body,index);
+        items.push({candidate:{...original,name,quantity:Math.max(0,Number(card.querySelector('.invoice-line-quantity')?.value||original.quantity||0)),purchase_price:Number.isFinite(price)?Math.max(0,price):null,category:String(card.querySelector('.invoice-line-category')?.value||'').trim()},existing_product_id:match?.product_id||null});
+      });
+      if(!items.length){try{toast('Sélectionne au moins une ligne de facture.')}catch{}return}
+      try{
+        const converted=await convertInvoiceCandidates(items);
+        close();
+        window.whatzabiPurchaseAddScanned?.(converted.map(i=>({product_id:i.existing_product_id,name:i.candidate.name,quantity:i.candidate.quantity,unit_cost:i.candidate.purchase_price,unit:i.candidate.unit||'unité',category:i.candidate.category||''})));
+      }catch(err){try{toast(err?.message||'Conversion de devise impossible.')}catch{}}
+      return;
+    }
+
+    if(!candidates.length){try{toast('Photographie ou saisis d’abord le produit.')}catch{}return}
+    const index=Math.min(selectedIndex(),candidates.length-1),candidate=candidates[index];
+    const match=purchaseMatch(body,index);
+    close();
+    if(match){window.whatzabiPurchaseSelectProduct?.(match.product_id,pendingCode||undefined);return}
+    window.whatzabiPurchaseNewProduct?.(candidate,pendingCode);
+  }
+
+  window.addEventListener('click',e=>{
+    if(!purchaseSourceMode||!e.target.closest('#catalogPrepareBtn'))return;
+    addToPurchase(e);
+  },true);
+
+  window.whatzabiStartPurchaseBarcodeScan = function(){
+    inventoryBarcodeMode=false;
+    saleBarcodeMode=false;
+    purchaseBarcodeMode=true;
+    startLiveScanner();
+    setStatus('Scanne le code-barres du produit acheté.');
+  };
+
+  window.whatzabiStartInventoryBarcodeScan = function(){
+    saleBarcodeMode=false;
+    purchaseBarcodeMode=false;
+    purchaseSourceMode=false;
+    inventoryBarcodeMode=true;
+    startLiveScanner();
+    setStatus('Scanne le code-barres du produit à compter.');
+  };
+
+  // En comptage, « Retour » ferme le scanner (il n'ouvre pas le menu de création de produit).
+  document.addEventListener('click',e=>{
+    if(!inventoryBarcodeMode||!e.target.closest('#barcodeLiveBack'))return;
+    e.preventDefault();e.stopImmediatePropagation();
+    inventoryBarcodeMode=false;scanning=false;stopCameraOnly();
+    if($('catalogSheet'))$('catalogSheet').hidden=true;
+    if($('barcodeLiveView'))$('barcodeLiveView').hidden=true;
+  },true);
+
   window.whatzabiStartSaleBarcodeScan = function(){
+    inventoryBarcodeMode=false;
+    purchaseBarcodeMode=false;
     saleBarcodeMode=true;
     startLiveScanner();
     setStatus('Scanne le code-barres du produit à vendre.');
@@ -500,6 +654,12 @@
   $('quickScanner')?.addEventListener('click', function(event){
     event.preventDefault();
     event.stopPropagation();
+    // Sans droit de gestion du catalogue (vendeur), le scanner sert à vendre : il ajoute le produit au panier.
+    if(typeof can==='function' && !can('product.create') && can('sale.create')){
+      if(typeof showTab==='function') showTab('sales');
+      window.whatzabiStartSaleBarcodeScan();
+      return;
+    }
     openCatalogMenu();
   });
 
@@ -730,7 +890,7 @@
       );
       fd.append('source', catalogSource);
 
-      const token = localStorage.getItem('whatzabi_token') || '';
+      const token = window.whatzabiAccessToken() || '';
 
       const networkStarted=performance.now();
       const response = await fetch('/pwa/catalog/analyze', {

@@ -6,6 +6,10 @@ from datetime import datetime
 from openai import OpenAI
 
 from app.schemas.expense_scan import ExpenseScanResult
+from app.services.expense_categories import (
+    OPERATING_EXPENSE_CATEGORY_CODES,
+    OPERATING_EXPENSE_CATEGORY_PROMPT,
+)
 
 
 class ExpenseScanError(Exception):
@@ -14,24 +18,12 @@ class ExpenseScanError(Exception):
 
 _client: OpenAI | None = None
 
-ALLOWED_CATEGORIES = {
-    "transport",
-    "loyer",
-    "electricite",
-    "salaire",
-    "carburant",
-    "livraison",
-    "fournitures",
-    "taxes",
-    "autre",
-}
+ALLOWED_CATEGORIES = OPERATING_EXPENSE_CATEGORY_CODES
 
-ALLOWED_CHANNELS = {
-    "cash",
-    "mtn_momo",
-    "moov_money",
-    "bank",
-}
+# Référentiel unique des canaux (app.services.payment_channels).
+from app.services.payment_channels import CANONICAL_CHANNELS, canonical_channel
+
+ALLOWED_CHANNELS = set(CANONICAL_CHANNELS)
 
 
 def _get_client() -> OpenAI:
@@ -77,16 +69,24 @@ def _normalize_date(value) -> str | None:
         return None
 
 
-def _normalize_amount(value) -> int | None:
+def _normalize_amount(value) -> int | float | None:
+    """Montant lu sur le justificatif, avec ses décimales (5,20 € -> 5.2, pas 520).
+
+    Une virgule décimale française est acceptée ; un montant entier reste un entier.
+    """
     if value in (None, ""):
         return None
 
     try:
-        amount = int(round(float(value)))
+        if isinstance(value, str):
+            value = value.replace("\u202f", "").replace("\xa0", "").replace(" ", "").replace(",", ".")
+        amount = round(float(value), 2)
     except (TypeError, ValueError):
         return None
 
-    return amount if amount > 0 else None
+    if amount <= 0:
+        return None
+    return int(amount) if amount == int(amount) else amount
 
 
 def analyze_expense_image(
@@ -122,13 +122,15 @@ ticket, facture ou justificatif photographié.
 Tu dois extraire :
 - merchant_name : nom du fournisseur ou commerçant visible ;
 - document_date : date du document au format YYYY-MM-DD ;
-- amount : montant TOTAL réellement payé ou à payer, sous forme d'entier ;
+- amount : montant TOTAL réellement payé ou à payer, en nombre avec un point
+  décimal et sans symbole ni espace (« 5,20 € » donne 5.20, « 12 500 F » donne 12500).
+  Ne supprime jamais la virgule décimale et ne multiplie jamais par 100 :
+  5,20 € doit donner 5.20 et jamais 520 ;
 - currency : code ISO 4217, par exemple XOF, EUR, USD, NGN, GHS ;
 - category : une seule valeur parmi
-  transport, loyer, electricite, salaire, carburant,
-  livraison, fournitures, taxes, autre ;
+  __OPERATING_EXPENSE_CATEGORIES__ ;
 - payment_channel : une seule valeur parmi
-  cash, mtn_momo, moov_money, bank ;
+  cash, mobile_money, card, bank_transfer ;
 - reference : numéro de ticket, facture ou transaction s'il est lisible ;
 - note : courte description utile du justificatif ;
 - confidence : confiance globale entre 0 et 1.
@@ -153,9 +155,22 @@ Règles impératives :
 9. Utilise cash uniquement si un paiement en espèces est explicitement
    indiqué. Sinon null.
 10. Pour les francs CFA BCEAO, utilise XOF.
-11. La catégorie peut être suggérée à partir de la nature clairement
-    identifiable de la dépense. En cas d'incertitude, utilise autre.
-12. Un justificatif illisible doit produire des champs null et une
+11. Choisis la catégorie d'après la nature de la dépense. Réponds avec le
+    code exact, en minuscules et sans accent. Repères :
+    restauration = restaurant, maquis, buvette, café, repas, déjeuner,
+      traiteur, facture ou addition de restaurant ;
+    transport = taxi, zémidjan, moto-taxi, Gozem, bus, billet, péage ;
+    carburant = essence, gasoil, station-service ;
+    electricite = SBEE, CEB, facture d'électricité, prépayé ;
+    eau = SONEB, facture d'eau ; loyer = loyer, bail du local ;
+    salaire = paie d'un employé ; livraison = livreur, coursier, envoi de colis ;
+    fournitures = papeterie, impression, emballages, produits d'entretien ;
+    taxes = impôts, patente, mairie, douane, CNSS.
+    Utilise autre seulement si aucune de ces natures ne correspond.
+12. Restauration désigne les repas consommés pour le fonctionnement de
+    l'activité. Des aliments achetés pour être revendus sont des marchandises,
+    à traiter dans le parcours achat de stock, jamais comme restauration.
+13. Un justificatif illisible doit produire des champs null et une
     confiance faible plutôt que des valeurs inventées.
 
 Retourne uniquement un objet JSON de cette forme :
@@ -171,7 +186,7 @@ Retourne uniquement un objet JSON de cette forme :
   "note": null,
   "confidence": 0.0
 }
-""".strip()
+""".strip().replace("__OPERATING_EXPENSE_CATEGORIES__", OPERATING_EXPENSE_CATEGORY_PROMPT)
 
     try:
         response = _get_client().chat.completions.create(
@@ -209,11 +224,14 @@ Retourne uniquement un objet JSON de cette forme :
             f"Analyse du justificatif impossible: {exc}"
         ) from exc
 
-    category = _clean_text(payload.get("category"))
+    # Proposition du modèle normalisée (majuscules, accents, synonymes), puis
+    # mots-clés du fournisseur et de la note si elle reste « autre ».
+    from app.services.expense_categorizer import categorize
+    category = categorize(payload.get("category"), payload.get("merchant_name"), payload.get("note"))
     if category not in ALLOWED_CATEGORIES:
         category = "autre"
 
-    channel = _clean_text(payload.get("payment_channel"))
+    channel = canonical_channel(_clean_text(payload.get("payment_channel")) or "")
     if channel not in ALLOWED_CHANNELS:
         channel = None
 

@@ -17,7 +17,9 @@ from app.services.pilot_provisioning_service import (
     PilotProvisioningError,
     create_pilot,
     create_pending_pilot,
+    provision_missing_owner,
 )
+from app.services.currency_service import seed_currencies
 from app.services.activation_invitation_service import (
     INVITATION_PURPOSE_PILOT_OWNER,
     ActivationInvitationError,
@@ -244,6 +246,9 @@ def invite_pilot(
     payload: PilotInvitePayload,
     db: Session = Depends(get_db),
 ):
+    # Garantit que la devise choisie (XAF, CDF...) existe avant de créer la boutique.
+    seed_currencies(db)
+
     try:
         result = create_pending_pilot(
             db,
@@ -450,13 +455,15 @@ def reinvite_pilot(
     )
 
     if owner is None:
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "code": "owner_not_found",
-                "message": "Propriétaire du pilote introuvable.",
-            },
-        )
+        # Ancien pilote créé sans propriétaire : on le répare.
+        try:
+            owner = provision_missing_owner(db, merchant)
+        except PilotProvisioningError as exc:
+            db.rollback()
+            raise HTTPException(
+                status_code=400,
+                detail={"code": exc.code, "message": exc.message},
+            )
 
     phone = (
         db.query(UserPhone)

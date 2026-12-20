@@ -90,6 +90,52 @@ def pwa_script():
 
 
 
+@router.get("/quick-auth.js", include_in_schema=False)
+def pwa_quick_script():
+    return FileResponse(PWA_DIR / "quick-auth.js", media_type="application/javascript")
+
+
+@router.get("/unit-picker.js", include_in_schema=False)
+def pwa_unit_picker_script():
+    return FileResponse(PWA_DIR / "unit-picker.js", media_type="application/javascript")
+
+
+@router.get("/labels.js", include_in_schema=False)
+def pwa_labels_script():
+    return FileResponse(PWA_DIR / "labels.js", media_type="application/javascript")
+
+
+@router.get("/onboarding.js", include_in_schema=False)
+def pwa_onboarding_script():
+    return FileResponse(PWA_DIR / "onboarding.js", media_type="application/javascript")
+
+
+@router.get("/product-categories.js", include_in_schema=False)
+def pwa_product_categories_script():
+    return FileResponse(PWA_DIR / "product-categories.js", media_type="application/javascript")
+
+
+@router.get("/customer-statement.js", include_in_schema=False)
+def pwa_customer_statement_script():
+    return FileResponse(PWA_DIR / "customer-statement.js", media_type="application/javascript")
+
+
+@router.get("/categories.js", include_in_schema=False)
+def pwa_categories_script():
+    return FileResponse(PWA_DIR / "categories.js", media_type="application/javascript")
+
+
+@router.get("/calculator.js", include_in_schema=False)
+def pwa_calculator_script():
+    return FileResponse(PWA_DIR / "calculator.js", media_type="application/javascript")
+
+
+@router.get("/passkeys.js", include_in_schema=False)
+def pwa_passkeys_script():
+    return FileResponse(PWA_DIR / "passkeys.js", media_type="application/javascript")
+
+
+
 @router.get("/offline-sales.js", include_in_schema=False)
 def pwa_offline_sales_script():
     return FileResponse(
@@ -129,6 +175,62 @@ def pwa_purchases_script():
     )
 
 
+@router.get("/price-requests.js", include_in_schema=False)
+def pwa_price_requests_script():
+    return FileResponse(
+        PWA_DIR / "price-requests.js",
+        media_type="application/javascript",
+    )
+
+
+@router.get("/push.js", include_in_schema=False)
+def pwa_push_script():
+    return FileResponse(
+        PWA_DIR / "push.js",
+        media_type="application/javascript",
+    )
+
+
+@router.get("/price-changes.js", include_in_schema=False)
+def pwa_price_changes_script():
+    return FileResponse(
+        PWA_DIR / "price-changes.js",
+        media_type="application/javascript",
+    )
+
+
+@router.get("/team.js", include_in_schema=False)
+def pwa_team_script():
+    return FileResponse(
+        PWA_DIR / "team.js",
+        media_type="application/javascript",
+    )
+
+
+@router.get("/cash-register.js", include_in_schema=False)
+def pwa_cash_register_script():
+    return FileResponse(
+        PWA_DIR / "cash-register.js",
+        media_type="application/javascript",
+    )
+
+
+@router.get("/inventory.js", include_in_schema=False)
+def pwa_inventory_script():
+    return FileResponse(
+        PWA_DIR / "inventory.js",
+        media_type="application/javascript",
+    )
+
+
+@router.get("/activity.js", include_in_schema=False)
+def pwa_activity_script():
+    return FileResponse(
+        PWA_DIR / "activity.js",
+        media_type="application/javascript",
+    )
+
+
 @router.get("/manifest.webmanifest", include_in_schema=False)
 def pwa_manifest():
     return FileResponse(PWA_DIR / "manifest.webmanifest", media_type="application/manifest+json")
@@ -139,7 +241,7 @@ def pwa_service_worker():
     return FileResponse(
         PWA_DIR / "sw.js",
         media_type="application/javascript",
-        headers={"Service-Worker-Allowed": "/auth/"},
+        headers={"Service-Worker-Allowed": "/auth/", "Cache-Control": "no-store"},
     )
 
 
@@ -291,7 +393,8 @@ def login(payload: LoginPayload, db: Session = Depends(get_db)):
     if phone is not None:
         user = (
             db.query(MerchantUser)
-            .filter(MerchantUser.id == phone.user_id, MerchantUser.is_active.is_(True))
+            .filter(MerchantUser.id == phone.user_id, MerchantUser.merchant_id == phone.merchant_id,
+                MerchantUser.is_active.is_(True))
             .first()
         )
         if user is not None:
@@ -413,6 +516,12 @@ def select_shop(
             user_id=user.id,
             shop_id=payload.shop_id,
             role=role,
+            passkey_id=db.info.get("pwa_passkey_id"),
+            pin_session_id=db.info.get("pwa_pin_session_id"),
+            device_id=db.info.get("pwa_device_id"),
+            auth_expires_at=(db.info.get("pwa_auth_expires_at")
+                if db.info.get("pwa_passkey_id") or db.info.get("pwa_pin_session_id") else None),
+            auth_time=db.info.get("pwa_auth_time"),
         ),
         merchant=_merchant_read(
             db,

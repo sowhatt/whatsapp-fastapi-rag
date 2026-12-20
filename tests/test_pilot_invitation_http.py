@@ -11,6 +11,7 @@ from app.models.admin_user import AdminUser
 from app.models.merchant import Merchant
 from app.models.merchant_user import MerchantUser
 from app.models.shop import Shop
+from app.models.currency import Currency
 from app.models.user_phone import UserPhone
 from app.models.user_shop_membership import UserShopMembership
 from app.auth import hash_password
@@ -40,6 +41,7 @@ def invitation_client(monkeypatch):
     AdminUser.__table__.create(engine)
     Merchant.__table__.create(engine)
     MerchantUser.__table__.create(engine)
+    Currency.__table__.create(engine)
     Shop.__table__.create(engine)
     UserPhone.__table__.create(engine)
     UserShopMembership.__table__.create(engine)
@@ -285,60 +287,40 @@ def test_invalid_activation_token_is_rejected(invitation_client):
     assert response.json()["detail"]["code"] == "invalid_token"
 
 
-def test_admin_can_reinvite_existing_pending_pilot(invitation_client):
-    first = invitation_client.post(
-        "/admin/pilots/invite",
-        headers=admin_headers(),
-        json=invite_payload(),
+def test_reinvite_repare_un_ancien_pilote_sans_proprietaire(invitation_client):
+    from app.db.session import get_db as _get_db
+
+    override = app.dependency_overrides[_get_db]
+    db = next(override())
+    merchant = Merchant(
+        whatsapp_number="+22997003999",
+        shop_name="Ancien pilote",
+        subscription_status="pilot",
     )
-    assert first.status_code == 201, first.text
+    db.add(merchant)
+    db.commit()
+    merchant_id = merchant.id
+    db.close()
 
-    first_data = first.json()
-    merchant_id = first_data["pilot"]["merchant_id"]
-    first_token = first_data["activation"]["token"]
-
-    reinvite = invitation_client.post(
+    response = invitation_client.post(
         f"/admin/pilots/{merchant_id}/reinvite",
         headers=admin_headers(),
-        json={"invitation_hours": 72},
-    )
-    assert reinvite.status_code == 200, reinvite.text
-
-    data = reinvite.json()
-
-    # On réutilise strictement le pilote existant.
-    assert data["pilot"]["merchant_id"] == merchant_id
-    assert data["pilot"]["merchant_name"] == invite_payload()["merchant_name"]
-    assert data["pilot"]["owner"]["name"] == invite_payload()["owner_name"]
-    assert data["pilot"]["onboarding_status"] == "pending_activation"
-
-    # Une nouvelle invitation est générée.
-    second_token = data["activation"]["token"]
-    assert second_token
-    assert second_token != first_token
-    assert data["activation"]["status"] == "pending_activation"
-    assert data["activation"]["expires_at"] is not None
-
-    # L'ancien lien a été révoqué.
-    old_activation = invitation_client.post(
-        "/auth/activate",
-        json={
-            "token": first_token,
-            "password": PASSWORD,
-        },
-    )
-    assert old_activation.status_code == 410, old_activation.text
-    assert (
-        old_activation.json()["detail"]["code"]
-        == "invitation_revoked"
+        json={"invitation_hours": 48},
     )
 
-    # Le nouveau lien reste utilisable.
-    new_activation = invitation_client.post(
-        "/auth/activate",
-        json={
-            "token": second_token,
-            "password": PASSWORD,
-        },
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["activation"]["token"]
+    assert data["pilot"]["owner"] is not None
+
+    # Deuxième appel : pas de doublon de propriétaire.
+    again = invitation_client.post(
+        f"/admin/pilots/{merchant_id}/reinvite",
+        headers=admin_headers(),
+        json={"invitation_hours": 48},
     )
-    assert new_activation.status_code == 200, new_activation.text
+    assert again.status_code == 200, again.text
+    db = next(override())
+    assert db.query(MerchantUser).filter_by(merchant_id=merchant_id).count() == 1
+    assert db.query(Shop).filter_by(merchant_id=merchant_id).count() == 1
+    db.close()

@@ -1,10 +1,53 @@
 (() => {
   const cart = new Map();
+  let cartScope = '';
+  let draftId=null;
+  const sent=()=>cartScope && localStorage.getItem('whatzabi:express-sent:v1:'+cartScope);
+  const draftKey = scope => 'whatzabi:express-draft:v2:' + scope;
+  const activeScope = () => state.merchant?.id && state.merchant?.shop_id
+    ? `${state.merchant.id}:${state.merchant.user_id}:${state.merchant.shop_id}` : '';
+  const checkoutFields=['expressCustomer','expressChannel','expressDepositChannel','expressPaymentReference','expressDueDate','expressPaidAmount','expressTendered'];
+  let restoredCustomer='';
+  function persistDraft() {
+    if (!cartScope) return;
+    try {
+      if(cart.size && !draftId)draftId=crypto.randomUUID();
+      if (cart.size) localStorage.setItem(draftKey(cartScope), JSON.stringify({draftId,lines:[...cart.values()],fields:Object.fromEntries(checkoutFields.map(id=>[id,$(id)?.value || ''])),step:expressStep}));
+      else localStorage.removeItem(draftKey(cartScope));
+    } catch { toast('Stockage du brouillon indisponible. Garde cette page ouverte.'); }
+  }
+  function syncDraftScope() {
+    const next = activeScope();
+    if (next !== cartScope) {
+      persistDraft();
+      cart.clear(); cartScope = next; expressStep = 'products'; query = '';
+      try {
+        const draft = next ? JSON.parse(localStorage.getItem(draftKey(next)) || 'null') : null;
+        for(const id of checkoutFields) if($(id)) $(id).value=draft?.fields?.[id] ?? ({expressChannel:'cash',expressDepositChannel:'cash',expressPaidAmount:'0'}[id] || '');
+        draftId=draft?.draftId || null;
+        restoredCustomer=draft?.fields?.expressCustomer || '';
+        expressStep=draft?.step || 'products';
+        for (const row of draft?.lines || []) if (row?.product?.id && Number(row.quantity) > 0) cart.set(row.product.id, row);
+      } catch { toast('Brouillon illisible : les données conservées demandent une vérification.'); }
+    }
+    for (const line of cart.values()) {
+      const product = state.products?.find(p => p.id === line.product.id);
+      if (product) line.product = product;
+    }
+  }
+  function finishDraft(scope) {
+    if (cartScope === scope) {cart.clear();draftId=null;}
+    try { localStorage.removeItem(draftKey(scope)); } catch {}
+  }
+
   let editingPriceId = null;
+  const approvedQty = new Map();
+  let priceRequestTimer = null;
   let query = '';
   let frequentProductIds = [];
   let showAllFrequentProducts = false;
   let expressStep = 'products';
+  let activeCategory = 'all';
 
   const money = (n) => fmt(Number(n || 0));
   const total = () => [...cart.values()].reduce((sum, line) => sum + Number(line.unitPrice ?? line.product.price ?? 0) * line.quantity, 0);
@@ -31,9 +74,44 @@
     const due = $('expressDueDate');
     const customer = $('expressCustomer');
     if (wrap) wrap.hidden = !credit;
+    const mode=$('expressChannel')?.value;
+    const paid=mode==='credit'?0:mode==='partial'?Number($('expressPaidAmount').value):total();
+    $('expressDepositField').hidden=paid<=0;
+    $('expressPaidField').hidden=mode!=='partial';
+    $('expressTenderedField').hidden=mode!=='cash' || $('expressDepositChannel').value!=='cash';
+    const tendered=$('expressTendered').value===''?paid:Number($('expressTendered').value);
+    $('expressAmounts').textContent='Total '+money(total())+' · Payé '+money(paid)+' · Reste '+money(total()-paid)+(!$('expressTenderedField').hidden?' · Rendu '+money(Math.max(0,tendered-paid)):'');
+    $('expressNewCustomer').hidden=!can('customer.create');
     if (due) due.required = credit;
     if (customer) customer.required = credit;
+    if (due) due.min = localToday();
     if (credit && due && !due.value) setDueDateDays(30);
+    if ($('expressPaymentReferenceField')) $('expressPaymentReferenceField').hidden = paid <= 0 || $('expressDepositChannel').value !== 'mobile_money';
+    renderCustomerInfo();
+  }
+
+  function localToday() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  // Situation du client choisi : dette en cours et créances en retard, pour décider d'un crédit.
+  function renderCustomerInfo() {
+    const box = $('expressCustomerInfo');
+    if (!box) return;
+    const id = Number($('expressCustomer')?.value || 0);
+    const customer = id ? (state.customers || []).find((c) => Number(c.id) === id) : null;
+    if (!customer) { box.hidden = true; box.textContent = ''; box.classList.remove('error'); return; }
+    const today = localToday();
+    const open = (state.sales || []).filter((s) => Number(s.customer_id) === id && s.status !== 'cancelled' && Number(s.remaining_amount || 0) > 0);
+    const late = open.filter((s) => s.due_date && String(s.due_date) < today);
+    const lateAmount = late.reduce((sum, s) => sum + Number(s.remaining_amount || 0), 0);
+    const debt = Number(customer.debt || 0);
+    box.hidden = false;
+    box.textContent = debt > 0
+      ? 'Dette en cours : ' + money(debt) + (late.length ? ' · ⚠️ ' + late.length + ' créance(s) en retard (' + money(lateAmount) + ')' : ' · aucune créance en retard')
+      : 'Aucune dette en cours.';
+    box.classList.toggle('error', late.length > 0 && isCreditMode());
   }
 
   function normalizeSearch(value) {
@@ -41,6 +119,7 @@
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .toLocaleLowerCase('fr')
+      .replace(/[^a-z0-9]+/g, ' ')
       .trim();
   }
 
@@ -62,10 +141,52 @@
     return matched ? matched * 10 : 0;
   }
 
+  // Catalogue partagé : on ne propose à la vente que les produits gérés dans
+  // la boutique active (in_shop === false = jamais stocké ici).
+  function shopProducts() {
+    return (Array.isArray(state.products) ? state.products : [])
+      .filter((product) => product.in_shop !== false);
+  }
+
+  // Onglets : « Tout » + une entrée par catégorie utilisée (+ « Autres »
+  // si certains produits n'en ont pas). Masqués tant qu'aucun produit n'est classé.
+  function categoryTabs() {
+    const products = shopProducts();
+    const counts = new Map();
+    let others = 0;
+    for (const product of products) {
+      if (product.category_id) counts.set(product.category_id, (counts.get(product.category_id) || 0) + 1);
+      else others++;
+    }
+    if (!counts.size) return [];
+    const names = new Map((state.categories || []).map((c) => [Number(c.id), c.name]));
+    const tabs = [...counts]
+      .map(([id, count]) => ({ key: String(id), label: names.get(Number(id)) || 'Catégorie', count }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'fr'));
+    if (others) tabs.push({ key: 'none', label: 'Autres', count: others });
+    return [{ key: 'all', label: 'Tout', count: products.length }, ...tabs];
+  }
+
+  function inActiveCategory(product) {
+    if (activeCategory === 'all') return true;
+    if (activeCategory === 'none') return !product.category_id;
+    return String(product.category_id || '') === activeCategory;
+  }
+
   function availableProducts() {
     const q = normalizeSearch(query);
-    const products = Array.isArray(state.products) ? state.products : [];
-    if (!q) return products.slice(0, 20);
+    const products = shopProducts();
+    if (!q && activeCategory !== 'all') {
+      return products
+        .filter(inActiveCategory)
+        .sort((a, b) => (Number(a.stock || 0) <= 0) - (Number(b.stock || 0) <= 0)
+          || String(a.name).localeCompare(String(b.name), 'fr'));
+    }
+    if (!q) {
+      return [...products]
+        .sort((a, b) => (Number(a.stock || 0) <= 0) - (Number(b.stock || 0) <= 0))
+        .slice(0, 20);
+    }
 
     return products
       .map((product) => ({
@@ -83,7 +204,7 @@
 
     if (!q) return [];
 
-    return (Array.isArray(state.products) ? state.products : [])
+    return shopProducts()
       .map((product) => ({
         product,
         score: productSearchScore(product, q),
@@ -103,9 +224,7 @@
 
 
   function frequentProducts() {
-    const products = Array.isArray(state.products)
-      ? state.products
-      : [];
+    const products = shopProducts();
 
     const ranked = frequentProductIds
       .map((id) =>
@@ -123,11 +242,18 @@
       (product) => !rankedIds.has(Number(product.id))
     );
 
+    // Le Top 10 sert à vendre vite : on n'y met pas les produits en rupture.
     return [...ranked, ...fallback]
+      .filter((product) => Number(product.stock || 0) > 0)
       .slice(0, 10);
   }
 
   async function loadFrequentProducts() {
+    // A6 : pas d'appel authentifié avant connexion (évite un 401 au chargement).
+    if (!(typeof window.whatzabiAccessToken === 'function' && window.whatzabiAccessToken())) {
+      frequentProductIds = [];
+      return;
+    }
     try {
       const rows = await api('/pwa/sales/frequent-products?limit=20');
       frequentProductIds = (rows || []).map((row) => Number(row.product_id));
@@ -141,20 +267,24 @@
     loadFrequentProducts;
 
   function add(productId) {
+    if(sent())return toast('Reprends la vente envoyée avant de modifier le panier.');
     const product = state.products.find((p) => Number(p.id) === Number(productId));
     if (!product) return;
     if (Number(product.stock || 0) <= 0) return toast(product.name + ' est en rupture de stock');
     const current = cart.get(product.id);
     const nextQty = (current?.quantity || 0) + 1;
     if (nextQty > Number(product.stock || 0)) return toast('Stock insuffisant pour ' + product.name);
+    if (current?.priceRequestId && nextQty > Number(current.priceRequestQty || 0)) return toast('Le prix validé vaut pour ' + current.priceRequestQty + ' unité(s). Fais une nouvelle demande pour en vendre plus.');
     cart.set(product.id, { ...current, product, quantity: nextQty });
     renderExpressSale();
   }
 
   function change(productId, delta) {
+    if(sent())return toast('Reprends la vente envoyée avant de modifier le panier.');
     const line = cart.get(Number(productId));
     if (!line) return;
     const nextQty = line.quantity + delta;
+    if (delta > 0 && line.priceRequestId && nextQty > Number(line.priceRequestQty || 0)) return toast('Le prix validé vaut pour ' + line.priceRequestQty + ' unité(s). Fais une nouvelle demande pour en vendre plus.');
     if (nextQty <= 0) cart.delete(Number(productId));
     else if (nextQty <= Number(line.product.stock || 0)) line.quantity = nextQty;
     else return toast('Stock insuffisant pour ' + line.product.name);
@@ -163,6 +293,7 @@
 
 
   function addQuantity(productId, quantity) {
+    if(sent())return toast('Reprends la vente envoyée avant de modifier le panier.');
     const product = state.products.find(
       (p) => Number(p.id) === Number(productId)
     );
@@ -312,6 +443,9 @@
   }
 
   function renderExpressSale() {
+    syncDraftScope();
+    persistDraft();
+    if ([...cart.values()].some(l => l.priceRequest)) startPriceRequestPolling();
     const grid = $('expressProductGrid');
     const cartBox = $('expressCart');
 
@@ -326,6 +460,21 @@
     const frequentMore = $('expressFrequentMore');
     const allProductsSection =
       $('expressAllProductsSection');
+
+    const tabs = categoryTabs();
+    if (activeCategory !== 'all' && !tabs.some((t) => t.key === activeCategory)) activeCategory = 'all';
+    const byCategory = activeCategory !== 'all' && query.trim().length === 0;
+    const tabsBox = $('expressCategoryTabs');
+    if (tabsBox) {
+      const scrolled = tabsBox.scrollLeft;
+      tabsBox.hidden = tabs.length === 0;
+      tabsBox.innerHTML = tabs.map((t) => `
+        <button type="button" role="tab" class="express-cat${t.key === activeCategory ? ' active' : ''}"
+          data-express-cat="${esc(t.key)}" aria-selected="${t.key === activeCategory ? 'true' : 'false'}">
+          ${esc(t.label)} <small>${t.count}</small>
+        </button>`).join('');
+      tabsBox.scrollLeft = scrolled;
+    }
 
     const productButton = (p, frequentClass = '') => {
       const out = Number(p.stock || 0) <= 0;
@@ -347,13 +496,13 @@
               : `Stock ${Number(p.stock || 0)} ${esc(p.unit || '')}`}
           </small>
 
-          <span class="express-add">
-            ${out
-              ? 'Indisponible'
-              : qty
-                ? `✓ ${qty} au panier`
-                : '+ Ajouter'}
-          </span>
+          ${!out && qty
+            ? `<span class="express-stepper">
+                 <span role="button" tabindex="0" class="express-step" data-cart-minus="${p.id}" aria-label="Retirer une unité de ${esc(p.name)}">−</span>
+                 <b>${qty}</b>
+                 <span role="button" tabindex="0" class="express-step" data-cart-plus="${p.id}" aria-label="Ajouter une unité de ${esc(p.name)}">+</span>
+               </span>`
+            : `<span class="express-add">${out ? 'Indisponible' : '+ Ajouter'}</span>`}
         </button>
       `;
     };
@@ -395,13 +544,15 @@
     if (allProductsSection) {
       allProductsSection.hidden =
         query.trim().length === 0 &&
-        !showAllFrequentProducts;
+        !showAllFrequentProducts &&
+        !byCategory;
     }
 
     if (frequentMore) {
       frequentMore.hidden =
         query.trim().length > 0 ||
-        state.products.length <= 10;
+        byCategory ||
+        shopProducts().length <= 10;
 
       frequentMore.textContent =
         showAllFrequentProducts ? 'Voir moins' : 'Voir plus';
@@ -409,13 +560,15 @@
 
     if (frequentSection && frequentGrid) {
       frequentSection.hidden =
-        query.trim().length > 0 || frequent.length === 0;
+        query.trim().length > 0 || byCategory || frequent.length === 0;
 
       frequentGrid.innerHTML = frequent
         .map((p) => productButton(p, ' express-product-frequent'))
         .join('');
     }
 
+    const gridTitle = allProductsSection?.querySelector('.express-section-title strong');
+    if (gridTitle) gridTitle.textContent = byCategory ? (tabs.find((t) => t.key === activeCategory)?.label || 'Produits') : 'Produits';
     grid.innerHTML = products.length
       ? products.map((p) => productButton(p)).join('')
       : '<p class="muted express-empty">Aucun produit dans cette boutique.</p>';
@@ -424,23 +577,41 @@
     const stats = cartStats();
 
     cartBox.innerHTML = lines.length
-      ? lines.map(({ product, quantity, unitPrice }) => `
+      ? lines.map(({ product, quantity, unitPrice, priceReason, priceRequest, priceRequestId }) => `
           <div class="express-line">
 
             <div class="express-line-main">
               <strong>${esc(product.name)}</strong>
               <small>${money(unitPrice ?? product.price)} × ${quantity}</small>
 
+              <small class="${Number(product.stock || 0) - quantity <= Math.max(0, Number(product.threshold || 0)) ? 'express-stock-low' : 'express-stock-left'}">
+                Stock : ${Number(product.stock || 0)} ${esc(product.unit || '')} · reste ${Math.max(0, Number(product.stock || 0) - quantity)} après cette vente
+              </small>
+
               ${unitPrice !== undefined && unitPrice !== Number(product.price)
                 ? `<small>Prix catalogue : ${money(product.price)}</small>`
                 : ''}
 
+              ${unitPrice !== undefined && unitPrice !== Number(product.price) && priceReason
+                ? `<small>Motif : ${esc(priceReason)}</small>`
+                : ''}
+
+              ${priceRequest
+                ? `<small class="express-price-pending">⏳ Demande à ${money(priceRequest.price)} envoyée : en attente de validation</small>`
+                : ''}
+
+              ${priceRequestId
+                ? `<small class="express-price-ok">✅ Prix validé pour ${esc(String(priceRequestQtyOf(priceRequestId)))} unité(s) max.</small>`
+                : ''}
+
               <div class="express-price-actions">
-                <button
+                ${priceRequest
+                  ? `<button type="button" data-price-req-cancel="${product.id}">Annuler la demande</button>`
+                  : `<button
                   type="button"
                   data-price-edit="${product.id}">
-                  Modifier le prix
-                </button>
+                  ${canOverridePrice() ? 'Modifier le prix' : 'Demander un autre prix'}
+                </button>`}
 
                 ${unitPrice !== undefined
                   ? `<button type="button"
@@ -454,7 +625,7 @@
                 <form class="express-price-editor"
                       data-price-form="${product.id}">
                   <label for="expressPrice-${product.id}">
-                    Nouveau prix unitaire
+                    ${canOverridePrice() ? 'Nouveau prix unitaire' : 'Prix demandé (unitaire)'}
                   </label>
 
                   <input
@@ -467,8 +638,21 @@
                     required
                     value="${Number(unitPrice ?? product.price)}">
 
+                  <label for="expressPriceReason-${product.id}">
+                    ${canOverridePrice() ? 'Motif du changement de prix (obligatoire)' : 'Motif de la demande (obligatoire)'}
+                  </label>
+
+                  <input
+                    id="expressPriceReason-${product.id}"
+                    name="priceReason"
+                    type="text"
+                    maxlength="160"
+                    autocomplete="off"
+                    placeholder="Ex. client fidèle, article abîmé"
+                    value="${esc(priceReason ?? '')}">
+
                   <div>
-                    <button type="submit">Appliquer</button>
+                    <button type="submit">${canOverridePrice() ? 'Appliquer' : 'Envoyer la demande'}</button>
                     <button type="button" data-price-cancel>
                       Annuler
                     </button>
@@ -581,15 +765,22 @@
 
     const checkoutButton = $('expressCheckout');
 
+    for(const id of checkoutFields)if($(id))$(id).disabled=!!sent();
     if (checkoutButton) {
       checkoutButton.disabled = lines.length === 0;
       checkoutButton.textContent = lines.length
-        ? `Encaisser · ${money(stats.amount)}`
+        ? (sent()?'Reprendre la vente envoyée':`Confirmer la vente · ${money(stats.amount)}`)
         : 'Panier vide';
     }
   }
 
   async function checkout() {
+    if(!navigator.locks)return toast('Navigateur sans verrou de reprise : mets à jour pour confirmer.');
+    return navigator.locks.request('whatzabi:express-send:'+activeScope(),()=>checkoutUnlocked());
+  }
+  async function checkoutUnlocked() {
+    syncDraftScope();
+    const checkoutScope = cartScope;
     if (!cart.size) return;
     const customerValue = $('expressCustomer').value;
     const customerId = customerValue ? Number(customerValue) : null;
@@ -604,11 +795,17 @@
     } else if (channel === 'partial') {
       if (!customerId) return toast('Choisissez un client pour un paiement partiel');
       if (!dueDate) return toast('Choisissez une date d’échéance');
-      const raw = window.prompt(`Montant encaissé sur ${money(amount)}`, '0');
-      if (raw === null) return;
-      paidAmount = Number(raw);
+      paidAmount = Number($('expressPaidAmount').value);
       if (!Number.isFinite(paidAmount) || paidAmount < 0 || paidAmount > amount) return toast('Montant payé invalide');
     }
+    if ((channel === 'credit' || channel === 'partial') && dueDate < localToday()) return toast('L’échéance ne peut pas être dans le passé.');
+    const paymentReference = paidAmount > 0 && $('expressDepositChannel').value === 'mobile_money' ? ($('expressPaymentReference')?.value || '').trim() : '';
+    const tendered=$('expressTendered').value===''?paidAmount:Number($('expressTendered').value);
+    if(channel==='cash' && $('expressDepositChannel').value==='cash' && (!Number.isSafeInteger(tendered) || tendered<paidAmount)) return toast('Les espèces remises doivent couvrir le montant affecté à la vente.');
+    persistDraft();
+    const pendingKey='whatzabi:express-sent:v1:'+checkoutScope;
+    let pending;try {pending=JSON.parse(localStorage.getItem(pendingKey)||'null');} catch(_){return toast('Opération envoyée illisible : rapprochement requis.');}
+    if (!pending && !await commercialConfirm('Confirmer la vente remise', {total:amount,paid:paidAmount,remaining:amount-paidAmount,channel:paidAmount>0?($('expressDepositChannel').selectedOptions[0]?.textContent||$('expressDepositChannel').value)+(paymentReference?' · réf. '+paymentReference:''):'aucun',tendered:channel==='cash' && $('expressDepositChannel').value==='cash'?tendered:null,lines:[...cart.values()].map(l=>l.quantity+' × '+l.product.name)})) return;
     const offlineManager =
       window.WhatzabiOfflineSales;
 
@@ -618,26 +815,30 @@
       );
     }
 
-    const offlineSaleId =
-      offlineManager.uuid();
+    const offlineSaleId = pending?.offline_sale_id || draftId || offlineManager.uuid();
 
-    const salePayload = {
+    const salePayload = pending || {
+      occurred_at: new Date().toISOString(),
       customer_id: customerId,
       items: [...cart.values()].map(
-        ({ product, quantity, unitPrice }) => ({
+        ({ product, quantity, unitPrice, priceReason, priceRequestId }) => ({
           product_id: product.id,
           quantity,
           ...(unitPrice !== undefined
             ? { unit_price: unitPrice }
             : {}),
+          ...(unitPrice !== undefined && unitPrice !== Number(product.price) && priceReason
+            ? { price_reason: priceReason }
+            : {}),
+          ...(unitPrice !== undefined && unitPrice !== Number(product.price) && priceRequestId
+            ? { price_request_id: priceRequestId }
+            : {}),
         })
       ),
       paid_amount: paidAmount,
       payment_channel:
-        channel === 'credit' ||
-        channel === 'partial'
-          ? 'cash'
-          : channel,
+        channel === 'credit' ? 'cash' : $('expressDepositChannel').value,
+      ...(paymentReference ? { payment_reference: paymentReference } : {}),
       due_date:
         channel === 'credit' ||
         channel === 'partial'
@@ -655,14 +856,20 @@
     $('expressCheckout').disabled = true;
 
     try {
-      await api('/pwa/sales', {
+      localStorage.setItem(pendingKey,JSON.stringify(salePayload));
+      const receipt = await api('/pwa/sales', {
+        requireJsonResponse:true,
         method: 'POST',
         body: JSON.stringify(
           salePayload
         ),
       });
 
-      cart.clear();
+      if (!receipt || receipt.offline_sale_id!==offlineSaleId || !Number.isSafeInteger(receipt.id) || receipt.total_amount!==amount) throw Error('Reçu de vente non conforme. Même identité conservée.');
+      if(activeScope()!==checkoutScope) return;
+      localStorage.removeItem(pendingKey);
+      commercialReceipt('Vente remise',receipt);
+      finishDraft(checkoutScope);
       editingPriceId = null;
       expressStep = 'products';
       query = '';
@@ -691,6 +898,8 @@
        * Elle ne doit donc jamais devenir une
        * "vente offline".
        */
+      if(activeScope()!==checkoutScope) return;
+      if ([400,422].includes(error?.status)) {localStorage.setItem(pendingKey+':refused:'+offlineSaleId,JSON.stringify(salePayload));localStorage.removeItem(pendingKey);draftId=null;persistDraft();}
       if (error?.isHttpError) {
         toast(error.message);
         renderExpressSale();
@@ -722,7 +931,8 @@
             salePayload,
         });
 
-        cart.clear();
+        localStorage.removeItem(pendingKey); // Identity and immutable payload now live in the existing durable outbox.
+        finishDraft(checkoutScope);
       editingPriceId = null;
         expressStep = 'products';
         query = '';
@@ -752,12 +962,13 @@
   function syncExpressCustomers() {
     const select = $('expressCustomer');
     if (!select) return;
-    const selected = select.value;
+    const selected = restoredCustomer || select.value;
     select.innerHTML = '<option value="">Vente comptoir — sans client</option>' + state.customers.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
-    if ([...select.options].some((o) => o.value === selected)) select.value = selected;
+    if ([...select.options].some((o) => o.value === selected)) { select.value = selected; restoredCustomer=''; }
   }
 
   document.addEventListener('click', (event) => {
+    if(sent() && event.target.closest('[data-price-edit],[data-price-cancel],[data-price-reset],[data-cart-plus],[data-cart-minus],[data-cart-remove]'))return toast('Vente envoyée : reprendre la même opération.');
     const edit = event.target.closest('[data-price-edit]');
 
     if (edit) {
@@ -778,19 +989,19 @@
 
     if (reset) {
       const line = cart.get(Number(reset.dataset.priceReset));
-      if (line) delete line.unitPrice;
+      if (line) { delete line.unitPrice; delete line.priceReason; delete line.priceRequestId; delete line.priceRequestQty; delete line.priceRequest; }
 
       editingPriceId = null;
       return renderExpressSale();
     }
-    const addBtn = event.target.closest('[data-add-product]');
-    if (addBtn) return add(addBtn.dataset.addProduct);
-
     const plus = event.target.closest('[data-cart-plus]');
     if (plus) return change(plus.dataset.cartPlus, 1);
 
     const minus = event.target.closest('[data-cart-minus]');
     if (minus) return change(minus.dataset.cartMinus, -1);
+
+    const addBtn = event.target.closest('[data-add-product]');
+    if (addBtn) return add(addBtn.dataset.addProduct);
 
     const remove = event.target.closest('[data-cart-remove]');
     if (remove) {
@@ -800,6 +1011,7 @@
   });
   document.addEventListener('submit', (event) => {
     const form = event.target.closest('[data-price-form]');
+    if(form && sent()){event.preventDefault();return toast('Vente envoyée : prix conservé.');}
     if (!form) return;
 
     event.preventDefault();
@@ -816,19 +1028,103 @@
       );
     }
 
+    const reason = String(form.elements.priceReason?.value || '').trim().slice(0, 160);
+    if (price !== Number(line.product.price) && !reason) {
+      return toast('Indiquez le motif du changement de prix.');
+    }
+
+    if (!canOverridePrice() && price !== Number(line.product.price)) {
+      void sendPriceRequest(line, price, reason);
+      return;
+    }
+
     line.unitPrice = price;
+    if (price !== Number(line.product.price)) line.priceReason = reason;
+    else delete line.priceReason;
+    delete line.priceRequestId; delete line.priceRequestQty;
     editingPriceId = null;
     renderExpressSale();
   });
 
-  $('expressSearch')?.addEventListener('input', (event) => { query = event.target.value; renderExpressSale(); });
+  // --- Demande de prix du vendeur : envoi, attente de la décision, usage de l'accord ---
+  function canOverridePrice() { return can('sale.price_override'); }
+  function priceRequestQtyOf(id) { return approvedQty.get(id) ?? [...cart.values()].find(l => l.priceRequestId === id)?.priceRequestQty ?? '?'; }
+
+  async function sendPriceRequest(line, price, reason) {
+    try {
+      const req = await api('/pwa/price-requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          product_id: line.product.id, quantity: line.quantity, requested_price: price, reason,
+        }),
+      });
+      line.priceRequest = { id: req.id, price: req.requested_price, quantity: req.quantity };
+      editingPriceId = null;
+      toast('Demande envoyée au gérant. Tu peux continuer, le prix s’appliquera dès qu’il l’accepte.');
+      renderExpressSale();
+      startPriceRequestPolling();
+    } catch (error) {
+      toast(error?.message || 'Demande impossible pour le moment.');
+    }
+  }
+
+  function startPriceRequestPolling() {
+    if (priceRequestTimer) return;
+    priceRequestTimer = setInterval(pollPriceRequests, 6000);
+  }
+  async function pollPriceRequests() {
+    const waiting = [...cart.values()].filter(l => l.priceRequest);
+    if (!waiting.length) { clearInterval(priceRequestTimer); priceRequestTimer = null; return; }
+    try {
+      const data = await api('/pwa/price-requests');
+      let changed = false;
+      for (const line of waiting) {
+        const found = data.items.find(i => i.id === line.priceRequest.id);
+        if (!found || found.status === 'pending') continue;
+        if (found.status === 'approved') {
+          line.unitPrice = found.requested_price;
+          line.priceReason = found.reason;
+          line.priceRequestId = found.id;
+          line.priceRequestQty = found.quantity;
+          approvedQty.set(found.id, found.quantity);
+          toast('Prix accepté : ' + money(found.requested_price) + '.');
+        } else {
+          toast(found.status === 'rejected' ? 'Prix refusé par le gérant.' : 'Demande expirée, refais-la si besoin.');
+        }
+        delete line.priceRequest;
+        changed = true;
+      }
+      if (changed) renderExpressSale();
+    } catch { /* réseau instable : on réessaie au prochain tour */ }
+  }
+  document.addEventListener('click', async (event) => {
+    const cancelBtn = event.target.closest('[data-price-req-cancel]');
+    if (!cancelBtn) return;
+    const line = cart.get(Number(cancelBtn.dataset.priceReqCancel));
+    if (!line?.priceRequest) return;
+    try { await api(`/pwa/price-requests/${line.priceRequest.id}/cancel`, { method: 'POST' }); } catch { /* déjà décidée : le prochain relevé tranchera */ }
+    delete line.priceRequest;
+    renderExpressSale();
+  });
+
+  $('expressSearch')?.addEventListener('input', (event) => { query = event.target.value; if (query.trim()) activeCategory = 'all'; renderExpressSale(); });
+  $('expressCategoryTabs')?.addEventListener('click', (event) => {
+    const tab = event.target.closest('[data-express-cat]');
+    if (!tab) return;
+    activeCategory = tab.dataset.expressCat || 'all';
+    query = '';
+    if ($('expressSearch')) $('expressSearch').value = '';
+    renderExpressSale();
+  });
 
   $('expressFrequentMore')?.addEventListener('click', () => {
     showAllFrequentProducts = !showAllFrequentProducts;
     renderExpressSale();
   });
-  $('expressChannel')?.addEventListener('change', syncCreditFields);
-  $('expressCustomer')?.addEventListener('change', syncCreditFields);
+  for(const id of checkoutFields) $(id)?.addEventListener('input',()=>{syncCreditFields();persistDraft();});
+  $('expressChannel')?.addEventListener('change', ()=>{syncCreditFields();persistDraft();});
+  $('expressCustomer')?.addEventListener('change', ()=>{syncCreditFields();persistDraft();});
+  $('expressDepositChannel')?.addEventListener('change', syncCreditFields);
   document.querySelectorAll('[data-due-days]').forEach((button) => {
     button.addEventListener('click', () => setDueDateDays(button.dataset.dueDays));
   });
@@ -852,12 +1148,40 @@
     () => setExpressStep('cart')
   );
 
+  let customerReturn=null;
+  $('expressNewCustomer')?.addEventListener('click',()=>{
+    persistDraft();const form=$('customerForm'),home=document.createComment('customer-form-home');form.before(home);
+    const dialog=document.createElement('dialog');dialog.className='commercial-confirm';
+    const title=document.createElement('h2');title.textContent='Nouveau client';
+    const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Revenir à la vente';
+    const scope=activeScope();
+    const close=()=>{home.replaceWith(form);dialog.close();dialog.remove();customerReturn=null;window.whatzabiNewCustomerContext=null;$('expressNewCustomer').focus();};
+    cancel.onclick=close;dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
+    dialog.append(title,form,cancel);document.body.append(dialog);dialog.showModal();$('customerName').focus();
+    customerReturn={scope,close};
+    window.whatzabiNewCustomerContext={requirePhone:isCreditMode(),select:(customer)=>window.whatzabiCustomerCreated?.(customer)};
+  });
+  window.whatzabiCustomerCreated=customer=>{
+    if(!customerReturn || customerReturn.scope!==activeScope()) return;
+    syncExpressCustomers();$('expressCustomer').value=String(customer.id);persistDraft();customerReturn.close();syncCreditFields();
+  };
   $('expressCheckout')?.addEventListener('click', checkout);
 
   $('expressVoice')?.addEventListener(
     'click',
     () => $('voiceNavBtn')?.click()
   );
+  window.whatzabiPrepareSale = ({product,quantity,customer,paid,channel}) => {
+    syncDraftScope();
+    if(cart.size || sent())return toast('Une vente est déjà préparée ou envoyée. Reprends-la avant de préparer une autre vente.');
+    cart.set(product.id,{product,quantity,unitPrice:product.price});
+    $('expressCustomer').value=customer?String(customer):'';
+    $('expressChannel').value=paid===product.price*quantity?'cash':paid===0?'credit':'partial';
+    $('expressPaidAmount').value=String(paid);$('expressDepositChannel').value=channel;
+    $('expressDueDate').value='';$('expressTendered').value='';expressStep='payment';
+    $('saleForm').closest('details').open=false;persistDraft();renderExpressSale();
+    $('expressCheckout').focus();toast('Vente préparée. Vérifie la situation et l’échéance avant confirmation.');
+  };
   window.whatzabiExpressAddScannedProduct = function(productId) {
     add(productId);
     expressStep = 'products';
@@ -878,9 +1202,10 @@
     originalRender();
     syncExpressCustomers();
     renderExpressSale();
+    syncCreditFields();
   };
   syncExpressCustomers();
   syncCreditFields();
   renderExpressSale();
-  loadFrequentProducts();
+  // Les produits fréquents sont chargés par refresh() une fois connecté (A6).
 })();

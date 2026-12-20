@@ -1,0 +1,13 @@
+-c constraints-pilot.txt
+fastapi
+uvicorn[standard]
+sqlalchemy
+psycopg[binary]
+pydantic
+pydantic-settings
+python-dotenv
+python-multipart
+requests
+openai
+PyJWT>=2.9,<3
+webauthn==3.0.1

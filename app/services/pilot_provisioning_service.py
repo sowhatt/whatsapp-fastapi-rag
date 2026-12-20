@@ -377,3 +377,63 @@ def create_pending_pilot(
         phone=phone,
         membership=membership,
     )
+
+
+def provision_missing_owner(db: Session, merchant: Merchant) -> MerchantUser:
+    """Répare un ancien pilote créé sans utilisateur propriétaire.
+
+    Crée l'OWNER (inactif, sans mot de passe), la boutique technique si le
+    commerçant n'en a aucune, le téléphone principal et l'appartenance.
+    Le nom du propriétaire est celui de la boutique (modifiable ensuite).
+    """
+    phone_number = merchant.whatsapp_number
+    if not phone_number:
+        raise PilotProvisioningError(
+            "phone_not_found", "Aucun numéro WhatsApp disponible."
+        )
+    name = (merchant.shop_name or "Propriétaire").strip() or "Propriétaire"
+
+    user = MerchantUser(
+        merchant_id=merchant.id,
+        full_name=name,
+        role="OWNER",
+        password_hash=None,
+        is_active=False,
+    )
+    db.add(user)
+    db.flush()
+
+    shop = (
+        db.query(Shop)
+        .filter(Shop.merchant_id == merchant.id)
+        .order_by(Shop.id.asc())
+        .first()
+    )
+    if shop is None:
+        shop = Shop(
+            merchant_id=merchant.id,
+            name=name,
+            code=_shop_code(name),
+            currency_code="XOF",
+            is_active=True,
+        )
+        db.add(shop)
+        db.flush()
+
+    db.add(
+        UserPhone(
+            merchant_id=merchant.id,
+            user_id=user.id,
+            shop_id=shop.id,
+            phone_number=phone_number,
+            is_primary=True,
+            is_active=False,
+        )
+    )
+    db.add(
+        UserShopMembership(
+            user_id=user.id, shop_id=shop.id, role="OWNER", is_active=False
+        )
+    )
+    db.flush()
+    return user

@@ -9,18 +9,23 @@ from app.db.session import get_db
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "OWNER": frozenset({"*"}),
     "MANAGER": frozenset({
-        "sale.create", "sale.cancel", "sale.read", "stock.read", "stock.adjust",
+        "sale.create", "sale.cancel", "sale.read", "sale.backdate",
+        "sale.price_override", "stock.read", "stock.adjust",
         "product.read", "product.create", "product.update", "customer.read",
         "customer.create", "payment.create", "report.read", "staff.read",
         "supplier.read", "supplier.create", "purchase.read", "purchase.create",
-        "purchase.cancel", "supplier_payment.create",
+        "purchase.cancel", "purchase.backdate", "supplier_payment.create",
+        "product.price", "product.barcode", "settings.update", "currency.update",
+        "expense.create", "cash.open", "cash.close", "stock.count",
     }),
     "SELLER": frozenset({
         "sale.create", "sale.read", "stock.read", "product.read",
         "customer.read", "customer.create", "payment.create",
+        "cash.open", "cash.close", "stock.count",
     }),
     "STOCK_MANAGER": frozenset({
         "stock.read", "stock.adjust", "product.read", "product.create", "product.update",
+        "product.barcode", "stock.count",
         "supplier.read", "purchase.read", "purchase.create",
     }),
     "ACCOUNTANT": frozenset({
@@ -59,3 +64,27 @@ def require_permission(permission: str) -> Callable:
             )
 
     return checker
+
+
+def current_role(db: Session) -> str | None:
+    """Rôle PWA effectif, ou None pour les flux internes/legacy (non PWA)."""
+    if db.info.get("pwa_user_id") is None:
+        return None
+    return (db.info.get("pwa_role") or "").upper() or None
+
+
+def current_has_permission(db: Session, permission: str) -> bool:
+    """Comme require_permission, mais utilisable dans le corps d'une route.
+
+    Les flux internes/legacy (sans pwa_user_id) conservent leur comportement
+    historique : toutes les permissions leur sont accordées.
+    """
+    if db.info.get("pwa_user_id") is None:
+        return True
+    return has_permission(db.info.get("pwa_role"), permission)
+
+
+def is_owner_or_internal(db: Session) -> bool:
+    if db.info.get("pwa_user_id") is None:
+        return True
+    return current_role(db) == "OWNER"

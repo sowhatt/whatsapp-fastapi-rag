@@ -1,13 +1,14 @@
+from datetime import datetime
 from dataclasses import dataclass
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.product import Product
 from app.models.shop_inventory import ShopInventory
-from app.models.shop_operation import ShopOperation
-from app.models.stock_movement import StockMovement
 from app.services.inventory_intelligence_service import (
     get_inventory_intelligence,
+    traffic_light,
 )
 
 
@@ -48,95 +49,72 @@ class Stock360Item:
     target_stock: int
     recommended_quantity: int
 
+    sale_cancellations: int = 0
+    purchase_cancellations: int = 0
 
-def _traffic_light(
-    *,
-    current_stock: int,
-    threshold: int,
-    days_of_cover: float | None,
-) -> str:
-    if current_stock <= 0:
-        return "red"
+    # Écart non expliqué : stock actuel − (stock initial déclaré + mouvements).
+    # Non nul = le stock a changé sans mouvement tracé (ancienne correction
+    # manuelle, casse, vol, erreur de saisie).
+    unexplained_gap: int = 0
 
-    if (
-        days_of_cover is not None
-        and days_of_cover < 2
-    ):
-        return "red"
-
-    if current_stock <= threshold:
-        return "orange"
-
-    if (
-        days_of_cover is not None
-        and days_of_cover <= 7
-    ):
-        return "orange"
-
-    return "green"
+    # products.created_at (migration 009) : base du statut « new ».
+    created_at: datetime | None = None
 
 
-def _shop_operation_scope(
+_MOVEMENT_TOTALS_SQL = text(
+    """
+    -- Agrégation en SQL (S7) : un total par produit et type de mouvement,
+    -- limité aux mouvements de la boutique (opérations de la boutique,
+    -- ventes et achats de la boutique).
+    SELECT
+        sm.product_id,
+        sm.movement_type,
+        SUM(sm.quantity) AS quantity,
+        SUM(GREATEST(sm.quantity, 0)) AS positive_quantity,
+        SUM(LEAST(sm.quantity, 0)) AS negative_quantity
+    FROM stock_movements sm
+    JOIN products p
+      ON p.id = sm.product_id
+     AND p.merchant_id = :merchant_id
+    WHERE
+        EXISTS (
+            SELECT 1 FROM shop_operations so
+            WHERE so.merchant_id = :merchant_id
+              AND so.shop_id = :shop_id
+              AND (
+                    (so.entity_type = 'stock_movement' AND so.entity_id = sm.id)
+                 OR (sm.reference_type = 'sale'
+                     AND so.entity_type = 'sale'
+                     AND so.entity_id = sm.reference_id)
+                 OR (sm.reference_type = 'purchase'
+                     AND so.entity_type = 'purchase'
+                     AND so.entity_id = sm.reference_id)
+              )
+        )
+    GROUP BY sm.product_id, sm.movement_type
+    """
+)
+
+
+def _movement_totals(
     *,
     merchant_id: int,
     shop_id: int,
     db: Session,
-) -> tuple[set[int], set[int], set[int]]:
-    operations = (
-        db.query(ShopOperation)
-        .filter(
-            ShopOperation.merchant_id == merchant_id,
-            ShopOperation.shop_id == shop_id,
+) -> dict[int, dict[str, tuple[int, int, int]]]:
+    totals: dict[int, dict[str, tuple[int, int, int]]] = {}
+    for row in db.execute(
+        _MOVEMENT_TOTALS_SQL,
+        {"merchant_id": merchant_id, "shop_id": shop_id},
+    ).mappings():
+        totals.setdefault(int(row["product_id"]), {})[
+            str(row["movement_type"] or "")
+        ] = (
+            int(row["quantity"] or 0),
+            int(row["positive_quantity"] or 0),
+            int(row["negative_quantity"] or 0),
         )
-        .all()
-    )
-
-    sale_ids: set[int] = set()
-    purchase_ids: set[int] = set()
-    stock_movement_ids: set[int] = set()
-
-    for operation in operations:
-        if operation.entity_type == "sale":
-            sale_ids.add(int(operation.entity_id))
-
-        elif operation.entity_type == "purchase":
-            purchase_ids.add(int(operation.entity_id))
-
-        elif operation.entity_type == "stock_movement":
-            stock_movement_ids.add(
-                int(operation.entity_id)
-            )
-
-    return (
-        sale_ids,
-        purchase_ids,
-        stock_movement_ids,
-    )
-
-
-def _movement_belongs_to_shop(
-    movement: StockMovement,
-    *,
-    sale_ids: set[int],
-    purchase_ids: set[int],
-    stock_movement_ids: set[int],
-) -> bool:
-    if movement.id in stock_movement_ids:
-        return True
-
-    if (
-        movement.reference_type == "sale"
-        and movement.reference_id in sale_ids
-    ):
-        return True
-
-    if (
-        movement.reference_type == "purchase"
-        and movement.reference_id in purchase_ids
-    ):
-        return True
-
-    return False
+    return totals
 
 
 def get_stock_360(
@@ -177,49 +155,11 @@ def get_stock_360(
         for row in inventory_rows
     }
 
-    (
-        sale_ids,
-        purchase_ids,
-        stock_movement_ids,
-    ) = _shop_operation_scope(
+    totals_by_product = _movement_totals(
         merchant_id=merchant_id,
         shop_id=shop_id,
         db=db,
     )
-
-    movement_rows = (
-        db.query(StockMovement)
-        .filter(
-            StockMovement.product_id.in_(product_ids)
-        )
-        .order_by(
-            StockMovement.created_at.asc(),
-            StockMovement.id.asc(),
-        )
-        .all()
-    )
-
-    movements_by_product: dict[
-        int,
-        list[StockMovement],
-    ] = {
-        product_id: []
-        for product_id in product_ids
-    }
-
-    for movement in movement_rows:
-        if not _movement_belongs_to_shop(
-            movement,
-            sale_ids=sale_ids,
-            purchase_ids=purchase_ids,
-            stock_movement_ids=stock_movement_ids,
-        ):
-            continue
-
-        movements_by_product.setdefault(
-            int(movement.product_id),
-            [],
-        ).append(movement)
 
     metrics = get_inventory_intelligence(
         merchant_id=merchant_id,
@@ -241,6 +181,11 @@ def get_stock_360(
 
         inventory = inventories.get(product_id)
 
+        # Un produit du catalogue que cette boutique ne référence pas
+        # (ni stock, ni mouvement) n'est pas « en rupture » ici : on l'écarte.
+        if inventory is None and not totals_by_product.get(product_id):
+            continue
+
         current_stock = (
             int(inventory.stock or 0)
             if inventory is not None
@@ -254,45 +199,51 @@ def get_stock_360(
         )
 
         purchase_in = 0
+        purchase_cancellations = 0
         restock_in = 0
         other_entries = 0
 
         sale_out = 0
+        sale_cancellations = 0
         other_exits = 0
 
         adjustments = 0
         net_movements = 0
 
-        for movement in movements_by_product.get(
-            product_id,
-            [],
-        ):
-            quantity = int(movement.quantity or 0)
-            movement_type = str(
-                movement.movement_type or ""
-            )
-
+        for movement_type, (
+            quantity,
+            positive,
+            negative,
+        ) in totals_by_product.get(product_id, {}).items():
             net_movements += quantity
 
             if movement_type == "purchase_in":
-                purchase_in += max(quantity, 0)
+                purchase_in += positive
+
+            elif movement_type == "purchase_cancel_reversal":
+                purchase_cancellations += -negative
 
             elif movement_type == "restock_in":
-                restock_in += max(quantity, 0)
+                restock_in += positive
 
-            elif movement_type == "sale_out":
-                sale_out += abs(
-                    min(quantity, 0)
-                )
+            # Les ventes de la boutique en ligne (Whatzabi Online) comptent comme des ventes.
+            elif movement_type in {"sale_out", "online_sale_out"}:
+                sale_out += -negative
+
+            elif movement_type == "sale_cancel_reversal":
+                sale_cancellations += positive
 
             elif movement_type == "inventory_adjustment":
                 adjustments += quantity
 
-            elif quantity > 0:
-                other_entries += quantity
+            else:
+                other_entries += positive
+                other_exits += -negative
 
-            elif quantity < 0:
-                other_exits += abs(quantity)
+        # S6 : une vente annulée n'est ni une vente ni une « autre entrée » :
+        # ventes et achats sont nets, les annulations sont exposées à part.
+        sale_out = max(0, sale_out - sale_cancellations)
+        purchase_in = max(0, purchase_in - purchase_cancellations)
 
         declared_initial_stock = (
             inventory.initial_stock
@@ -300,11 +251,16 @@ def get_stock_360(
             else None
         )
 
+        unexplained_gap = 0
+
         if declared_initial_stock is not None:
             initial_stock = int(
                 declared_initial_stock
             )
             initial_stock_source = "declared"
+            unexplained_gap = (
+                current_stock - (initial_stock + net_movements)
+            )
         else:
             initial_stock = (
                 current_stock
@@ -395,10 +351,12 @@ def get_stock_360(
                 days_of_cover=days_of_cover,
                 status=status,
 
-                traffic_light=_traffic_light(
-                    current_stock=current_stock,
+                traffic_light=traffic_light(
+                    stock=current_stock,
                     threshold=threshold,
                     days_of_cover=days_of_cover,
+                    recommended_quantity=recommended_quantity,
+                    status=status,
                 ),
 
                 purchase_price=purchase_price,
@@ -411,13 +369,19 @@ def get_stock_360(
                 target_stock=target_stock,
                 recommended_quantity=
                     recommended_quantity,
+
+                sale_cancellations=sale_cancellations,
+                purchase_cancellations=purchase_cancellations,
+                unexplained_gap=unexplained_gap,
+                created_at=getattr(product, "created_at", None),
             )
         )
 
     priority = {
         "red": 0,
         "orange": 1,
-        "green": 2,
+        "purple": 2,
+        "green": 3,
     }
 
     result.sort(

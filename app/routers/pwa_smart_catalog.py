@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
+from app.rbac import require_permission
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -132,6 +133,7 @@ def associate_catalog_barcode(
     barcode: str,
     product_id: int = Body(..., embed=True, gt=0),
     db: Session = Depends(get_db),
+    _allowed: None = Depends(require_permission("product.barcode")),
 ):
     """Persist a barcode only after the merchant has validated the target product."""
     shop = _current_shop(db)

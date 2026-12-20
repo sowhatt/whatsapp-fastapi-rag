@@ -4,7 +4,10 @@ from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
 from app.models.merchant import Merchant
+from app.models.merchant_user import MerchantUser
+from app.models.shop import Shop
 from app.models.user_phone import UserPhone
+from app.models.user_shop_membership import UserShopMembership
 
 
 ALLOWED_SUBSCRIPTION_STATUSES = {"pilot", "trialing", "active", "grace"}
@@ -85,6 +88,13 @@ def resolve_authorized_merchant(whatsapp_number: str, db: Session) -> Merchant:
     phone = _find_user_phone(whatsapp_number, db)
 
     merchant = None
+    # Une même requête peut porter plusieurs messages de personnes
+    # différentes : l'identité du message précédent ne doit jamais rester.
+    for key in (
+        "pwa_user_id", "pwa_shop_id", "pwa_role",
+        "resolved_user_id", "resolved_shop_id", "resolved_phone_id",
+    ):
+        db.info.pop(key, None)
     if phone is not None:
         merchant = db.query(Merchant).filter(Merchant.id == phone.merchant_id).first()
         db.info["resolved_user_id"] = phone.user_id
@@ -100,9 +110,57 @@ def resolve_authorized_merchant(whatsapp_number: str, db: Session) -> Merchant:
         )
 
     _assert_subscription(merchant)
+    if phone is not None:
+        _bind_staff_identity(db, phone)
     db.info["resolved_merchant"] = merchant
     db.info["resolved_merchant_number"] = normalized
     return merchant
+
+
+def _bind_staff_identity(db: Session, phone: UserPhone) -> None:
+    """Pose utilisateur, boutique et rôle comme le fait la connexion de l'app.
+
+    Un compte suspendu, une boutique désactivée ou une affectation désactivée
+    bloquent l'accès. Le rôle de l'affectation à la boutique prime sur le rôle
+    du compte, comme dans l'application.
+    """
+    blocked = MerchantAccessError(
+        "suspended_user",
+        "⛔ Ton accès Whatzabi est suspendu.\n\nContacte le propriétaire du commerce.",
+    )
+    user = (
+        db.query(MerchantUser)
+        .filter(MerchantUser.id == phone.user_id, MerchantUser.merchant_id == phone.merchant_id)
+        .first()
+    )
+    if user is None or not user.is_active:
+        raise blocked
+
+    role = user.role
+    if phone.shop_id is not None:
+        shop = (
+            db.query(Shop)
+            .filter(Shop.id == phone.shop_id, Shop.merchant_id == phone.merchant_id)
+            .first()
+        )
+        if shop is None or not shop.is_active:
+            raise blocked
+        membership = (
+            db.query(UserShopMembership)
+            .filter(
+                UserShopMembership.user_id == user.id,
+                UserShopMembership.shop_id == phone.shop_id,
+            )
+            .first()
+        )
+        if membership is not None:
+            if not membership.is_active:
+                raise blocked
+            role = membership.role or user.role
+
+    db.info["pwa_user_id"] = user.id
+    db.info["pwa_shop_id"] = phone.shop_id
+    db.info["pwa_role"] = role
 
 
 def get_or_create_merchant(whatsapp_number: str, db: Session) -> Merchant:

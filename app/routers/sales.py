@@ -1,3 +1,8 @@
+from app.services.operation_currency import operation_currency
+from datetime import datetime
+from datetime import timezone
+from app.services.payment_transactions import lock_payment_target
+from app.models.customer_refund import SaleCancellation
 import hashlib
 import json
 import time
@@ -21,7 +26,10 @@ from app.models.sale import Sale
 from app.models.sale_item import SaleItem
 from app.models.shop_inventory import ShopInventory
 from app.models.shop_operation import ShopOperation
-from app.rbac import has_permission, require_permission
+from app.rbac import (
+    current_has_permission, has_permission, is_owner_or_internal, require_permission,
+)
+from app.services.payment_dates import check_declared_moment
 from app.schemas.cancel_sale import CancelSalePayload
 from app.schemas.sale import (
     OfflineSaleSyncCreate,
@@ -29,11 +37,25 @@ from app.schemas.sale import (
     SaleRead,
 )
 from app.services.shop_context_service import (
-    adjust_stock,
     get_current_shop_id,
     get_effective_stock,
     record_shop_operation,
 )
+from app.services.stock_ledger import apply_stock_movement, lock_stock_rows
+
+
+def _sale_business_date(db: Session, occurred_at):
+    """Jour de la vente dans le fuseau de la boutique (UTC si le fuseau n'est pas configuré)."""
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+    from app.models.shop import Shop
+    moment = occurred_at or datetime.now(timezone.utc)
+    shop_id = get_current_shop_id(db)
+    name = db.query(Shop.business_timezone).filter(Shop.id == shop_id).scalar() if shop_id else None
+    try:
+        tz = ZoneInfo(name) if name else timezone.utc
+    except (ZoneInfoNotFoundError, ValueError):
+        tz = timezone.utc
+    return moment.astimezone(tz).date()
 
 
 def _offline_sale_payload_hash(payload: SaleCreate) -> str:
@@ -79,6 +101,8 @@ def _offline_sale_payload_hash(payload: SaleCreate) -> str:
         ),
     }
 
+    if payload.occurred_at is not None:
+        canonical['occurred_at'] = payload.occurred_at.isoformat()
     encoded = json.dumps(
         canonical,
         sort_keys=True,
@@ -125,29 +149,6 @@ def add_event(
             entity_id=entity_id,
             event_type=event_type,
             amount_signed=amount_signed,
-            note=note,
-        )
-    )
-
-
-def add_stock_movement(
-    db: Session,
-    product_id: int,
-    movement_type: str,
-    quantity: int,
-    reference_type: str,
-    reference_id: int,
-    note: str | None = None,
-):
-    from app.models.stock_movement import StockMovement
-
-    db.add(
-        StockMovement(
-            product_id=product_id,
-            movement_type=movement_type,
-            quantity=quantity,
-            reference_type=reference_type,
-            reference_id=reference_id,
             note=note,
         )
     )
@@ -299,6 +300,9 @@ def create_sale(
 
     merchant_id = get_current_merchant(db)
 
+    from app.services.cash_register import ensure_cash_open_for_sale
+    ensure_cash_open_for_sale(db, get_current_shop_id(db))
+
     _sale_audit: dict[str, float | int | None] = {
         "merchant_id": merchant_id,
         "item_count": len(payload.items),
@@ -347,6 +351,10 @@ def create_sale(
 
             return existing_offline_sale
 
+    # M3 : contrôle de la date déclarée APRÈS le rejeu idempotent, pour
+    # qu'une vente offline déjà enregistrée reste rejouable même après 72 h.
+    check_declared_moment(db, payload.occurred_at, "La date de la vente")
+
     _stage_started = time.monotonic()
     cached_customer = db.info.get("_whatzabi_resolved_sale_customer")
     customer = None
@@ -375,6 +383,7 @@ def create_sale(
 
     total_amount = 0
     resolved_items = []
+    consumed_price_requests = []
     _stage_started = time.monotonic()
 
     for item in payload.items:
@@ -402,6 +411,38 @@ def create_sale(
                 status_code=400,
                 detail="Le prix unitaire doit être supérieur à zéro",
             )
+        catalog_price = int(product.price or 0)
+        approved_request = None
+        if unit_price != catalog_price:
+            if not current_has_permission(db, "sale.price_override"):
+                if item.price_request_id is None:
+                    raise HTTPException(
+                        status_code=403,
+                        detail=(
+                            f"Prix modifié pour {product.name} : seul un propriétaire "
+                            "ou un gérant peut vendre à un autre prix que le prix "
+                            f"catalogue ({catalog_price} F). Fais une demande de prix."
+                        ),
+                    )
+                from app.services.price_requests import consume_for_sale
+                approved_request = consume_for_sale(
+                    db, item.price_request_id, db.info.get("pwa_user_id"),
+                    product.id, product.name, item.quantity, unit_price,
+                )
+                consumed_price_requests.append(approved_request)
+            purchase_price = int(product.purchase_price or 0)
+            if (
+                unit_price < purchase_price
+                and approved_request is None
+                and not is_owner_or_internal(db)
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail=(
+                        f"Prix de {product.name} inférieur au coût d'achat "
+                        f"({purchase_price} F) : seul le propriétaire peut vendre à perte"
+                    ),
+                )
 
         line_total = unit_price * item.quantity
         if item.line_total is not None and item.line_total != line_total:
@@ -410,6 +451,9 @@ def create_sale(
                 detail="Le total de ligne doit correspondre au prix unitaire multiplié par la quantité",
             )
         total_amount += line_total
+        price_reason = (item.price_reason or "").strip() or None
+        if approved_request is not None:
+            price_reason = approved_request.reason
         resolved_items.append(
             (
                 product,
@@ -417,6 +461,9 @@ def create_sale(
                 unit_price,
                 line_total,
                 int(product.purchase_price or 0),
+                catalog_price,
+                price_reason if unit_price != catalog_price else None,
+                approved_request.decided_by_user_id if approved_request is not None else None,
             )
         )
 
@@ -442,6 +489,12 @@ def create_sale(
             detail="Une date d'échéance est obligatoire pour une créance client",
         )
 
+    if remaining_amount > 0 and payload.due_date < _sale_business_date(db, payload.occurred_at):
+        raise HTTPException(
+            status_code=400,
+            detail="L'échéance ne peut pas être antérieure à la date de la vente",
+        )
+
     if remaining_amount == 0:
         status = "paid"
     elif paid_amount == 0:
@@ -457,7 +510,7 @@ def create_sale(
     _sale_audit["number_allocation_s"] = round(time.monotonic() - _stage_started, 3)
 
     sale = Sale(
-        merchant_id=merchant_id,
+        currency_code=operation_currency(db),        merchant_id=merchant_id,
         sale_number=sale_number,
         offline_sale_id=payload.offline_sale_id,
         offline_payload_hash=offline_payload_hash,
@@ -468,6 +521,8 @@ def create_sale(
         status=status,
         due_date=payload.due_date,
     )
+    if payload.occurred_at is not None:
+        sale.created_at = payload.occurred_at.astimezone(timezone.utc).replace(tzinfo=None)
     _stage_started = time.monotonic()
     db.add(sale)
 
@@ -513,13 +568,43 @@ def create_sale(
     record_shop_operation("sale", sale.id, db)
     _sale_audit["sale_flush_s"] = round(time.monotonic() - _stage_started, 3)
 
+    for approved in consumed_price_requests:
+        approved.status = "used"
+        approved.used_sale_id = sale.id
+
     remaining_to_allocate = paid_amount
     created_sale_items: list[SaleItem] = []
     _stage_started = time.monotonic()
 
-    for product, quantity, unit_price, line_total, unit_cost_snapshot in resolved_items:
+    price_author_id = db.info.get("pwa_user_id")
+    # Verrous de stock dans un ordre fixe : deux ventes [A, B] et [B, A] ne se bloquent pas.
+    lock_stock_rows(db, [resolved[0] for resolved in resolved_items])
+    for (
+        product,
+        quantity,
+        unit_price,
+        line_total,
+        unit_cost_snapshot,
+        catalog_price_snapshot,
+        price_reason,
+        price_approver_id,
+    ) in resolved_items:
         try:
-            adjust_stock(product, -quantity, db)
+            apply_stock_movement(
+                db,
+                product,
+                -quantity,
+                movement_type="sale_out",
+                reference_type="sale",
+                reference_id=sale.id,
+                note=(
+                    f"Vente au client {customer.name}"
+                    if customer is not None
+                    else "Vente comptoir"
+                ),
+                # Heure de la vente (vente hors ligne : celle déclarée), pas de son insertion.
+                occurred_at=sale.created_at,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=f"Stock insuffisant pour le produit {product.name}") from exc
 
@@ -539,6 +624,12 @@ def create_sale(
             quantity=quantity,
             unit_price=unit_price,
             unit_cost_snapshot=unit_cost_snapshot,
+            catalog_price_snapshot=catalog_price_snapshot,
+            price_changed_by_user_id=(
+                price_author_id if unit_price != catalog_price_snapshot else None
+            ),
+            price_change_reason=price_reason,
+            price_approved_by_user_id=price_approver_id,
             line_total=line_total,
             paid_amount=allocated_amount,
             remaining_amount=line_remaining,
@@ -549,20 +640,6 @@ def create_sale(
         created_sale_items.append(sale_item)
         remaining_to_allocate -= allocated_amount
 
-        add_stock_movement(
-            db=db,
-            product_id=product.id,
-            movement_type="sale_out",
-            quantity=-quantity,
-            reference_type="sale",
-            reference_id=sale.id,
-            note=(
-                f"Vente au client {customer.name}"
-                if customer is not None
-                else "Vente comptoir"
-            ),
-        )
-
     _sale_audit["items_stage_s"] = round(time.monotonic() - _stage_started, 3)
     _stage_started = time.monotonic()
 
@@ -572,7 +649,8 @@ def create_sale(
             customer_id=customer.id if customer is not None else None,
             amount=paid_amount,
             channel=payload.payment_channel,
-            reference=None,
+            reference=(payload.payment_reference or '').strip() or None,
+            effective_at=payload.occurred_at or (None if db.info.get('offline_sync') else datetime.now(timezone.utc)),
         )
         db.add(payment)
         db.flush()
@@ -588,8 +666,10 @@ def create_sale(
                 )
 
     _sale_audit["payment_stage_s"] = round(time.monotonic() - _stage_started, 3)
-    if customer is not None:
-        customer.debt += remaining_amount
+    if customer is not None and remaining_amount:
+        # C1 : incrément atomique côté SQL (UPDATE ... SET debt = debt + :x)
+        # pour ne perdre aucune mise à jour entre ventes concurrentes.
+        customer.debt = Customer.debt + remaining_amount
 
     add_event(
         db,
@@ -607,6 +687,16 @@ def create_sale(
         db.commit()
     finally:
         db.expire_on_commit = previous_expire_on_commit
+
+    try:
+        # Rupture provoquée par cette vente : prévient le patron, hors requête.
+        from app.services import push as push_service
+
+        emptied = sorted({p.name for p, *_rest in resolved_items if int(get_effective_stock(p, db) or 0) <= 0})
+        if emptied:
+            push_service.notify_background(sale.merchant_id, push_service.stockout_payload(emptied))
+    except Exception:  # noqa: BLE001 - le push ne doit jamais faire échouer une vente
+        pass
 
     _sale_audit["commit_s"] = round(time.monotonic() - _stage_started, 3)
     _sale_audit["refresh_s"] = 0.0
@@ -686,6 +776,7 @@ def sync_offline_sale(
         # actuellement ouverte lors du retour du réseau.
         db.info["pwa_shop_id"] = payload.shop_id
         db.info["pwa_role"] = target_role
+        db.info["offline_sync"] = True
 
         return create_sale(
             payload.sale,
@@ -694,6 +785,7 @@ def sync_offline_sale(
         )
 
     finally:
+        db.info.pop("offline_sync", None)
         if previous_shop_id is None:
             db.info.pop("pwa_shop_id", None)
         else:
@@ -736,7 +828,7 @@ def cancel_sale(
     db: Session = Depends(get_db),
     _allowed: None = Depends(require_permission("sale.cancel")),
 ):
-    sale = _sale_in_current_shop(db, sale_id)
+    customer, sale, locked_items = lock_payment_target(db, sale_id)
     if not sale:
         raise HTTPException(status_code=404, detail="Vente introuvable")
     if sale.status == "cancelled":
@@ -754,15 +846,22 @@ def cancel_sale(
     imported = db.query(SalePhotoImport).filter(SalePhotoImport.sale_id == sale.id).first()
     stock_applied = imported is None or imported.stock_applied
 
+    products_by_id = {}
     for item in sale_items:
-        product = db.query(Product).filter(Product.id == item.product_id).first()
+        found_product = db.query(Product).filter(Product.id == item.product_id).first()
+        if found_product:
+            products_by_id[item.product_id] = found_product
+    if stock_applied:
+        lock_stock_rows(db, products_by_id.values())
+
+    for item in sale_items:
+        product = products_by_id.get(item.product_id)
         if product and stock_applied:
-            adjust_stock(product, item.quantity, db)
-            add_stock_movement(
-                db=db,
-                product_id=product.id,
+            apply_stock_movement(
+                db,
+                product,
+                item.quantity,
                 movement_type="sale_cancel_reversal",
-                quantity=item.quantity,
                 reference_type="sale",
                 reference_id=sale.id,
                 note=payload.reason,
@@ -771,6 +870,10 @@ def cancel_sale(
     if customer:
         customer.debt = max(0, customer.debt - sale.remaining_amount)
 
+    db.add(SaleCancellation(sale_id=sale.id, merchant_id=sale.merchant_id,
+        shop_id=get_current_shop_id(db), actor_user_id=db.info.get('pwa_user_id'),
+        receivable_waived=sale.remaining_amount, refundable_amount=sale.paid_amount,
+        reason=payload.reason))
     sale.status = "cancelled"
     sale.remaining_amount = 0
 
@@ -786,3 +889,63 @@ def cancel_sale(
     db.commit()
     db.refresh(sale)
     return sale
+
+
+@router.post("/sales/{sale_id}/reminder")
+def prepare_sale_reminder(
+    sale_id: int,
+    db: Session = Depends(get_db),
+    _allowed: None = Depends(require_permission("payment.create")),
+):
+    """Prépare la relance WhatsApp d'une créance et note la relance.
+
+    Le message n'est pas envoyé par le serveur : la PWA ouvre WhatsApp
+    (lien wa.me) et le commerçant envoie lui-même.
+    """
+    from app.models.shop import Shop
+    from app.services.debt_reminder import reminder_message, whatsapp_number, whatsapp_url
+
+    sale = _sale_in_current_shop(db, sale_id)
+    if not sale:
+        raise HTTPException(status_code=404, detail="Vente introuvable")
+    if sale.status == "cancelled" or int(sale.remaining_amount or 0) <= 0:
+        raise HTTPException(status_code=400, detail="Cette vente n'a plus de reste à payer")
+    customer = (
+        db.query(Customer).filter(Customer.id == sale.customer_id).first()
+        if sale.customer_id else None
+    )
+    if not customer:
+        raise HTTPException(status_code=400, detail="Aucun client lié à cette vente")
+
+    merchant_id = get_current_merchant(db)
+    merchant = db.query(Merchant).filter(Merchant.id == merchant_id).first() if merchant_id else None
+    shop_id = get_current_shop_id(db)
+    shop_name = db.query(Shop.name).filter(Shop.id == shop_id).scalar() if shop_id else None
+    shop_name = shop_name or getattr(merchant, "shop_name", None)
+    country = getattr(merchant, "country_code", None) or "BJ"
+
+    number = whatsapp_number(customer.phone, country)
+    message = reminder_message(
+        customer_name=customer.name,
+        shop_name=shop_name,
+        sale_date=sale.created_at.date() if sale.created_at else None,
+        remaining=int(sale.remaining_amount or 0),
+        currency=sale.currency_code,
+        due_date=sale.due_date,
+        today=_sale_business_date(db, None),
+    )
+    previous = sale.last_reminder_at
+    sale.last_reminder_at = datetime.utcnow()
+    sale.reminder_count = int(sale.reminder_count or 0) + 1
+    add_event(db, "sale", sale.id, "reminder_prepared", note=f"Relance WhatsApp n°{sale.reminder_count}")
+    db.commit()
+    return {
+        "sale_id": sale.id,
+        "customer_name": customer.name,
+        "phone": number,
+        "message": message,
+        "whatsapp_url": whatsapp_url(number, message),
+        "reminder_count": sale.reminder_count,
+        "last_reminder_at": sale.last_reminder_at.isoformat(),
+        "previous_reminder_at": previous.isoformat() if previous else None,
+    }

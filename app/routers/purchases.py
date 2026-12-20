@@ -1,34 +1,47 @@
-from datetime import datetime
+from app.services.operation_currency import operation_currency
+from datetime import datetime, timezone, timedelta
 
-from fastapi import APIRouter, HTTPException, Depends, Request
+from fastapi import APIRouter, HTTPException, Depends
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.db.tenant import get_current_merchant
+from app.models.product_barcode import ProductBarcode
 from app.models.product import Product
-from app.models.purchase import Purchase
+from app.models.purchase import Purchase, PurchaseCancellation
 from app.models.purchase_item import PurchaseItem
 from app.models.supplier import Supplier
 from app.models.supplier_payment import SupplierPayment
 from app.models.supplier_payment_allocation import SupplierPaymentAllocation
 from app.models.shop_operation import ShopOperation
-from app.models.shop_inventory import ShopInventory
 from app.rbac import require_permission
-from app.schemas.purchase import PurchaseCreate, PurchaseRead, CancelPurchasePayload
-from app.schemas.supplier_payment import SupplierPaymentRead
-from app.services.shop_context_service import adjust_stock, get_current_shop_id, get_effective_stock, record_shop_operation
+from app.schemas.purchase import (
+    PurchaseCreate, PurchaseRead, CancelPurchasePayload, ReceivePayload, UndeliveredPayload,
+)
+from app.services import purchase_reception
+from app.services.shop_context_service import get_current_shop_id, get_effective_stock, record_shop_operation
+from app.services.stock_ledger import apply_stock_movement, lock_stock_rows
 
-from app.db.tenant import get_current_merchant
-from app.services.purchasing_integrity_service import execute_write, suppliers_query, purchases_query, payment_time, ensure_supplier_balance
+from app.services.purchase_idempotency import reserve_purchase, save_receipt
+from app.services.purchase_transactions import lock_supplier, lock_purchase, lock_products, purchase_query
+from app.services.purchase_rules import (
+    check_currency,
+    check_due_date,
+    check_purchase_date,
+    check_line_total,
+    reverse_weighted_average_cost,
+    weighted_average_cost,
+)
 
 router = APIRouter(tags=["achats"])
 
 
 def _purchases_query(db: Session):
-    return purchases_query(db)
+    return purchase_query(db)
 
 
 def _purchase_in_current_shop(db: Session, purchase_id: int):
-    return _purchases_query(db).filter(Purchase.id == purchase_id).populate_existing().first()
+    return _purchases_query(db).filter(Purchase.id == purchase_id).first()
 
 
 def add_event(
@@ -52,27 +65,26 @@ def add_event(
     )
 
 
-def add_stock_movement(
-    db: Session,
-    product_id: int,
-    movement_type: str,
-    quantity: int,
-    reference_type: str,
-    reference_id: int,
-    note: str | None = None,
+@router.get("/purchases/barcode/{barcode}")
+def lookup_purchase_barcode(
+    barcode: str,
+    db: Session = Depends(get_db),
+    _allowed: None = Depends(require_permission("purchase.create")),
 ):
-    from app.models.stock_movement import StockMovement
-
-    db.add(
-        StockMovement(
-            product_id=product_id,
-            movement_type=movement_type,
-            quantity=quantity,
-            reference_type=reference_type,
-            reference_id=reference_id,
-            note=note,
-        )
+    """Scan à l'achat : retrouve le produit du commerçant à partir de son code-barres."""
+    merchant_id = get_current_merchant(db)
+    code = "".join(ch for ch in str(barcode or "") if ch.isdigit())
+    if len(code) < 8 or len(code) > 14:
+        raise HTTPException(status_code=422, detail="Code-barres invalide.")
+    row = (
+        db.query(Product)
+        .join(ProductBarcode, (ProductBarcode.product_id == Product.id) & (ProductBarcode.barcode == code))
+        .filter(ProductBarcode.merchant_id == merchant_id, Product.merchant_id == merchant_id)
+        .first()
     )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Ce code-barres n'est associé à aucun de tes produits.")
+    return {"product_id": row.id, "name": row.name, "unit": row.unit, "barcode": code}
 
 
 @router.get("/purchases", response_model=list[PurchaseRead])
@@ -81,28 +93,112 @@ def list_purchases(
     _allowed: None = Depends(require_permission("purchase.read")),
 ):
     """Liste les achats de la boutique active, du plus récent au plus ancien."""
-    return _purchases_query(db).order_by(Purchase.created_at.desc(), Purchase.id.desc()).all()
+    purchases = _purchases_query(db).order_by(Purchase.created_at.desc(), Purchase.id.desc()).all()
+    pending = purchase_reception.pending_by_purchase(db, [p.id for p in purchases])
+    for purchase in purchases:
+        purchase.pending_quantity = pending.get(purchase.id, 0)
+    return purchases
 
 
+@router.get("/purchases/to-receive")
+def purchases_to_receive(
+    db: Session = Depends(get_db),
+    _allowed: None = Depends(require_permission("purchase.read")),
+):
+    """Marchandise achetée et pas encore approvisionnée, groupée par produit."""
+    return purchase_reception.to_receive(db)
+
+
+@router.post("/purchases/receptions")
+def receive_purchases(
+    payload: ReceivePayload,
+    db: Session = Depends(get_db),
+    _allowed: None = Depends(require_permission("purchase.create")),
+):
+    """Approvisionne (entrée en stock) des lignes d'achat, avec prix de vente facultatif."""
+    from app.rbac import current_has_permission
+
+    try:
+        done = purchase_reception.receive_lines(
+            db, payload.lines, can_set_price=current_has_permission(db, "product.update")
+        )
+        db.commit()
+        return {"received": done}
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.post("/purchases/undelivered")
+def mark_purchase_undelivered(
+    payload: UndeliveredPayload,
+    db: Session = Depends(get_db),
+    _allowed: None = Depends(require_permission("purchase.create")),
+):
+    """Marque une partie du reste comme non livrée par le fournisseur (aucune entrée en stock)."""
+    try:
+        result = purchase_reception.mark_undelivered(db, payload)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    try:
+        from app.services import push as push_service
+
+        item = db.query(PurchaseItem).filter(PurchaseItem.id == payload.purchase_item_id).first()
+        product = db.query(Product).filter(Product.id == item.product_id).first() if item else None
+        actor_id = db.info.get("pwa_user_id")
+        push_service.notify_background(
+            product.merchant_id if product else get_current_merchant(db),
+            {
+                "title": "Marchandise non livrée",
+                "body": (
+                    f"{push_service.actor_name(db, actor_id)} : {payload.quantity} × "
+                    f"{product.name if product else 'produit'} non livré(s) — à récupérer {result['to_recover_amount']} F"
+                ),
+                "url": "/auth/app",
+                "tag": f"undelivered-{payload.purchase_item_id}",
+            },
+            exclude_user_id=actor_id,
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    return result
+
+
+@router.post("/v2/purchases", response_model=PurchaseRead)
 @router.post("/purchases", response_model=PurchaseRead)
 def create_purchase(
     payload: PurchaseCreate,
     db: Session = Depends(get_db),
     _allowed: None = Depends(require_permission("purchase.create")),
-    request: Request = None,
 ):
-    return execute_write(payload, db, kind="purchase", permission="purchase.create",
-                         operation=lambda: _create_purchase(payload, db), schema=PurchaseRead,
-                         http=request is not None)
+    """v2 requires a durable client key; legacy route fails closed without one."""
+    try:
+        request_id, receipt = reserve_purchase(db, payload)
+        if receipt is not None:
+            db.rollback()  # release the read transaction, never refresh the immutable receipt
+            return receipt
+        if payload.payment_effective_at and abs(datetime.now(timezone.utc)-payload.payment_effective_at)>timedelta(minutes=5):
+            raise HTTPException(422,'Le paiement initial doit être déclaré maintenant')
+        # R6 : date d'achat déclarée (jamais rejouée : le reçu ci-dessus fait foi).
+        check_purchase_date(db, payload.occurred_at)
+        purchase = _create_purchase(payload, db)
+        db.flush()
+        db.refresh(purchase)
+        receipt = save_receipt(db, request_id, purchase)
+        db.commit()
+        return receipt
+    except Exception:
+        db.rollback()
+        raise
 
 
-def _create_purchase(payload, db):
+def _create_purchase(payload: PurchaseCreate, db: Session):
     """Crée un achat multi-produits, augmente le stock et met à jour la dette fournisseur."""
-    supplier = suppliers_query(db).filter(Supplier.id == payload.supplier_id).populate_existing().with_for_update().first() if payload.supplier_id else None
-    if payload.supplier_id and not supplier:
-        raise HTTPException(status_code=404, detail="Fournisseur introuvable")
-
-    ensure_supplier_balance(supplier, db)
+    # A named supplier is still locked first. Anonymous purchases can only be
+    # fully paid; nullable supplier columns already exist in the deployed schema.
+    supplier = lock_supplier(db, payload.supplier_id) if payload.supplier_id is not None else None
 
     if not payload.items:
         raise HTTPException(status_code=400, detail="Au moins une ligne produit est requise")
@@ -110,14 +206,20 @@ def _create_purchase(payload, db):
     total_amount = 0
     resolved_items = []
 
+    products = lock_products(db, [item.product_id for item in payload.items])
     for item in payload.items:
         if item.quantity <= 0:
             raise HTTPException(status_code=400, detail="La quantité doit être supérieure à zéro")
 
         if item.unit_cost < 0:
             raise HTTPException(status_code=400, detail="Le coût unitaire ne peut pas être négatif")
+        if item.unit_cost == 0 and not (item.line_total or 0):
+            raise HTTPException(
+                status_code=400,
+                detail="Le prix d'achat ne peut pas être 0 : il fausserait le coût moyen du produit.",
+            )
 
-        product = db.query(Product).filter(Product.id == item.product_id, Product.merchant_id == get_current_merchant(db)).populate_existing().with_for_update().first()
+        product = products[item.product_id]
         if not product:
             raise HTTPException(status_code=404, detail=f"Produit introuvable : {item.product_id}")
 
@@ -126,6 +228,7 @@ def _create_purchase(payload, db):
             if item.line_total is not None
             else item.unit_cost * item.quantity
         )
+        check_line_total(item.quantity, item.unit_cost, line_total)
 
         if line_total < 0:
             raise HTTPException(
@@ -146,20 +249,20 @@ def _create_purchase(payload, db):
             detail="Le montant payé ne peut pas dépasser le montant total",
         )
 
-    if total_amount > 2_000_000_000:
-        raise HTTPException(400, "Montant d’achat trop élevé.")
     remaining_amount = total_amount - paid_amount
+
     if remaining_amount > 0 and supplier is None:
-        raise HTTPException(400, "Un fournisseur identifié est obligatoire pour un achat avec dette.")
-    if paid_amount > 0 and payload.payment_channel not in {"cash", "mobile_money", "card", "bank_transfer", "moov_money", "mtn_momo", "bank"}:
-        raise HTTPException(400, "Mode de paiement requis.")
-    paid_at = payment_time(payload.paid_at)
+        raise HTTPException(400, "Choisis un fournisseur pour le montant restant à payer")
 
     if remaining_amount > 0 and payload.due_date is None:
         raise HTTPException(
             status_code=400,
             detail="Une date d'échéance est obligatoire pour une dette fournisseur",
         )
+
+    if remaining_amount > 0:
+        check_due_date(db, payload.due_date)
+    check_currency(db, payload, total_amount)
 
     if remaining_amount == 0:
         status = "paid"
@@ -168,19 +271,15 @@ def _create_purchase(payload, db):
     else:
         status = "partial"
 
-    # Refresh locked stock once before any mutations. Repeated product lines
-    # must then retain their in-transaction deltas even with autoflush disabled.
-    if get_current_shop_id(db) is not None:
-        db.query(ShopInventory).filter(
-            ShopInventory.merchant_id == get_current_merchant(db),
-            ShopInventory.shop_id == get_current_shop_id(db),
-            ShopInventory.product_id.in_([product.id for product, *_ in resolved_items]),
-        ).populate_existing().with_for_update().all()
+    # R6 : created_at (colonne naïve en UTC) = date d'achat déclarée, sinon maintenant.
+    occurred_at = payload.occurred_at.astimezone(timezone.utc) if payload.occurred_at else None
+    purchase_created_at = occurred_at.replace(tzinfo=None) if occurred_at else None
 
     purchase = Purchase(
+        currency_code=operation_currency(db),
+        reception_mode=payload.reception,
         supplier_id=payload.supplier_id,
         total_amount=total_amount,
-        initial_paid_amount=paid_amount,
         paid_amount=paid_amount,
         remaining_amount=remaining_amount,
         status=status,
@@ -194,6 +293,7 @@ def _create_purchase(payload, db):
             payload.original_currency or "XOF"
         ).upper(),
         exchange_rate=payload.exchange_rate,
+        **({"created_at": purchase_created_at} if purchase_created_at else {}),
     )
     db.add(purchase)
     db.flush()
@@ -204,18 +304,41 @@ def _create_purchase(payload, db):
         supplier_payment = SupplierPayment(
             purchase_id=purchase.id,
             supplier_id=supplier.id if supplier else None,
-            paid_at=paid_at,
             amount=paid_amount,
             channel=payload.payment_channel,
-            reference=None,
+            reference=(payload.payment_reference or '').strip() or None,
+            effective_at=payload.payment_effective_at or occurred_at or datetime.now(timezone.utc),
+            effective_at_source='initial_declared_now' if payload.payment_effective_at else ('initial_purchase_date' if occurred_at else 'initial_server_now'),
         )
         db.add(supplier_payment)
         db.flush()
 
     remaining_to_allocate = paid_amount
 
+    if payload.reception != "separate":
+        # Même ordre de verrous que les ventes : pas de blocage croisé achat/vente.
+        lock_stock_rows(db, [resolved[0] for resolved in resolved_items])
+
     for product, quantity, unit_cost, line_total in resolved_items:
-        adjust_stock(product, quantity, db)
+        # CMUP : le coût moyen est recalculé avec le stock de la boutique
+        # AVANT l'entrée (verrouillé), puis le stock est augmenté.
+        separate = payload.reception == "separate"
+        if not separate:
+            db.flush()
+            stock_before = get_effective_stock(product, db, lock=True)
+            product.purchase_price = weighted_average_cost(
+                stock_before, product.purchase_price, quantity, line_total,
+            )
+            apply_stock_movement(
+                db,
+                product,
+                quantity,
+                movement_type="purchase_in",
+                reference_type="purchase",
+                reference_id=purchase.id,
+                note=f"Achat chez le fournisseur {supplier.name}" if supplier else "Achat comptant sans fournisseur",
+                created_at=purchase_created_at,
+            )
 
         allocated_amount = min(remaining_to_allocate, line_total)
         line_remaining = line_total - allocated_amount
@@ -236,6 +359,7 @@ def _create_purchase(payload, db):
             paid_amount=allocated_amount,
             remaining_amount=line_remaining,
             status=line_status,
+            received_quantity=0 if separate else quantity,
         )
         db.add(purchase_item)
         db.flush()
@@ -251,18 +375,12 @@ def _create_purchase(payload, db):
 
         remaining_to_allocate -= allocated_amount
 
-        add_stock_movement(
-            db=db,
-            product_id=product.id,
-            movement_type="purchase_in",
-            quantity=quantity,
-            reference_type="purchase",
-            reference_id=purchase.id,
-            note=f"Achat chez le fournisseur {supplier.name}" if supplier else "Achat comptant sans fournisseur identifié",
-        )
-
     if supplier:
         supplier.debt += remaining_amount
+
+    purchase.pending_quantity = (
+        sum(quantity for _, quantity, _, _ in resolved_items) if payload.reception == "separate" else 0
+    )
 
     add_event(
         db,
@@ -290,7 +408,7 @@ def get_purchase_items(
     return db.query(PurchaseItem).filter(PurchaseItem.purchase_id == purchase_id).all()
 
 
-@router.get("/purchases/{purchase_id}/payments", response_model=list[SupplierPaymentRead])
+@router.get("/purchases/{purchase_id}/payments")
 def get_purchase_payments(
     purchase_id: int,
     db: Session = Depends(get_db),
@@ -301,7 +419,11 @@ def get_purchase_payments(
     if not purchase:
         raise HTTPException(status_code=404, detail="Achat introuvable")
 
-    return db.query(SupplierPayment).filter(SupplierPayment.purchase_id == purchase_id).all()
+    payments=db.query(SupplierPayment).filter(SupplierPayment.purchase_id == purchase_id).order_by(SupplierPayment.id).all()
+    allocations=db.query(SupplierPaymentAllocation).filter(SupplierPaymentAllocation.supplier_payment_id.in_([p.id for p in payments])).all() if payments else []
+    return [{**{c.name:getattr(p,c.name) for c in SupplierPayment.__table__.columns},
+             'currency_code':purchase.currency_code,
+             'allocations':[{'purchase_item_id':a.purchase_item_id,'amount':a.allocated_amount} for a in allocations if a.supplier_payment_id==p.id]} for p in payments]
 
 
 @router.post("/purchases/{purchase_id}/cancel", response_model=PurchaseRead)
@@ -311,15 +433,21 @@ def cancel_purchase(
     db: Session = Depends(get_db),
     _allowed: None = Depends(require_permission("purchase.cancel")),
 ):
-    return execute_write(payload, db, kind="cancel_purchase", permission="purchase.cancel",
-                         operation=lambda: _cancel_purchase(purchase_id, payload, db), schema=PurchaseRead)
+    try:
+        purchase = _cancel_purchase(purchase_id, payload, db)
+        db.flush()
+        db.refresh(purchase, ["cancellation"])
+        receipt = PurchaseRead.model_validate(purchase)
+        db.commit()
+        return receipt
+    except Exception:
+        db.rollback()
+        raise
 
 
 def _cancel_purchase(purchase_id, payload, db):
     """Annule un achat sans le supprimer, corrige le stock et la dette fournisseur."""
-    purchase = _purchases_query(db).filter(Purchase.id == purchase_id).populate_existing().with_for_update(of=Purchase).first()
-    if not purchase:
-        raise HTTPException(status_code=404, detail="Achat introuvable")
+    supplier, purchase = lock_purchase(db, purchase_id)
 
     if purchase.status == "cancelled":
         raise HTTPException(status_code=400, detail="Cet achat est déjà annulé")
@@ -328,45 +456,54 @@ def _cancel_purchase(purchase_id, payload, db):
     if not purchase_items:
         raise HTTPException(status_code=400, detail="Cet achat ne contient aucune ligne")
 
-    supplier = None
-    if purchase.supplier_id:
-        supplier = suppliers_query(db).filter(Supplier.id == purchase.supplier_id).populate_existing().with_for_update().first()
-        if supplier is None:
-            raise HTTPException(404, "Fournisseur inaccessible.")
-
-    ensure_supplier_balance(supplier, db)
-    if get_current_shop_id(db) is not None:
-        db.query(ShopInventory).filter(
-            ShopInventory.merchant_id == get_current_merchant(db),
-            ShopInventory.shop_id == get_current_shop_id(db),
-            ShopInventory.product_id.in_([item.product_id for item in purchase_items]),
-        ).populate_existing().with_for_update().all()
+    products = lock_products(db, [item.product_id for item in purchase_items])
 
     for item in purchase_items:
-        product = db.query(Product).filter(Product.id == item.product_id).first()
+        product = products[item.product_id]
         if not product:
             continue
 
-        if get_effective_stock(product, db) < item.quantity:
+        # Réception séparée : on ne retire du stock que ce qui a été réellement reçu.
+        received = int(item.received_quantity or 0)
+        if received <= 0:
+            continue
+        received_value = purchase_reception._value_of(item, received)
+
+        db.flush()
+        if get_effective_stock(product, db, lock=True) < received:
             raise HTTPException(
                 status_code=400,
                 detail=f"Impossible d’annuler l’achat : stock insuffisant pour le produit {product.name}",
             )
 
-        adjust_stock(product, -item.quantity, db)
-
-        add_stock_movement(
-            db=db,
-            product_id=product.id,
+        product.purchase_price = reverse_weighted_average_cost(
+            get_effective_stock(product, db, lock=True),
+            product.purchase_price, received, received_value,
+        )
+        apply_stock_movement(
+            db,
+            product,
+            -received,
             movement_type="purchase_cancel_reversal",
-            quantity=-item.quantity,
             reference_type="purchase",
             reference_id=purchase.id,
             note=payload.reason,
         )
 
     if supplier:
-        supplier.debt = max(0, supplier.debt - purchase.remaining_amount)
+        supplier.debt -= purchase.remaining_amount
+        if supplier.debt < 0:
+            raise HTTPException(409, "Dette fournisseur incohérente : rapprochement requis")
+
+    # R5 : comme SaleCancellation, on trace le reste dû effacé et l'argent déjà
+    # versé au fournisseur, à récupérer (avoir / remboursement fournisseur).
+    db.add(PurchaseCancellation(
+        purchase_id=purchase.id, merchant_id=purchase.merchant_id,
+        shop_id=get_current_shop_id(db), supplier_id=purchase.supplier_id,
+        actor_user_id=db.info.get('pwa_user_id'),
+        payable_waived=purchase.remaining_amount, refundable_amount=purchase.paid_amount,
+        reason=payload.reason,
+    ))
 
     purchase.status = "cancelled"
     purchase.remaining_amount = 0

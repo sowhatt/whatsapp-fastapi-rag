@@ -1,0 +1,8 @@
+.venv-deploy/
+*.dump
+sauvegarde-*
+e2e/node_modules/
+e2e/test-results/
+e2e/rapport-recette/
+deploy/base-v71/
+base-v71.tar.gz

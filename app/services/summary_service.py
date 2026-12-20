@@ -14,6 +14,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.services.table_utils import render_table
+from app.services.expense_categories import EXPENSE_CATEGORY_LABELS
 
 from app.models.customer import Customer
 from app.models.financial_entry import FinancialEntry
@@ -46,16 +47,7 @@ PERIOD_LABELS = {
     "month": "du mois",
 }
 
-EXPENSE_CATEGORY_LABELS = {
-    "marchandises": "Marchandises",
-    "transport": "Transport",
-    "livraison": "Livraison",
-    "loyer": "Loyer",
-    "electricite": "Électricité",
-    "eau": "Eau",
-    "salaire": "Salaire",
-    "autre": "Autre",
-}
+
 
 # Fuseau horaire cible des commerçants (Bénin, WAT = UTC+1, fixe toute
 # l'année, aucune heure d'été). Bug découvert en test : utiliser
@@ -208,7 +200,10 @@ def get_period_summary_data(
         .group_by(FinancialEntry.channel)
         .all()
     ):
-        encashed_by_channel[channel] = int(total)
+        # Regroupe les anciens alias (mtn_momo, bank…) sous le code canonique.
+        from app.services.payment_channels import canonical_channel
+        key = canonical_channel(channel) or channel
+        encashed_by_channel[key] = encashed_by_channel.get(key, 0) + int(total)
 
     expenses_by_category: dict[str, int] = {}
     category_expr = func.coalesce(FinancialEntry.category, "autre")

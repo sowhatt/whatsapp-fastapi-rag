@@ -1,3 +1,13 @@
+// A network-first worker can serve current scripts to an older cached document.
+// Preserve every local draft/outbox, stop this incompatible document before boot.
+if (!document.getElementById('expressPaidAmount') || !document.getElementById('financeCurrentLabel') || !document.getElementById('financeSupplierPaid')) {
+  const notice=document.createElement('section');notice.id='commercialUpgradeRequired';notice.setAttribute('role','alert');notice.style.cssText='padding:24px;background:white;color:#142d29;position:relative;z-index:99999';
+  const message=document.createElement('p');message.textContent='Mise à jour nécessaire. Tes brouillons et opérations en attente sont conservés. Actualise cette page pour reprendre dans le même compte et la même boutique.';
+  for(const control of document.querySelectorAll('button,input,select,textarea'))control.disabled=true;
+  const reload=document.createElement('button');reload.type='button';reload.textContent='Actualiser et conserver les brouillons';reload.onclick=()=>location.reload();notice.append(message,reload);document.body.prepend(notice);reload.focus();
+  throw new Error('Document commercial ancien : actualisation explicite nécessaire, stockage conservé.');
+}
+
 const $ = (id) => document.getElementById(id);
 function currencyMeta(code) {
   const context = state?.currencyContext || {};
@@ -17,14 +27,34 @@ function fmt(n) {
   return formatted + ' ' + (meta?.symbol || code);
 }
 
+// L'API renvoie des horodatages UTC parfois sans fuseau (« naïfs ») : on les
+// interprète toujours comme UTC, jamais comme heure locale du téléphone.
+function parseApiDate(value) {
+  if (value instanceof Date) return value;
+  if (value == null || value === '') return new Date(NaN);
+  const raw = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return new Date(raw + 'T00:00:00');
+  const iso = raw.replace(' ', 'T');
+  return new Date(/(Z|[+-]\d\d:?\d\d)$/i.test(iso) ? iso : iso + 'Z');
+}
+window.parseApiDate = parseApiDate;
+
 function fmtSaleDate(value) {
   if (!value) return 'Date indisponible';
-  const date = new Date(value);
+  const date = parseApiDate(value);
   if (Number.isNaN(date.getTime())) return String(value);
   return new Intl.DateTimeFormat('fr-FR', {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(date);
+}
+
+function daysLate(due) {
+  if (!due) return 0;
+  const today = new Date(localDateKey() + 'T00:00:00');
+  const day = new Date(due + 'T00:00:00');
+  if (Number.isNaN(day.getTime())) return 0;
+  return Math.max(0, Math.round((today - day) / 86400000));
 }
 
 function fmtDueDate(value) {
@@ -49,56 +79,73 @@ const ROLE_LABELS = {
 };
 
 const ROLE_PERMISSIONS = {
+  // Copie exacte de app/rbac.py (vérifiée par tests/test_rbac_pwa_sync.py).
   OWNER: ['*'],
   MANAGER: [
-    'sale.create',
-    'sale.cancel',
-    'sale.read',
-    'stock.read',
-    'stock.adjust',
-    'product.read',
-    'product.create',
-    'product.update',
-    'customer.read',
+    'cash.close',
+    'cash.open',
+    'currency.update',
     'customer.create',
+    'customer.read',
+    'expense.create',
     'payment.create',
-    'supplier.read',
-    'supplier.create',
-    'purchase.read',
-    'purchase.create',
+    'product.barcode',
+    'product.create',
+    'product.price',
+    'product.read',
+    'product.update',
+    'purchase.backdate',
     'purchase.cancel',
-    'supplier_payment.create',
+    'purchase.create',
+    'purchase.read',
     'report.read',
+    'sale.backdate',
+    'sale.cancel',
+    'sale.create',
+    'sale.price_override',
+    'sale.read',
+    'settings.update',
     'staff.read',
+    'stock.adjust',
+    'stock.count',
+    'stock.read',
+    'supplier.create',
+    'supplier.read',
+    'supplier_payment.create',
   ],
   SELLER: [
+    'cash.close',
+    'cash.open',
+    'customer.create',
+    'customer.read',
+    'payment.create',
+    'product.read',
     'sale.create',
     'sale.read',
+    'stock.count',
     'stock.read',
-    'product.read',
-    'customer.read',
-    'customer.create',
-    'payment.create',
   ],
   STOCK_MANAGER: [
-    'stock.read',
-    'stock.adjust',
-    'product.read',
+    'product.barcode',
     'product.create',
+    'product.read',
     'product.update',
-    'supplier.read',
-    'purchase.read',
     'purchase.create',
+    'purchase.read',
+    'stock.adjust',
+    'stock.count',
+    'stock.read',
+    'supplier.read',
   ],
   ACCOUNTANT: [
+    'customer.read',
+    'product.read',
+    'purchase.read',
+    'report.read',
     'sale.read',
     'stock.read',
-    'product.read',
-    'customer.read',
     'supplier.read',
-    'purchase.read',
     'supplier_payment.create',
-    'report.read',
   ],
 };
 
@@ -117,9 +164,59 @@ function renderPermissions() {
   if ($('quickAddPurchase')) {
     $('quickAddPurchase').hidden = !can('purchase.create');
   }
+  // P2 : l'onglet Plus ne propose que les rubriques lisibles par le rôle
+  // (mêmes permissions que app/rbac.py côté serveur).
+  for (const [id, permission] of [
+    ['moreSuppliers', 'supplier.read'],
+    ['morePurchases', 'purchase.read'],
+    ['moreFinancial', 'report.read'],
+    // Le vendeur vend et encaisse : pas de gestion du catalogue, des dépenses, des devises ni des réglages.
+    ['moreStaff', 'staff.read'],
+    ['morePriceChanges', 'report.read'],
+    ['morePriceRequests', 'sale.price_override'],
+    ['moreCash', 'cash.open'],
+    ['moreExpenses', 'expense.create'],
+    ['moreCurrencies', 'currency.update'],
+    ['moreSettings', 'settings.update'],
+  ]) {
+    if ($(id)) $(id).hidden = !can(permission);
+  }
+  // Catalogue : réservé à ceux qui le gèrent ou le lisent pour la comptabilité (pas au vendeur).
+  if ($('moreProducts')) $('moreProducts').hidden = !(can('product.create') || can('report.read'));
+  const revenueCard = $('statRevenueCard');
+  if (revenueCard) {
+    const clickable = can('report.read');
+    revenueCard.classList.toggle('home-stat-clickable', clickable);
+    if (clickable) { revenueCard.setAttribute('role', 'button'); revenueCard.tabIndex = 0; }
+    else { revenueCard.removeAttribute('role'); revenueCard.removeAttribute('tabindex'); }
+  }
 }
 
+// CA4 : la carte CA ouvre l'analyse financière sur la période choisie à l'accueil.
+async function openRevenueAnalysis() {
+  if (!can('report.read')) return;
+  const period = $('commercialPeriod')?.value || state.financePeriod || 'month';
+  showTab('finance');
+  await loadFinanceOverview(period);
+}
+document.addEventListener('DOMContentLoaded', () => {
+  for (const id of ['statRevenueCard', 'statMarginCard']) {
+    const card = document.getElementById(id);
+    if (!card) continue;
+    card.addEventListener('click', () => { void openRevenueAnalysis(); });
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void openRevenueAnalysis(); }
+    });
+  }
+});
+
 let token = localStorage.getItem('whatzabi_token') || '';
+// Historical password sessions stay persistent. Quick credentials stay in memory.
+let tokenPersistent = true;
+let passkeysEnabled = false;
+let passkeyBusy = false;
+let quickAuthUI = null;
+window.whatzabiAccessToken = () => token;
 let state = {
   products: [],
   customers: [],
@@ -136,14 +233,144 @@ let editingProductId = null;
 let invoiceDraftQueue = [];
 let invoiceDraftPosition = 0;
 
+// A transport failure is not an authentication decision. This small, token-bound
+// record only labels a suspended session; it never authorizes offline writes.
+const RESUME_CONTEXT_KEY = 'whatzabi:resume-context:v1';
+let sessionNeedsCheck = true;
+let resumeTimer = null;
+let resumeRunning = false;
+
+function sessionClaims(value = token) {
+  try {
+    const part = value.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const claims = JSON.parse(atob(part));
+    return claims.type === 'access' && Number.isFinite(claims.exp) ? claims : null;
+  } catch { return null; }
+}
+function sessionIsUnexpired(value = token) {
+  const claims = sessionClaims(value);
+  return Boolean(claims && claims.exp * 1000 > Date.now());
+}
+function sessionFailure(message, status) {
+  const error = new Error(message);
+  error.status = status;
+  // Never turn expiry, denial or a changed account into a queued sale.
+  error.isHttpError = true;
+  return error;
+}
+async function tokenFingerprint(value) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+function sameSessionIdentity(merchant, claims) {
+  return merchant && claims &&
+    Number(merchant.id) === Number(claims.merchant_id) &&
+    Number(merchant.user_id || 0) === Number(claims.user_id || 0) &&
+    Number(merchant.shop_id || 0) === Number(claims.shop_id || 0);
+}
+async function rememberResumeContext(expectedToken) {
+  if (!tokenPersistent) return;
+  const merchant = state.merchant;
+  const claims = sessionClaims(expectedToken);
+  if (!sameSessionIdentity(merchant, claims) || !sessionIsUnexpired(expectedToken)) return;
+  const fingerprint = await tokenFingerprint(expectedToken);
+  if (token !== expectedToken) return;
+  try {
+    localStorage.setItem(RESUME_CONTEXT_KEY, JSON.stringify({
+      fingerprint, expiresAt: claims.exp * 1000,
+      merchant: {id: merchant.id, user_id: merchant.user_id, shop_id: merchant.shop_id,
+        active_shop_name: merchant.active_shop_name || ''}
+    }));
+  } catch { /* Resume still preserves the token/outboxes when context storage is unavailable. */ }
+}
+function resumeView() {
+  let view = $('offlineResumeView');
+  if (!view) {
+    view = document.createElement('section');
+    view.id = 'offlineResumeView'; view.className = 'card'; view.hidden = true;
+    view.setAttribute('aria-live', 'polite');
+    view.innerHTML = '<h2 id="offlineResumeTitle"></h2><p id="offlineResumeMessage"></p>' +
+      '<p id="offlineResumeShop"></p><button id="offlineResumeRetry" type="button">Réessayer</button> ' +
+      '<button id="offlineResumeLogout" type="button">Se déconnecter</button>';
+    $('loginView').before(view);
+    $('offlineResumeRetry').addEventListener('click', () => void boot());
+    $('offlineResumeLogout').addEventListener('click', signOut);
+  }
+  return view;
+}
+function hideResumeView() {
+  clearTimeout(resumeTimer); resumeTimer = null;
+  if ($('offlineResumeView')) $('offlineResumeView').hidden = true;
+}
+async function suspendSession(error) {
+  const expectedToken = token;
+  if (!expectedToken) return;
+  if (!sessionIsUnexpired(expectedToken)) {
+    logout('Session expirée. Reconnecte-toi : tes opérations en attente sont conservées.');
+    return;
+  }
+  sessionNeedsCheck = true;
+  let context = null;
+  try {
+    const saved = JSON.parse(localStorage.getItem(RESUME_CONTEXT_KEY) || 'null');
+    if (saved?.fingerprint === await tokenFingerprint(expectedToken) &&
+        saved.expiresAt === sessionClaims(expectedToken).exp * 1000 &&
+        sameSessionIdentity(saved.merchant, sessionClaims(expectedToken))) context = saved;
+  } catch {}
+  if (token !== expectedToken) return;
+  const view = resumeView();
+  $('appView').hidden = true; $('loginView').hidden = true; view.hidden = false;
+  view.dataset.reason = error?.isNetworkError ? 'network' : 'server';
+  view.dataset.context = context ? 'available' : 'missing';
+  $('offlineResumeTitle').textContent = error?.isNetworkError ? 'Connexion indisponible' : 'Service indisponible';
+  $('offlineResumeMessage').textContent =
+    'Ta session est conservée jusqu’à son expiration. Tes brouillons et opérations en attente restent sur cet appareil. ' +
+    'Le serveur vérifiera tes accès avant la reprise. Aucune opération n’est envoyée pour le moment.';
+  $('offlineResumeShop').textContent = context?.merchant.shop_id
+    ? 'Boutique d’origine : ' + (context.merchant.active_shop_name || '#' + context.merchant.shop_id)
+    : 'Contexte de boutique indisponible sur cet appareil. Il sera rechargé au retour du réseau.';
+  clearTimeout(resumeTimer);
+  resumeTimer = setTimeout(() => {
+    if (token === expectedToken && !sessionIsUnexpired()) {
+      logout('Session expirée. Reconnecte-toi : tes opérations en attente sont conservées.');
+    }
+  }, Math.min(2147483647, Math.max(1, sessionClaims(expectedToken).exp * 1000 - Date.now())));
+}
+async function verifyServerSession() {
+  const expectedToken = token;
+  if (!sessionIsUnexpired(expectedToken)) {
+    logout('Session expirée. Tes opérations en attente sont conservées.');
+    throw sessionFailure('Session expirée', 401);
+  }
+  const merchant = await api('/auth/me', {cache: 'no-store'});
+  if (token !== expectedToken || !sameSessionIdentity(merchant, sessionClaims(expectedToken))) {
+    throw sessionFailure('Le compte ou la boutique a changé. Opération conservée.', 409);
+  }
+  state.merchant = merchant;
+  await rememberResumeContext(expectedToken);
+  if (token !== expectedToken) throw sessionFailure('Session modifiée. Opération conservée.', 409);
+  sessionNeedsCheck = false;
+  return merchant;
+}
+
 async function api(path, options = {}) {
+  const {requireJsonResponse = false, ...requestOptions} = options;
+  const mutation = !['GET', 'HEAD'].includes((options.method || 'GET').toUpperCase());
+  if (mutation && path.startsWith('/pwa/') && !sessionIsUnexpired()) {
+    logout('Session expirée. Tes opérations en attente sont conservées.');
+    throw sessionFailure('Session expirée', 401);
+  }
+  if (mutation && path.startsWith('/pwa/') && sessionNeedsCheck && navigator.onLine) {
+    await verifyServerSession();
+  }
+  const requestToken = token;
   const headers = {
     'Content-Type': 'application/json',
     ...(options.headers || {}),
   };
 
-  if (token) {
-    headers.Authorization = 'Bearer ' + token;
+  if (requestToken) {
+    headers.Authorization = 'Bearer ' + requestToken;
   }
 
   /*
@@ -151,19 +378,34 @@ async function api(path, options = {}) {
    * à une vraie erreur réseau : elle n'est volontairement
    * pas transformée ici.
    */
-  const response = await fetch(
-    path,
-    {
-      ...options,
-      headers,
-    }
-  );
+  let response;
+  try {
+    response = await fetch(path, {...requestOptions, headers});
+  } catch (error) {
+    error.isNetworkError = true;
+    sessionNeedsCheck = true;
+    throw error;
+  }
+  if (requestToken !== token && path !== '/auth/login') {
+    throw sessionFailure('La session a changé. Reprends dans le compte d’origine.', 409);
+  }
 
   let body = null;
 
   try {
     body = await response.json();
-  } catch {}
+  } catch (cause) {
+    if (requireJsonResponse && response.ok) {
+      const error = new Error('Confirmation incertaine : réponse illisible ou incomplète.');
+      error.confirmationUncertain = true;
+      error.responseStatus = response.status;
+      throw error;
+    }
+  }
+
+  if (requireJsonResponse && requestToken !== token) {
+    throw sessionFailure('La session a changé. Reprends dans le compte d’origine.', 409);
+  }
 
   if (!response.ok) {
     const detail =
@@ -177,7 +419,7 @@ async function api(path, options = {}) {
 
     const error = new Error(
       response.status === 401 &&
-      path !== '/auth/login'
+      path !== '/auth/login' && !path.startsWith('/auth/quick/') && !path.startsWith('/auth/passkeys/')
         ? 'Session expirée'
         : detail
     );
@@ -188,9 +430,11 @@ async function api(path, options = {}) {
 
     if (
       response.status === 401 &&
-      path !== '/auth/login'
+      path !== '/auth/login' && !path.startsWith('/auth/quick/') && !path.startsWith('/auth/passkeys/')
     ) {
-      logout();
+      logout('Session expirée ou refusée par le serveur. Tes opérations en attente sont conservées.');
+    } else if (response.status === 403 && ['/auth/me', '/auth/shops'].includes(path)) {
+      logout('Accès refusé par le serveur. Tes opérations en attente sont conservées.');
     }
 
     throw error;
@@ -224,6 +468,7 @@ function showTab(name) {
   document.querySelectorAll('.tabs [data-tab]').forEach((element) =>
     element.classList.toggle('active', element.dataset.tab === name),
   );
+  if (name === 'more') refreshPasskeyList();
 }
 
 
@@ -275,15 +520,43 @@ function renderFinancePeriodButtons() {
     });
 }
 
-function renderFinanceOverview(data) {
-  if (!data) return;
+const HOME_PERIOD_LABELS={today:'Aujourd’hui',yesterday:'Hier',week:'Cette semaine',month:'Ce mois',previous_month:'Mois précédent',custom:'Période choisie',all:'Depuis le début'};
+function humanDay(iso){const [y,m,d]=String(iso).split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'});}
+function homePeriodLabel(data){return HOME_PERIOD_LABELS[data.period]||'Période';}
 
+function renderFinanceOverview(data) {
+  if (!data || data.shop_id!==state.merchant?.shop_id) return;
+
+  const financeFmt=value=>fmt(value); // l'alerte « devise non qualifiée » reste affichée dans le bandeau financeQuality
   const activity = data.activity || {};
   const cashflow = data.cashflow || {};
   const receivables = data.receivables || {};
   const payables = data.payables || {};
   const stock = data.stock || {};
   const position = data.position || {};
+  $('financeRefundsDue').textContent = financeFmt(data.refunds?.due || 0);
+  $('financeRefundsPaid').textContent = financeFmt(cashflow.refunds_paid || 0);
+  $('financeTimezone').textContent = 'Fuseau métier : ' + data.business_timezone + ' · Devise : '+data.currency+' · Dernière lecture : '+fmtSaleDate(data.read_at)+' · Hors gestion TVA';
+  $('financeCurrentLabel').textContent='Encours actuel, arrêté le '+data.read_at+' — indépendant de la période ; solde historique indisponible';
+  $('financeSupplierPaid').textContent=financeFmt(cashflow.purchases_paid);
+  $('statRevenue').textContent=financeFmt(activity.sales_total);
+  if($('statMargin')){
+    $('statMargin').textContent=activity.gross_margin==null?'—':financeFmt(activity.gross_margin);
+    if($('statMarginRate'))$('statMarginRate').textContent=activity.gross_margin==null?'Coûts non qualifiés':(activity.gross_margin_rate==null?homePeriodLabel(data):financePercent(activity.gross_margin_rate)+' · '+homePeriodLabel(data));
+  }
+  const periodLabel=homePeriodLabel(data);
+  if($('statRevenuePeriod'))$('statRevenuePeriod').textContent=periodLabel;
+  if(activity.sales_count!=null){
+    $('statSales').textContent=String(activity.sales_count);
+    if($('statSalesCaption'))$('statSalesCaption').textContent=(activity.sales_count?'Panier moyen '+financeFmt(Math.round(activity.sales_total/activity.sales_count))+' ›':periodLabel+' ›');
+  }
+  $('statDebt').textContent=financeFmt(receivables.total);
+  $('statSupplierDebt').textContent=financeFmt(payables.total);
+  $('statExpenses').textContent=financeFmt(cashflow.expenses_total);
+  $('commercialPeriodRead').textContent=periodLabel+(data.since?' : '+humanDay(data.since)+(data.until&&data.until!==data.since?' au '+humanDay(data.until):''):'')+' · mis à jour à '+parseApiDate(data.read_at).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+  const quality = data.data_quality || {};
+  $('financeQuality').hidden = quality.complete !== false;
+  $('financeQuality').textContent = `${quality.unknown_receipts_count || 0} encaissement(s) sans date effective vérifiée (${financeFmt(quality.unknown_receipts_amount || 0)}), exclus des totaux de période. ${quality.unassessed_cancellations || 0} annulation(s) historique(s) à rapprocher. ${quality.unknown_currency_count || 0} opération(s) sans devise historique qualifiée. Le flux affiché est incomplet. ${quality.unknown_supplier_count || 0} règlement(s) fournisseur sans date qualifiée (${financeFmt(quality.unknown_supplier_amount || 0)}). ${quality.unknown_cost_lines || 0} ligne(s) de vente à coût non qualifié (${financeFmt(quality.unknown_cost_revenue || 0)} de CA).`;
 
   if ($('financeShopName')) {
     $('financeShopName').textContent =
@@ -293,68 +566,53 @@ function renderFinanceOverview(data) {
   }
 
   $('financeRevenue').textContent =
-    fmt(activity.sales_total);
+    financeFmt(activity.sales_total);
 
   $('financeGrossMargin').textContent =
-    fmt(activity.gross_margin);
+    activity.gross_margin == null ? 'Indisponible — coûts non qualifiés' : financeFmt(activity.gross_margin);
 
   $('financeMarginRate').textContent =
-    financePercent(activity.gross_margin_rate);
+    activity.gross_margin_rate == null ? '—' : financePercent(activity.gross_margin_rate);
 
   $('financeSalesPaid').textContent =
-    fmt(activity.sales_paid);
+    financeFmt(activity.sales_paid);
 
   $('financeReceivables').textContent =
-    fmt(receivables.total);
+    financeFmt(receivables.total);
 
   $('financeOverdue').textContent =
-    fmt(receivables.overdue) + ' en retard';
+    financeFmt(receivables.overdue) + ' en retard';
 
   $('financePayables').textContent =
-    fmt(payables.total);
+    financeFmt(payables.total);
 
   $('financeExpenses').textContent =
-    fmt(cashflow.expenses_total);
+    financeFmt(cashflow.expenses_total);
 
   $('financeCashflow').textContent =
-    fmt(cashflow.net_cash_flow);
+    financeFmt(cashflow.net_cash_flow);
 
   $('financeStockValue').textContent =
-    fmt(stock.value);
+    financeFmt(stock.value);
 
   $('financePotentialSales').textContent =
-    fmt(stock.potential_sales_value);
+    financeFmt(stock.potential_sales_value);
 
   $('financeAssets').textContent =
-    fmt(position.estimated_current_assets);
+    financeFmt(position.estimated_current_assets);
 
   $('financeLiabilities').textContent =
-    fmt(position.estimated_current_liabilities);
+    financeFmt(position.estimated_current_liabilities);
 
   $('financeNetPosition').textContent =
-    fmt(position.estimated_net_position);
+    financeFmt(position.estimated_net_position);
 
-  $('financePeriodLabel').textContent =
-    FINANCE_PERIOD_LABELS[data.period] ||
-    FINANCE_PERIOD_LABELS[state.financePeriod] ||
-    'Période';
+  $('financePeriodLabel').textContent = data.since ? 'Activité du '+data.since+' au '+data.until : 'Depuis le début — historique connu';
 
   renderFinancePeriodButtons();
 }
 
-let financeRequestId = 0;
-function invalidateFinanceOverview() {
-  financeRequestId++;
-  state.finance = null;
-  for (const id of ['financeShopName', 'financeRevenue', 'financeGrossMargin',
-    'financeMarginRate', 'financeSalesPaid', 'financeReceivables', 'financeOverdue',
-    'financePayables', 'financeExpenses', 'financeCashflow', 'financeStockValue',
-    'financePotentialSales', 'financeAssets', 'financeLiabilities', 'financeNetPosition']) {
-    if ($(id)) $(id).textContent = '—';
-  }
-  setFinanceStatus();
-}
-
+let financeRequest=0;
 async function loadFinanceOverview(
   period = state.financePeriod || 'month',
 ) {
@@ -366,13 +624,12 @@ async function loadFinanceOverview(
     return;
   }
 
-  invalidateFinanceOverview();
-  const requestId = financeRequestId;
-  const origin = {token, merchant:state.merchant?.id, shop:state.merchant?.shop_id};
-  const current = () => requestId === financeRequestId && origin.token === token &&
-    origin.merchant === state.merchant?.id && origin.shop === state.merchant?.shop_id;
   state.financePeriod = period;
+  const request=++financeRequest, before=token;
+  state.financeError = null;
+  invalidateFinance();
   renderFinancePeriodButtons();
+  if($('commercialPeriod')) $('commercialPeriod').value=period;
 
   setFinanceStatus(
     "Chargement de l'analyse financière…"
@@ -381,16 +638,23 @@ async function loadFinanceOverview(
   try {
     const data = await api(
       '/pwa/finance/overview?period=' +
-        encodeURIComponent(period),
-      {cache:'no-store'},
+        encodeURIComponent(period) + ($('financeAsOf').value ? '&as_of=' + encodeURIComponent($('financeAsOf').value) : '') + (period==='custom'?'&since='+encodeURIComponent($('commercialSince').value)+'&until='+encodeURIComponent($('commercialUntil').value):'')
     );
 
-    if (!current()) return;
+    if(request!==financeRequest || before!==token) return;
     state.finance = data;
     renderFinanceOverview(data);
+    // A1 : la liste des dépenses dépend de la période financière ; on la
+    // redessine dès que l'analyse arrive (les deux chargements sont parallèles).
+    renderExpenses();
+    await loadRefundsDue();
     setFinanceStatus();
   } catch (error) {
-    if (!current()) return;
+    if(request!==financeRequest || before!==token) return;
+    invalidateFinance();
+    // Lot G : la liste des dépenses ne reste plus bloquée sur « Chargement… ».
+    state.financeError = error.message || "Impossible de charger l'analyse financière.";
+    renderExpenses();
     console.error(
       'Finance overview error:',
       error
@@ -406,13 +670,16 @@ async function loadFinanceOverview(
 
 function resetProductForm() {
   editingProductId = null;
+  $('productBarcodeBtn').hidden = true;
+  $('internalBarcodeLabel').hidden = true;
   $('productForm').reset();
   $('productStock').disabled = false;
-  $('productUnit').value = 'unité';
+  $('productUnit').value = window.whatzabiBusiness?.unit || 'unité';
   $('productStock').value = '0';
   $('productPrice').value = '0';
   $('productPurchasePrice').value = '0';
   $('productThreshold').value = '0';
+  lockProductFields(false);
   $('productType').value = '';
   $('productBrand').value = '';
   $('productVariant').value = '';
@@ -422,10 +689,36 @@ function resetProductForm() {
   $('productCancelEditBtn').hidden = true;
 }
 
+// A suggestion only changes the unit after an explicit selection. Historical
+// and scanned values remain verbatim in the editable field.
+$('productUnitPreset')?.addEventListener('change', (event) => {
+  if (!event.target.value) return;
+  $('productUnit').value = event.target.value;
+  event.target.value = '';
+  $('productUnit').focus();
+});
+
+// Droits fins en modification : prix réservés à product.price, stock à
+// stock.adjust (le serveur refuse aussi). La création reste libre.
+function lockProductFields(editing) {
+  const lock = (id, allowed, why) => {
+    const el = $(id);
+    if (!el) return;
+    el.readOnly = Boolean(editing && !allowed);
+    el.title = el.readOnly ? why : '';
+  };
+  lock('productPrice', can('product.price'), 'Seuls le propriétaire et le gérant modifient les prix.');
+  lock('productPurchasePrice', can('product.price'), 'Seuls le propriétaire et le gérant modifient les prix.');
+  lock('productStock', can('stock.adjust'), 'Ton rôle ne permet pas de corriger le stock.');
+}
+
 function fillProductForm(values = {}) {
   $('productName').value = values.name || '';
-  $('productUnit').value = values.unit || 'unité';
+  $('productUnit').value = values.unit ?? (window.whatzabiBusiness?.unit || 'unité');
   $('productType').value = values.product_type || '';
+  $('productCategory').value = values.category_id
+    ? (window.whatzabiCategories?.nameOf(values.category_id) || '')
+    : (values.category || (values.id ? '' : (window.whatzabiCategories?.suggest(values.name) || '')));
   $('productBrand').value = values.brand || '';
   $('productVariant').value = values.variant || '';
   $('productPackaging').value = values.packaging || '';
@@ -433,6 +726,7 @@ function fillProductForm(values = {}) {
   $('productPrice').value = String(values.price ?? 0);
   $('productPurchasePrice').value = String(values.purchase_price ?? 0);
   $('productThreshold').value = String(values.threshold ?? 0);
+  lockProductFields(Boolean(editingProductId));
 }
 
 window.whatzabiOpenProductDraft = function(candidate) {
@@ -459,6 +753,8 @@ window.whatzabiEditProduct = function(productId) {
   }
 
   editingProductId = product.id;
+  $('productBarcodeBtn').hidden = !can('product.barcode');
+  $('internalBarcodeLabel').hidden = true;
   fillProductForm(product);
 
   $('productStock').disabled = true;
@@ -563,16 +859,26 @@ window.whatzabiOpenInvoiceDrafts = function(items) {
   openInvoiceDraftItem();
 };
 
-function logout() {
+function logout(message = '') {
+  try { window.whatzabiPush?.forget(token); } catch (e) { /* ignoré */ }
+  hideResumeView();
+  sessionNeedsCheck = true;
+  localStorage.removeItem(RESUME_CONTEXT_KEY);
+  quickAuthUI?.clear();
   token = '';
   localStorage.removeItem('whatzabi_token');
   state = { products: [], customers: [], sales: [], merchant: null, shops: [], currencyContext: null, finance: null, financePeriod: 'month' };
   $('appView').hidden = true;
   $('loginView').hidden = false;
+  $('password').value = '';
+  $('loginError').textContent = typeof message === 'string' ? message : '';
 
   if ($('offlineSyncBadge')) {
     $('offlineSyncBadge').hidden = true;
   }
+  $('passkeyPassword').value = '';
+  $('passkeyList').replaceChildren();
+  updatePasskeysUI();
 }
 
 function renderCurrencyPanel() {
@@ -619,8 +925,8 @@ async function loadCurrencyRates() {
       ? rows.map((row) =>
           `<article class="activity-row">
             <div>
-              <strong>1 ${esc(row.base)} = ${esc(row.rate)} ${esc(row.quote)}</strong>
-              <span>${esc(row.source)} · ${esc(row.date)}</span>
+              <strong>${row.rate == null ? esc(row.quote) + ' : taux indisponible pour le moment' : '1 ' + esc(row.base) + ' = ' + esc(Number(row.rate).toLocaleString('fr-FR', {maximumFractionDigits: Number(row.rate) < 1 ? 6 : 3})) + ' ' + esc(row.quote)}</strong>
+              <span>${row.rate == null ? 'Réessaie plus tard' : esc(row.source) + ' · ' + esc(row.date)}</span>
             </div>
           </article>`
         ).join('')
@@ -669,7 +975,7 @@ function render() {
   }
 
   const products = state.products;
-  const customers = state.customers;
+  const customers = state.customers.map(c=>({...c,debt:state.sales.filter(s=>s.customer_id===c.id && s.status!=='cancelled').reduce((n,s)=>n+Number(s.remaining_amount||0),0)}));
   const sales = state.sales;
 
   const validSales = sales.filter(
@@ -698,11 +1004,31 @@ function render() {
     const stock = Number(product.stock || 0);
     const threshold = Number(product.threshold || 0);
 
-    return stock <= 0 || (threshold > 0 && stock <= threshold);
+    // Catalogue partagé : un produit jamais stocké dans CETTE boutique
+    // (in_shop === false) n'est pas une rupture de cette boutique.
+    if (product.in_shop === false) return false;
+    return threshold > 0 && stock <= threshold;
   });
 
-  $('statRevenue').textContent = fmt(revenue);
-  $('statSales').textContent = validSales.length;
+  // La carte CA et le nombre de ventes suivent la période choisie (analyse financière).
+  // Sans droit « rapports » (vendeur) : pas de CA, seulement les ventes du jour.
+  if (!can('report.read')) {
+    const today = new Date().toDateString();
+    const todaySales = validSales.filter((sale) => {
+      const raw = String(sale.created_at || '');
+      const d = parseApiDate(raw);
+      return d.toDateString() === today;
+    });
+    if ($('statRevenueCard')) $('statRevenueCard').hidden = true;
+    if ($('statMarginCard')) $('statMarginCard').hidden = true;
+    if ($('commercialPeriodBar')) $('commercialPeriodBar').hidden = true;
+    $('statSales').textContent = todaySales.length;
+    if ($('statSalesCaption')) $('statSalesCaption').textContent = 'Aujourd’hui ›';
+  } else {
+    if ($('statRevenueCard')) $('statRevenueCard').hidden = false;
+    if ($('statMarginCard')) $('statMarginCard').hidden = false;
+    if ($('commercialPeriodBar')) $('commercialPeriodBar').hidden = false;
+  }
   $('statDebt').textContent = fmt(customerDebt);
   $('statDebtCustomers').textContent =
     customersWithDebt + (customersWithDebt > 1 ? ' clients' : ' client');
@@ -758,14 +1084,14 @@ function render() {
           (sale) => `<button type="button" class="recent-row sale-row-button" data-sale-actions="${sale.id}">
             <div>
               <strong>Vente #${sale.sale_number ?? sale.id}</strong>
-              <span>${esc(sale.status)} · ${esc(fmtSaleDate(sale.created_at))}</span>
+              <span>${esc(saleStatusLabel(sale.status))} · ${esc(fmtSaleDate(sale.created_at))}</span>
               <small class="sale-payment-summary">
-                Total ${fmt(sale.total_amount)} ·
-                Payé ${fmt(sale.paid_amount)} ·
-                Reste ${fmt(sale.remaining_amount)}
+                Total ${operationMoney(sale.total_amount,sale.currency_code)} ·
+                Payé ${operationMoney(sale.paid_amount,sale.currency_code)} ·
+                Reste ${operationMoney(sale.remaining_amount,sale.currency_code)}
               </small>
             </div>
-            <strong>${fmt(sale.total_amount)}</strong>
+            <strong>${operationMoney(sale.total_amount,sale.currency_code)}</strong>
           </button>`,
         )
         .join('')
@@ -802,9 +1128,9 @@ function render() {
           (sale) => `<button type="button" class="activity-row sale-row-button" data-sale-actions="${sale.id}">
             <div>
               <strong>Vente #${sale.sale_number ?? sale.id}</strong>
-              <span>${esc(sale.status)} · ${esc(fmtSaleDate(sale.created_at))}</span>
+              <span>${esc(saleStatusLabel(sale.status))} · ${esc(fmtSaleDate(sale.created_at))}</span>
             </div>
-            <strong>${fmt(sale.total_amount)}</strong>
+            <strong>${operationMoney(sale.total_amount,sale.currency_code)}</strong>
           </button>`,
         )
         .join('')
@@ -814,8 +1140,10 @@ function render() {
     $('productSearch')?.value || '',
   );
 
+  const categoryScoped = window.whatzabiProductCats?.filter(products) || products;
+
   const filteredProducts = productSearchValue
-    ? products.filter((product) => {
+    ? categoryScoped.filter((product) => {
         const searchable = normalizeProductSearch([
           product.name,
           product.brand,
@@ -826,7 +1154,7 @@ function render() {
 
         return searchable.includes(productSearchValue);
       })
-    : products;
+    : categoryScoped;
 
   if ($('productSearchCount')) {
     $('productSearchCount').textContent =
@@ -841,7 +1169,7 @@ function render() {
             <div class="item-main">
               <div class="item-title">${esc(product.name)}</div>
               <div class="item-meta">
-                Stock boutique: ${product.stock} ${esc(product.unit)}
+                ${product.category_id && window.whatzabiProductCats?.label(product) ? `<span class="pcat-tag">${esc(window.whatzabiProductCats.label(product))}</span> · ` : ''}Stock boutique: ${product.stock} ${esc(product.unit)}
                 · Seuil: ${product.threshold}
               </div>
             </div>
@@ -849,7 +1177,7 @@ function render() {
             <div class="product-stock-end">
               <div class="money">${fmt(product.price)}</div>
 
-              ${can('product.update') ? `
+              ${can('stock.adjust') ? `
                 <div class="product-stock-actions">
                   <button
                     type="button"
@@ -912,6 +1240,16 @@ function render() {
     upcoming.reduce((sum, sale) => sum + Number(sale.remaining_amount || 0), 0)
   );
 
+  const overdueAlert = $('homeOverdueAlert');
+  if (overdueAlert) {
+    const overdueClients = new Set(overdue.map((sale) => sale.customer_id)).size;
+    overdueAlert.hidden = overdue.length === 0;
+    if (overdue.length) {
+      $('homeOverdueTitle').textContent = `${overdueClients} client${overdueClients > 1 ? 's' : ''} en retard de paiement`;
+      $('homeOverdueDetail').textContent = `${fmt(overdue.reduce((sum, sale) => sum + Number(sale.remaining_amount || 0), 0))} à récupérer · Voir et relancer`;
+    }
+  }
+
   if ($('receivableList')) {
     $('receivableList').innerHTML = receivables.length
       ? receivables.map((sale) => {
@@ -920,8 +1258,9 @@ function render() {
           );
           const overdueSale = sale.due_date && sale.due_date < todayKey;
           const dueTodaySale = sale.due_date === todayKey;
+          const lateDays = overdueSale ? daysLate(sale.due_date) : 0;
           const dueState = overdueSale
-            ? '<span class="receivable-state receivable-overdue">En retard</span>'
+            ? `<span class="receivable-state receivable-overdue">En retard de ${lateDays} jour${lateDays > 1 ? 's' : ''}</span>`
             : dueTodaySale
               ? '<span class="receivable-state receivable-today">Aujourd’hui</span>'
               : '<span class="receivable-state receivable-upcoming">À venir</span>';
@@ -930,16 +1269,19 @@ function render() {
             <article class="receivable-row">
               <div class="receivable-main">
                 <div class="receivable-title">
-                  <strong>${esc(customer?.name || 'Client')}</strong>
+                  <strong><button type="button" class="link-name" data-customer-statement="${sale.customer_id}">${esc(customer?.name || 'Client')}</button></strong>
                   ${dueState}
                 </div>
-                <span>Vente #${sale.sale_number ?? sale.id} · échéance ${esc(fmtDueDate(sale.due_date))}</span>
-                <small>Total ${fmt(sale.total_amount)} · payé ${fmt(sale.paid_amount)}</small>
+                <span>${state.receivableDetails?.[sale.id] ? esc(state.receivableDetails[sale.id]) + ' · ' : ''}échéance ${esc(fmtDueDate(sale.due_date))}</span>
+                <small>Vente #${sale.sale_number ?? sale.id} · Total ${operationMoney(sale.total_amount,sale.currency_code)} · payé ${operationMoney(sale.paid_amount,sale.currency_code)}</small>
+                ${customer?.phone ? `<small>Tél. ${esc(customer.phone)}</small>` : ''}
+                ${reminderInfo(sale)}
               </div>
               <div class="receivable-end">
-                <strong>${fmt(sale.remaining_amount)}</strong>
+                <strong>${operationMoney(sale.remaining_amount,sale.currency_code)}</strong>
                 ${can('payment.create')
-                  ? `<button type="button" class="primary receivable-pay-btn" data-receivable-pay="${sale.id}">Enregistrer paiement</button>`
+                  ? `<button type="button" class="primary receivable-pay-btn" data-receivable-pay="${sale.id}">Enregistrer paiement</button>
+                     <button type="button" class="secondary receivable-remind-btn" data-receivable-remind="${sale.id}">Relancer sur WhatsApp</button>`
                   : ''}
               </div>
             </article>
@@ -954,7 +1296,7 @@ function render() {
           const debt = Number(customer.debt || 0);
           return `<article class="item">
             <div class="item-main">
-              <div class="item-title">${esc(customer.name)}</div>
+              <div class="item-title"><button type="button" class="link-name" data-customer-statement="${customer.id}">${esc(customer.name)} ›</button></div>
               <div class="item-meta">${esc(customer.phone || 'Sans téléphone')}</div>
             </div>
             ${debt > 0 && can('payment.create')
@@ -971,10 +1313,10 @@ function render() {
           (sale) => `<button type="button" class="item sale-item-button" data-sale-actions="${sale.id}">
             <div class="item-main">
               <div class="item-title">Vente #${sale.sale_number ?? sale.id}</div>
-              <div class="item-meta"><span class="badge">${esc(sale.status)}</span> · ${esc(fmtSaleDate(sale.created_at))} · payé ${fmt(sale.paid_amount)}</div>
+              <div class="item-meta"><span class="badge">${esc(saleStatusLabel(sale.status))}</span> · ${esc(fmtSaleDate(sale.created_at))} · payé ${operationMoney(sale.paid_amount,sale.currency_code)}</div>
             </div>
             <div class="sale-item-end">
-              <div class="money">${fmt(sale.total_amount)}</div>
+              <div class="money">${operationMoney(sale.total_amount,sale.currency_code)}</div>
               <span aria-hidden="true">›</span>
             </div>
           </button>`,
@@ -982,6 +1324,9 @@ function render() {
         .join('')
     : '<article class="card muted">Aucune vente.</article>';
 
+  const classicScope=[state.merchant?.id,state.merchant?.user_id,state.merchant?.shop_id].join(':');
+  const classicSelection=state.classicRenderScope===classicScope?{customer:$('saleCustomer').value,product:$('saleProduct').value}:{customer:'',product:''};
+  state.classicRenderScope=classicScope;
   $('saleCustomer').innerHTML =
     '<option value="">Vente comptoir — sans client</option>' +
     customers.map((customer) => `<option value="${customer.id}">${esc(customer.name)}</option>`).join('');
@@ -993,6 +1338,9 @@ function render() {
         (product) => `<option value="${product.id}">${esc(product.name)} — stock ${product.stock} — ${fmt(product.price)}</option>`,
       )
       .join('');
+  if([...$('saleCustomer').options].some(o=>o.value===classicSelection.customer))$('saleCustomer').value=classicSelection.customer;
+  if([...$('saleProduct').options].some(o=>o.value===classicSelection.product))$('saleProduct').value=classicSelection.product;
+
 }
 
 function esc(value) {
@@ -1014,8 +1362,32 @@ function saleStatusLabel(status) {
     credit: 'À crédit',
     partial: 'Paiement partiel',
     cancelled: 'Annulée',
+    unpaid: 'Non payée',
+    pending: 'En attente',
+    confirmed: 'Confirmée',
+    refused: 'Refusée',
   };
   return labels[status] || status || '';
+}
+
+const PAYMENT_CHANNEL_LABELS = {
+  cash: 'Espèces',
+  mtn_momo: 'MTN MoMo',
+  moov_money: 'Moov Money',
+  momo: 'Mobile Money',
+  mobile_money: 'Mobile Money',
+  bank: 'Virement / banque',
+  bank_transfer: 'Virement / banque',
+  virement: 'Virement / banque',
+  card: 'Carte',
+  carte: 'Carte',
+  especes: 'Espèces',
+  'espèces': 'Espèces',
+  credit: 'À crédit',
+  other: 'Autre',
+};
+function channelLabel(channel) {
+  return PAYMENT_CHANNEL_LABELS[channel] || channel || '';
 }
 
 function openSaleActions(saleId) {
@@ -1031,7 +1403,7 @@ function openSaleActions(saleId) {
   $('saleActionMeta').textContent =
     fmtSaleDate(sale.created_at) + ' · ' +
     saleStatusLabel(sale.status) + ' · ' +
-    fmt(sale.total_amount);
+    operationMoney(sale.total_amount,sale.currency_code);
 
   const cancelBtn = $('saleCancelBtn');
   cancelBtn.hidden =
@@ -1099,8 +1471,8 @@ async function generateSaleReceipt(saleId) {
         <tr>
           <td>${receiptEscape(name)}</td>
           <td style="text-align:center">${receiptEscape(item.quantity)}</td>
-          <td style="text-align:right">${receiptEscape(fmt(item.unit_price))}</td>
-          <td style="text-align:right">${receiptEscape(fmt(item.line_total))}</td>
+          <td style="text-align:right">${receiptEscape(operationMoney(item.unit_price,sale.currency_code))}</td>
+          <td style="text-align:right">${receiptEscape(operationMoney(item.line_total,sale.currency_code))}</td>
         </tr>
       `;
     }).join('');
@@ -1108,7 +1480,7 @@ async function generateSaleReceipt(saleId) {
     const paymentText = (payments || []).length
       ? (payments || []).map((payment) =>
           receiptEscape(payment.channel || 'paiement') +
-          ' : ' + receiptEscape(fmt(payment.amount))
+          ' : ' + receiptEscape(operationMoney(payment.amount,sale.currency_code))
         ).join('<br>')
       : 'Aucun paiement enregistré';
 
@@ -1119,7 +1491,7 @@ async function generateSaleReceipt(saleId) {
         (entry) => Number(entry.id) === Number(item.product_id)
       );
       const name = product?.name || ('Produit #' + item.product_id);
-      return item.quantity + ' × ' + name + ' — ' + fmt(item.line_total);
+      return item.quantity + ' × ' + name + ' — ' + operationMoney(item.line_total,sale.currency_code);
     });
     const receiptShareText = [
       shopName,
@@ -1129,9 +1501,9 @@ async function generateSaleReceipt(saleId) {
       '',
       ...shareLines,
       '',
-      'Total : ' + fmt(sale.total_amount),
-      'Payé : ' + fmt(sale.paid_amount),
-      'Reste : ' + fmt(sale.remaining_amount),
+      'Total : ' + operationMoney(sale.total_amount,sale.currency_code),
+      'Payé : ' + operationMoney(sale.paid_amount,sale.currency_code),
+      'Reste : ' + operationMoney(sale.remaining_amount,sale.currency_code),
       'Statut : ' + saleStatusLabel(sale.status),
       '',
       'Généré par Whatzabi'
@@ -1189,9 +1561,9 @@ async function generateSaleReceipt(saleId) {
         </table>
 
         <div class="totals">
-          <div class="total"><span>Total</span><span>${receiptEscape(fmt(sale.total_amount))}</span></div>
-          <div><span>Payé</span><span>${receiptEscape(fmt(sale.paid_amount))}</span></div>
-          <div><span>Reste</span><span>${receiptEscape(fmt(sale.remaining_amount))}</span></div>
+          <div class="total"><span>Total</span><span>${receiptEscape(operationMoney(sale.total_amount,sale.currency_code))}</span></div>
+          <div><span>Payé</span><span>${receiptEscape(operationMoney(sale.paid_amount,sale.currency_code))}</span></div>
+          <div><span>Reste</span><span>${receiptEscape(operationMoney(sale.remaining_amount,sale.currency_code))}</span></div>
         </div>
 
         <p><strong>Paiement</strong><br>${paymentText}</p>
@@ -1279,6 +1651,43 @@ async function generateSaleReceipt(saleId) {
   }
 }
 
+function saleCancelDialog(sale) {
+  const focus = document.activeElement;
+  return new Promise((resolve) => {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'commercial-confirm sale-cancel-dialog';
+    dialog.setAttribute('aria-label', 'Annuler la vente');
+    const heading = document.createElement('h2');
+    heading.textContent = 'Annuler la vente #' + (sale.sale_number ?? sale.id);
+    const info = document.createElement('p');
+    info.textContent = fmtSaleDate(sale.created_at) + ' · ' + operationMoney(sale.total_amount, sale.currency_code) +
+      '\nLe stock sera réintégré et l’opération sera tracée.';
+    const label = document.createElement('label');
+    label.textContent = 'Motif de l’annulation (obligatoire)';
+    const input = document.createElement('textarea');
+    input.id = 'saleCancelReason'; input.maxLength = 255; input.required = true;
+    label.append(input);
+    const error = document.createElement('p');
+    error.className = 'form-error'; error.setAttribute('role', 'alert'); error.hidden = true;
+    const back = document.createElement('button');
+    back.type = 'button'; back.textContent = 'Ne pas annuler';
+    const accept = document.createElement('button');
+    accept.type = 'button'; accept.className = 'primary danger'; accept.textContent = 'Confirmer l’annulation';
+    const done = (value) => { dialog.close(); dialog.remove(); focus?.focus?.(); resolve(value); };
+    back.onclick = () => done(null);
+    accept.onclick = () => {
+      const value = input.value.trim();
+      if (!value) { error.textContent = 'Le motif d’annulation est obligatoire.'; error.hidden = false; input.focus(); return; }
+      done(value);
+    };
+    dialog.addEventListener('cancel', (e) => { e.preventDefault(); done(null); });
+    dialog.append(heading, info, label, error, back, accept);
+    document.body.append(dialog);
+    dialog.showModal();
+    input.focus();
+  });
+}
+
 async function cancelSaleFromActions(saleId) {
   const sale = state.sales.find((item) => Number(item.id) === Number(saleId));
   if (!sale) {
@@ -1291,24 +1700,9 @@ async function cancelSaleFromActions(saleId) {
     return;
   }
 
-  const reason = window.prompt(
-    'Motif de l’annulation de la vente #' +
-    (sale.sale_number ?? sale.id) +
-    ' :',
-    ''
-  );
-
+  // P8 : boîte de dialogue intégrée (plus de window.prompt / confirm natifs).
+  const reason = await saleCancelDialog(sale);
   if (reason === null) return;
-  if (!reason.trim()) {
-    toast('Le motif d’annulation est obligatoire.');
-    return;
-  }
-
-  if (!window.confirm(
-    'Confirmer l’annulation ? Le stock sera réintégré et l’opération sera tracée.'
-  )) {
-    return;
-  }
 
   try {
     await api('/pwa/sales/' + sale.id + '/cancel', {
@@ -1362,13 +1756,14 @@ function openReceivablePayment(saleId) {
     'Paiement · ' + (customer?.name || 'Client');
   $('receivablePaymentMeta').textContent =
     'Vente #' + (sale.sale_number ?? sale.id) +
-    ' · reste ' + fmt(sale.remaining_amount) +
+    ' · reste ' + operationMoney(sale.remaining_amount,sale.currency_code) +
     ' · échéance ' + fmtDueDate(sale.due_date) +
     ' · paiement partiel possible';
   $('receivablePaymentAmount').value = String(sale.remaining_amount);
   $('receivablePaymentAmount').max = String(sale.remaining_amount);
   $('receivablePaymentReference').value = '';
   $('receivablePaymentSheet').hidden = false;
+  PaymentJournal.open('client', sale.id);
 }
 
 function closeReceivablePayment() {
@@ -1390,24 +1785,14 @@ async function submitReceivablePayment() {
     toast('Montant de paiement invalide.');
     return;
   }
-  if (amount > Number(sale.remaining_amount || 0)) {
-    toast('Le paiement dépasse le reste dû.');
-    return;
-  }
+
 
   const button = $('receivablePaymentSubmitBtn');
   button.disabled = true;
   try {
-    await api('/pwa/payments', {
-      method: 'POST',
-      body: JSON.stringify({
-        sale_id: sale.id,
-        customer_id: sale.customer_id,
-        amount,
-        channel: $('receivablePaymentChannel').value,
-        reference: $('receivablePaymentReference').value.trim() || null,
-      }),
-    });
+    const confirmed = await PaymentJournal.send('client', {sale_id:sale.id,customer_id:sale.customer_id,amount,
+      channel:$('receivablePaymentChannel').value,reference:$('receivablePaymentReference').value.trim() || null});
+    if (!confirmed) return;
 
     closeReceivablePayment();
     await refresh();
@@ -1417,6 +1802,7 @@ async function submitReceivablePayment() {
         : 'Paiement enregistré. Créance mise à jour.'
     );
   } catch (error) {
+    PaymentJournal.open('client', sale.id);
     toast(error.message || 'Impossible d’enregistrer le paiement.');
   } finally {
     button.disabled = false;
@@ -1467,23 +1853,72 @@ document.addEventListener('click', (event) => {
   const payButton = event.target.closest('[data-receivable-pay]');
   if (payButton) {
     openReceivablePayment(payButton.dataset.receivablePay);
+    return;
   }
+
+  const remindButton = event.target.closest('[data-receivable-remind]');
+  if (remindButton) remindReceivable(remindButton);
 });
+
+/* Relance manuelle WhatsApp d'une créance : le serveur prépare le message
+   et note la relance ; le commerçant envoie lui-même depuis WhatsApp. */
+function reminderInfo(sale) {
+  if (!sale.last_reminder_at) return '<small class="receivable-reminder">Jamais relancé</small>';
+  const at = new Date(String(sale.last_reminder_at).replace(/Z?$/, 'Z'));
+  const days = Math.floor((Date.now() - at.getTime()) / 86400000);
+  const when = days <= 0 ? 'aujourd’hui' : days === 1 ? 'hier' : `il y a ${days} jours`;
+  const count = Number(sale.reminder_count || 1);
+  return `<small class="receivable-reminder" data-reminded="1">Relancé ${when}${count > 1 ? ` · ${count} relances` : ''}</small>`;
+}
+
+async function remindReceivable(button) {
+  if (!navigator.onLine) return toast('Connexion nécessaire pour relancer.');
+  const sale = (state.sales || []).find((item) => String(item.id) === String(button.dataset.receivableRemind));
+  if (sale?.last_reminder_at) {
+    const hours = (Date.now() - new Date(String(sale.last_reminder_at).replace(/Z?$/, 'Z')).getTime()) / 3600000;
+    if (hours < 24 && !window.confirm('Ce client a déjà été relancé il y a moins de 24 h. Relancer quand même ?')) return;
+  }
+  button.disabled = true;
+  try {
+    const data = await api('/pwa/sales/' + button.dataset.receivableRemind + '/reminder', { method: 'POST' });
+    if (sale) {
+      sale.last_reminder_at = data.last_reminder_at;
+      sale.reminder_count = data.reminder_count;
+    }
+    if (data.phone) {
+      window.__lastReminderUrl = data.whatsapp_url;
+      const opened = window.open(data.whatsapp_url, '_blank', 'noopener');
+      if (!opened) window.location.href = data.whatsapp_url;
+    } else {
+      try { await navigator.clipboard.writeText(data.message); } catch (_) { /* presse-papiers indisponible */ }
+      toast('Numéro du client absent ou invalide : message copié, colle-le dans WhatsApp.');
+    }
+    refresh().catch(() => {});
+  } catch (error) {
+    toast(error.message || 'Relance impossible.');
+  } finally {
+    button.disabled = false;
+  }
+}
 
 $('receivablePaymentCloseBtn')?.addEventListener('click', closeReceivablePayment);
 $('receivablePaymentSubmitBtn')?.addEventListener('click', submitReceivablePayment);
 
 async function selectShop(shopId, { silent = false } = {}) {
+  closeVoiceSheet();
   const data = await api('/auth/select-shop', {
     method: 'POST',
     body: JSON.stringify({ shop_id: Number(shopId) }),
   });
   token = data.access_token;
-  localStorage.setItem('whatzabi_token', token);
+  if (tokenPersistent) localStorage.setItem('whatzabi_token', token);
   state.merchant = data.merchant;
+  financeRequest++;invalidateFinance();
+  if($('commercialReceipt'))$('commercialReceipt').replaceChildren();
+  for(const id of ['receivablePaymentSheet','supplierPaymentSheet','declaredPaymentReceipt'])if($(id))$(id).hidden=true;
+  state.sales=[];state.customers=[];state.products=[];
 
   // Invalider immédiatement les indicateurs de l'ancienne boutique.
-  invalidateFinanceOverview();
   stockIntelligenceRequestId++;
   stockIntelligenceData = null;
   stock360Data = null;
@@ -1503,23 +1938,27 @@ async function selectShop(shopId, { silent = false } = {}) {
 }
 
 async function loadContext() {
+  let expectedToken = token;
   let merchant = await api('/auth/me');
   let shops = await api('/auth/shops');
 
   if (merchant.user_id && !merchant.shop_id && shops.length) {
     await selectShop(shops[0].id, { silent: true });
+    expectedToken = token;
     merchant = await api('/auth/me');
     shops = await api('/auth/shops');
   }
 
+  if (token !== expectedToken || !sameSessionIdentity(merchant, sessionClaims(expectedToken))) {
+    throw sessionFailure('Session modifiée pendant le chargement.', 409);
+  }
   const previousShop = state.merchant?.shop_id;
-  const previousMerchant = state.merchant?.id;
-
   state.merchant = merchant;
   state.shops = shops;
+  await rememberResumeContext(expectedToken);
+  sessionNeedsCheck = false;
 
-  if (String(previousShop) !== String(merchant.shop_id) || previousMerchant !== merchant.id) {
-    invalidateFinanceOverview();
+  if (String(previousShop) !== String(merchant.shop_id)) {
     stockIntelligenceRequestId++;
     stockIntelligenceData = null;
     stockIntelligenceShopKey = null;
@@ -1726,6 +2165,7 @@ async function syncOfflineSales() {
 window.addEventListener(
   'offline',
   () => {
+    sessionNeedsCheck = true;
     void updateOfflineSyncBadge();
   }
 );
@@ -1736,7 +2176,10 @@ window.addEventListener(
   () => {
     window.setTimeout(
       () => {
-        void syncOfflineSales();
+        if ($('offlineResumeView') && !$('offlineResumeView').hidden) void boot();
+        else void syncOfflineSales().catch(error => {
+          if (error.isNetworkError) void suspendSession(error);
+        });
       },
       500
     );
@@ -1754,17 +2197,29 @@ window.addEventListener(
 
 async function refresh() {
   await loadContext();
-  const [currencyContext, products, customers, sales] = await Promise.all([
+  const refreshToken=token;
+  const [currencyContext, products, customers, sales, categories, receivableDetails] = await Promise.all([
     api('/pwa/currencies/context'),
     api('/pwa/products'),
     api('/pwa/customers'),
     api('/pwa/sales'),
+    api('/pwa/categories').catch(() => state.categories || []),
+    api('/pwa/receivables/details').catch(() => []),
   ]);
+  if(refreshToken!==token)return;
+  state.receivableDetails = Object.fromEntries(
+    (Array.isArray(receivableDetails) ? receivableDetails : []).map((row) => [row.sale_id, row.items_summary]),
+  );
   state.currencyContext = currencyContext;
   state.products = products;
   state.customers = customers;
   state.sales = sales;
+  state.categories = Array.isArray(categories) ? categories : [];
+  window.whatzabiCategories?.renderOptions();
   render();
+  window.whatzabiOnboarding?.render();
+  // Le pilotage du stock (Accueil) doit suivre les achats, réceptions et ventes sans rechargement.
+  void loadStockIntelligence(true);
 
   if (
     typeof window.whatzabiExpressRefreshFrequentProducts ===
@@ -1772,6 +2227,8 @@ async function refresh() {
   ) {
     await window.whatzabiExpressRefreshFrequentProducts();
   }
+
+  updatePasskeysUI();
 
   /*
    * Les dépenses ne sont chargées que pour les rôles disposant
@@ -1786,22 +2243,28 @@ async function refresh() {
     state.expenses = [];
     renderExpenses();
   }
-  if (state.finance && can('report.read')) {
-    await loadFinanceOverview(state.financePeriod || 'month');
-  }
 }
 
 async function boot() {
-  if (!token) return;
+  if (!token || resumeRunning) return;
+  if (!sessionIsUnexpired()) {
+    logout('Session expirée. Reconnecte-toi : tes opérations en attente sont conservées.');
+    return;
+  }
+  resumeRunning = true;
   try {
     await refresh();
+    hideResumeView();
     $('loginView').hidden = true;
     $('appView').hidden = false;
-
     await updateOfflineSyncBadge();
     await syncOfflineSales();
-  } catch {
-    logout();
+  } catch (error) {
+    // Only an explicit authentication decision removes the session.
+    // Missing data, HTTP 5xx and network failures suspend it without touching outboxes.
+    if (token) await suspendSession(error);
+  } finally {
+    resumeRunning = false;
   }
 }
 
@@ -1817,7 +2280,10 @@ $('loginForm').addEventListener('submit', async (event) => {
       }),
     });
     token = data.access_token;
+    tokenPersistent = true;
     localStorage.setItem('whatzabi_token', token);
+    hideResumeView();
+    sessionNeedsCheck = true;
     $('password').value = '';
     await refresh();
     $('loginView').hidden = true;
@@ -1845,7 +2311,18 @@ $('shopSelector').addEventListener('change', async (event) => {
   }
 });
 
-$('logoutBtn').addEventListener('click', logout);
+$('logoutBtn').addEventListener('click', signOut);
+window.addEventListener('storage', event => {
+  if (!tokenPersistent || event.key !== 'whatzabi_token' || event.newValue === token) return;
+  // Do not transmit from an old tab after another tab logged out or changed account.
+  token = event.newValue || '';
+  sessionNeedsCheck = true;
+  hideResumeView();
+  state = {products: [], customers: [], sales: [], merchant: null, shops: [], currencyContext: null, finance: null, financePeriod: 'month'};
+  $('appView').hidden = true;
+  $('loginView').hidden = Boolean(token);
+  if (token) void boot();
+});
 
 $('shopCurrencySelect')?.addEventListener('change', async (event) => {
   const previous = state.currencyContext?.shop_currency || 'XOF';
@@ -1911,7 +2388,7 @@ function closeProductRestock() {
 }
 
 function openProductRestock(productId) {
-  if (!can('product.update')) {
+  if (!can('stock.adjust')) {
     toast('Ton rôle ne permet pas de réapprovisionner un produit.');
     return;
   }
@@ -2127,6 +2604,13 @@ $('productForm').addEventListener('submit', async (event) => {
   }
 
   try {
+    try {
+      payload.category_id = await window.whatzabiCategories?.ensure($('productCategory')?.value);
+    } catch (categoryError) {
+      toast('Catégorie non enregistrée : ' + (categoryError?.message || 'erreur'));
+    }
+    if (payload.category_id === undefined) delete payload.category_id;
+
     const savedProduct = await api(path, {
       method: wasEditing ? 'PATCH' : 'POST',
       body: JSON.stringify(payload),
@@ -2237,54 +2721,49 @@ $('productForm').addEventListener('submit', async (event) => {
 
 $('customerForm').addEventListener('submit', async (event) => {
   event.preventDefault();
+  // Pas de doublon : même nom ou même téléphone qu'un client existant → on le reprend.
+  const fromSale = window.whatzabiNewCustomerContext;
+  const name = $('customerName').value.trim();
+  const phone = $('customerPhone').value.trim();
+  const sameName = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const digits = (v) => String(v || '').replace(/\D/g, '').replace(/^229/, '');
+  if (!name) return toast('Renseigne le nom du client.');
+  if (fromSale?.requirePhone && digits(phone).length < 8) return toast('Téléphone obligatoire pour une vente à crédit (relances).');
+  const existing = (state.customers || []).find((c) => sameName(c.name) === sameName(name) || (digits(phone).length >= 8 && digits(c.phone) === digits(phone)));
+  if (existing) {
+    event.target.reset();
+    if (fromSale) { fromSale.select(existing); return toast('Client déjà enregistré, sélectionné : ' + existing.name); }
+    return toast('Client déjà enregistré : ' + existing.name);
+  }
   try {
-    await api('/pwa/customers', {
+    const createdContext = [state.merchant?.id,state.merchant?.user_id,state.merchant?.shop_id].join(':');
+    const created = await api('/pwa/customers', {
       method: 'POST',
       body: JSON.stringify({
-        name: $('customerName').value,
-        phone: $('customerPhone').value || null,
+        name,
+        phone: phone || null,
         debt: 0,
       }),
     });
+    if (createdContext !== [state.merchant?.id,state.merchant?.user_id,state.merchant?.shop_id].join(':')) return;
     event.target.reset();
-    await refresh();
-    toast('Client ajouté');
+    state.customers.push(created);
+    window.whatzabiCustomerCreated?.(created);
+    try { await refresh(); toast('Client ajouté'); }
+    catch (_) { toast('Client créé. Liste indisponible : actualiser sans recréer.'); }
   } catch (error) {
     toast(error.message);
   }
 });
 
-$('saleForm').addEventListener('submit', async (event) => {
+$('saleForm').addEventListener('submit', (event) => {
   event.preventDefault();
-  try {
-    const product = state.products.find((item) => item.id === Number($('saleProduct').value));
-    if (!product) throw new Error('Choisissez un produit');
-    const quantity = Number($('saleQty').value);
-    const selectedCustomer = $('saleCustomer').value;
-    const customerId = selectedCustomer ? Number(selectedCustomer) : null;
-
-    let paidAmount = Number($('salePaid').value);
-    if (customerId === null) {
-      paidAmount = Number(product.price) * quantity;
-    }
-
-    await api('/pwa/sales', {
-      method: 'POST',
-      body: JSON.stringify({
-        customer_id: customerId,
-        items: [{ product_id: product.id, quantity }],
-        paid_amount: paidAmount,
-        payment_channel: $('saleChannel').value,
-      }),
-    });
-    event.target.reset();
-    $('saleQty').value = '1';
-    $('salePaid').value = '0';
-    await refresh();
-    toast('Vente enregistrée dans la boutique active');
-  } catch (error) {
-    toast(error.message);
-  }
+  const product=state.products.find(p=>p.id===Number($('saleProduct').value));
+  const quantity=Number($('saleQty').value),customer=Number($('saleCustomer').value)||null;
+  if(!product || !Number.isSafeInteger(quantity) || quantity<=0)return toast('Produit et quantité entière requis.');
+  const amount=product.price*quantity,paid=customer?Number($('salePaid').value):amount;
+  if(!Number.isSafeInteger(paid) || paid<0 || paid>amount)return toast('Montant payé invalide.');
+  window.whatzabiPrepareSale?.({product,quantity,customer,paid,channel:$('saleChannel').value});
 });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/auth/sw.js').catch(() => {});
@@ -2469,9 +2948,6 @@ $('catalogCameraInput').addEventListener('change', async (event) => {
   }
 });
 
-$('quickAddPurchase')?.addEventListener('click', () => {
-  showTab('purchases');
-});
 
 $('moreFinancial').addEventListener('click', async () => {
   if (!can('report.read')) {
@@ -2508,9 +2984,6 @@ $('financeRefreshBtn')?.addEventListener(
   },
 );
 
-$('moreCalculator').addEventListener('click', () => {
-  toast('Calculatrice Whatzabi : à brancher');
-});
 
 function setSettingsStatus(message = '', isError = false) {
   const element = $('settingsStatus');
@@ -2528,6 +3001,13 @@ async function loadCommerceSettings() {
     const data = await api('/pwa/settings/commerce');
 
     $('settingsBusinessName').value = data.shop_name || '';
+    const tz = $('settingsTimezone');
+    const currentTz = data.business_timezone || '';
+    if (currentTz && ![...tz.options].some((o) => o.value === currentTz)) {
+      // Valeur existante hors liste : conservée telle quelle.
+      tz.add(new Option(currentTz, currentTz));
+    }
+    tz.value = currentTz;
     $('settingsBusinessType').value =
       data.business_type || 'general_retail';
 
@@ -2594,6 +3074,15 @@ $('commerceSettingsForm')?.addEventListener(
     event.preventDefault();
 
     const button = $('settingsSaveBtn');
+    // P7 : un champ requis vide ne doit pas échouer silencieusement.
+    const missing = [...event.currentTarget.querySelectorAll('[required]')]
+      .filter((field) => !String(field.value || '').trim())
+      .map((field) => (field.closest('label')?.querySelector('span')?.textContent || field.closest('label')?.firstChild?.textContent || field.id).trim());
+    if (missing.length) {
+      setSettingsStatus('Champ obligatoire à compléter : ' + missing.join(', ') + '.', true);
+      $('settingsStatus').setAttribute('role', 'alert');
+      return;
+    }
     button.disabled = true;
     setSettingsStatus('Enregistrement…');
 
@@ -2603,6 +3092,7 @@ $('commerceSettingsForm')?.addEventListener(
         {
           method: 'PATCH',
           body: JSON.stringify({
+            business_timezone: $('settingsTimezone').value.trim(),
             shop_name:
               $('settingsBusinessName').value.trim(),
             business_type:
@@ -2638,14 +3128,20 @@ let voiceRecorder = null;
 let voiceStream = null;
 let voiceChunks = [];
 let voiceMimeType = '';
+let voiceEpoch = 0;
+let voiceOrigin = '';
+const voiceScope = () => String(state.merchant?.id || '') + ':' + String(state.merchant?.shop_id || '');
 
 function openVoiceSheet() {
+  voiceEpoch++;
+  voiceOrigin = voiceScope();
+  $('voiceRecordBtn').disabled = false;
   $('voiceSheet').hidden = false;
   $('voiceTranscriptBox').hidden = true;
   $('voiceReviewActions').hidden = true;
   $('voiceRecordBtn').hidden = false;
   $('voiceRecordBtn').textContent = '🎙️ Commencer';
-  $('voiceStatus').textContent = 'Appuie sur le micro et parle naturellement.';
+  $('voiceStatus').textContent = 'Dis simplement la quantité et le produit : « 2 cocas et 1 pain ».';
   $('voiceTranscript').textContent = '';
   $('voiceOrb').classList.remove('recording');
 }
@@ -2658,6 +3154,10 @@ function cleanupVoiceStream() {
 }
 
 function closeVoiceSheet() {
+  voiceEpoch++;
+  voiceOrigin = '';
+  $('voiceTranscript').textContent = '';
+  $('voiceReviewActions').hidden = true;
   if (voiceRecorder && voiceRecorder.state === 'recording') {
     voiceRecorder.stop();
   }
@@ -2721,7 +3221,10 @@ function stopVoiceRecording() {
 }
 
 async function sendVoiceRecording() {
+  const epoch = voiceEpoch, origin = voiceOrigin;
+  const current = () => epoch === voiceEpoch && origin && origin === voiceScope() && !$('voiceSheet').hidden;
   cleanupVoiceStream();
+  if (!current()) return;
 
   const actualType =
     voiceRecorder?.mimeType ||
@@ -2756,6 +3259,7 @@ async function sendVoiceRecording() {
       body = await response.json();
     } catch {}
 
+    if (!current()) return;
     if (response.status === 401) {
       logout();
       throw new Error('Session expirée');
@@ -2772,6 +3276,7 @@ async function sendVoiceRecording() {
     $('voiceRecordBtn').hidden = true;
     $('voiceReviewActions').hidden = false;
   } catch (error) {
+    if (!current()) return;
     $('voiceStatus').textContent = error.message;
     $('voiceRecordBtn').hidden = false;
     $('voiceRecordBtn').disabled = false;
@@ -2791,7 +3296,7 @@ $('voiceRetryBtn').addEventListener('click', () => {
   $('voiceRecordBtn').hidden = false;
   $('voiceRecordBtn').disabled = false;
   $('voiceRecordBtn').textContent = '🎙️ Commencer';
-  $('voiceStatus').textContent = 'Appuie sur le micro et parle naturellement.';
+  $('voiceStatus').textContent = 'Dis simplement la quantité et le produit : « 2 cocas et 1 pain ».';
 });
 
 const VOICE_QUANTITIES = {
@@ -2848,6 +3353,12 @@ const VOICE_STOPWORDS = new Set([
   'dix',
   'onze',
   'douze',
+  'et',
+  'vingt',
+  'trente',
+  'quarante',
+  'cinquante',
+  'soixante',
 ]);
 
 function normalizeVoiceText(value) {
@@ -2860,21 +3371,59 @@ function normalizeVoiceText(value) {
     .trim();
 }
 
+// Nombres français écrits en lettres (1 à 99) : « vingt-deux », « vingt et un »,
+// « soixante-dix », « quatre-vingt-quinze ». Renvoie {value, length} ou null.
+const VOICE_UNITS = {un:1,une:1,deux:2,trois:3,quatre:4,cinq:5,six:6,sept:7,huit:8,neuf:9,dix:10,
+  onze:11,douze:12,treize:13,quatorze:14,quinze:15,seize:16};
+const VOICE_TENS = {dix:10,vingt:20,vingts:20,trente:30,quarante:40,cinquante:50,soixante:60};
+
+function parseVoiceNumberWords(words) {
+  const w = words.map((x) => x.replace(/-/g, ' ')).join(' ').split(' ').filter(Boolean);
+  let i = 0;
+  let value = null;
+  if (w[0] === 'quatre' && /^vingts?$/.test(w[1] || '')) { value = 80; i = 2; }
+  else if (VOICE_TENS[w[0]] && w[0] !== 'dix') { value = VOICE_TENS[w[0]]; i = 1; }
+  if (value != null) {
+    if (w[i] === 'et') i += 1;
+    const unit = VOICE_UNITS[w[i]];
+    if ((value === 60 || value === 80) && w[i] === 'dix') { value += 10; i += 1;
+      if (VOICE_UNITS[w[i]] && VOICE_UNITS[w[i]] <= 9) { value += VOICE_UNITS[w[i]]; i += 1; } }
+    else if (unit && (value === 60 || value === 80 ? unit <= 19 : unit <= 9)) { value += unit; i += 1; }
+    return { value, length: i };
+  }
+  if (VOICE_UNITS[w[0]]) return { value: VOICE_UNITS[w[0]], length: 1 };
+  return null;
+}
+
 function extractVoiceQuantity(text) {
   const tokens = normalizeVoiceText(text).split(' ').filter(Boolean);
 
-  for (const token of tokens) {
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
     if (/^\d+$/.test(token)) {
       const value = Number(token);
       if (Number.isFinite(value) && value > 0) return value;
     }
-
-    if (VOICE_QUANTITIES[token]) {
-      return VOICE_QUANTITIES[token];
-    }
+    const parsed = parseVoiceNumberWords(tokens.slice(index, index + 4));
+    if (parsed && parsed.value > 0) return parsed.value;
   }
 
   return 1;
+}
+
+// « vends deux » est souvent transcrit « vingt-deux » (même prononciation).
+// Renvoie l'interprétation courte si le vocal commence ainsi, sinon null.
+function voiceVendsAmbiguity(transcript) {
+  const match = String(transcript || '').trim()
+    .match(/^(vingt[- ](?:et[- ])?(un|une|deux|trois|quatre|cinq|six|sept|huit|neuf)|2[1-9])\b\s*(.*)$/i);
+  if (!match) return null;
+  const digits = /^2[1-9]$/.test(match[1]) ? Number(match[1]) : null;
+  const unitWord = match[2] ? match[2].toLowerCase() : null;
+  const small = digits ? digits - 20 : VOICE_UNITS[unitWord];
+  const big = digits || 20 + small;
+  const rest = match[3];
+  return { small, big, rest,
+    smallText: `vends ${small} ${rest}`.trim(), bigText: `${big} ${rest}`.trim() };
 }
 
 function voiceMeaningfulTokens(value) {
@@ -3029,7 +3578,31 @@ function resolveVoiceSale(transcript) {
   };
 }
 
+function askVoiceAmbiguity(choice) {
+  const box = $('voiceTranscriptBox');
+  box.querySelector('.voice-ambiguity')?.remove();
+  const wrap = document.createElement('div');
+  wrap.className = 'voice-ambiguity';
+  wrap.innerHTML = `<p>Tu as dit <strong>${choice.small}</strong> ou <strong>${choice.big}</strong> ?</p>`;
+  for (const [label, text] of [[`${choice.small} ${choice.rest}`, choice.smallText], [`${choice.big} ${choice.rest}`, choice.bigText]]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary';
+    button.textContent = label;
+    button.addEventListener('click', () => {
+      $('voiceTranscript').textContent = text;
+      wrap.remove();
+      $('voiceSheet').dataset.ambiguityResolved = '1';
+      $('voiceContinueBtn').click();
+    });
+    wrap.append(button);
+  }
+  box.append(wrap);
+  $('voiceStatus').textContent = 'Précise la quantité.';
+}
+
 $('voiceContinueBtn').addEventListener('click', () => {
+  if (voiceOrigin !== voiceScope() || $('voiceSheet').hidden) return;
   const transcript = $('voiceTranscript').textContent.trim();
 
   if (!transcript) {
@@ -3046,8 +3619,16 @@ $('voiceContinueBtn').addEventListener('click', () => {
       .test(normalizedTranscript);
 
   const leadingQuantity =
-    /^(?:\d+|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze)\s+/i
-      .test(normalizedTranscript);
+    /^\d+\s+/.test(normalizedTranscript) ||
+    Boolean(parseVoiceNumberWords(normalizeVoiceText(normalizedTranscript).split(' ').slice(0, 4)));
+
+  // « vends 2 » / « vingt-deux » : on demande au lieu de deviner.
+  const ambiguity = !explicitSaleCommand && voiceVendsAmbiguity(transcript);
+  if (ambiguity && !$('voiceSheet').dataset.ambiguityResolved) {
+    askVoiceAmbiguity(ambiguity);
+    return;
+  }
+  delete $('voiceSheet').dataset.ambiguityResolved;
 
   const explicitSearchCommand =
     /^(cherche|recherche|trouve|affiche|montre(?:-moi)?)\b/i
@@ -3155,9 +3736,12 @@ $('voiceRecordBtn').addEventListener('click', () => {
    ========================================================= */
 
 const EXPENSE_CATEGORY_LABELS = {
+  marchandises: 'Marchandises', // Historical display only; new stock uses Achats.
   transport: 'Transport',
   loyer: 'Loyer',
   electricite: 'Électricité',
+  eau: 'Eau',
+  restauration: 'Restauration',
   salaire: 'Salaire',
   carburant: 'Carburant',
   livraison: 'Livraison',
@@ -3166,12 +3750,8 @@ const EXPENSE_CATEGORY_LABELS = {
   autre: 'Autre',
 };
 
-const EXPENSE_CHANNEL_LABELS = {
-  cash: 'Espèces',
-  mtn_momo: 'MTN MoMo',
-  moov_money: 'Moov Money',
-  bank: 'Banque',
-};
+// Référentiel unique des canaux : mêmes libellés que channelLabel().
+const EXPENSE_CHANNEL_LABELS = PAYMENT_CHANNEL_LABELS;
 
 function canReadExpenses() {
   return can('report.read');
@@ -3185,35 +3765,17 @@ function canCreateExpense() {
 
 function expenseDate(entry) {
   if (!entry?.created_at) return null;
-  const date = new Date(entry.created_at);
+  const date = parseApiDate(entry.created_at);
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
 function expenseMatchesPeriod(entry, period) {
-  if (period === 'all') return true;
-
-  const date = expenseDate(entry);
-  if (!date) return false;
-
-  const now = new Date();
-
-  if (period === 'today') {
-    return localDateKey(date) === localDateKey(now);
-  }
-
-  if (period === 'week') {
-    const start = new Date(now);
-    const day = start.getDay() || 7;
-    start.setDate(start.getDate() - day + 1);
-    start.setHours(0, 0, 0, 0);
-
-    return date >= start && date <= now;
-  }
-
-  return (
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth()
-  );
+  const f=state.finance;if(!f)return false;
+  const d=parseApiDate(entry.created_at);
+  if(!Number.isFinite(d.getTime()))return false;
+  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:f.business_timezone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(d);
+  const part=t=>parts.find(p=>p.type===t)?.value;const day=part('year')+'-'+part('month')+'-'+part('day');
+  return (!f.since || day>=f.since) && (!f.until || day<=f.until);
 }
 
 function filteredExpenses() {
@@ -3255,12 +3817,26 @@ function renderExpenses() {
   document.querySelectorAll('[data-expense-period]').forEach((button) => {
     button.classList.toggle(
       'active',
-      button.dataset.expensePeriod === (state.expensePeriod || 'month')
+      button.dataset.expensePeriod === (state.financePeriod || state.expensePeriod || 'month')
     );
   });
 
   if (!allowed) return;
 
+  if (!state.finance) {
+    if ($('expensesList') && state.financeError) {
+      if ($('expensesTotal')) $('expensesTotal').textContent = '—';
+      if ($('expensesCount')) $('expensesCount').textContent = 'Total indisponible';
+      $('expensesList').innerHTML = '<div class="expenses-error" role="alert" id="expensesLoadError"><p><strong>Impossible de charger les dépenses de la période.</strong></p><p class="small">' + esc(state.financeError) + '</p><button type="button" class="ghost" id="expensesRetry">Réessayer</button></div>';
+      $('expensesRetry').addEventListener('click', () => {
+        $('expensesList').innerHTML = '<p class="muted empty-state">Chargement des dépenses de la période…</p>';
+        void loadFinanceOverview(state.expensePeriod || state.financePeriod || 'month').then(renderExpenses);
+      });
+      return;
+    }
+    if ($('expensesList')) $('expensesList').innerHTML = '<p class="muted empty-state">Chargement des dépenses de la période…</p>';
+    return;
+  }
   const rows = filteredExpenses();
 
   const total = rows.reduce(
@@ -3313,7 +3889,7 @@ function renderExpenses() {
                   : ''
               }
             </div>
-            <strong class="expense-amount">− ${fmt(entry.amount)}</strong>
+            <strong class="expense-amount">−&nbsp;${operationMoney(entry.amount,entry.currency_code)}</strong>
           </article>
         `;
       }).join('')
@@ -3328,6 +3904,7 @@ async function loadExpenses() {
   }
 
   state.expenses = await api('/pwa/expenses');
+  if (!state.finance && financeRequest === 0) void loadFinanceOverview(state.financePeriod || 'month');
   renderExpenses();
 }
 
@@ -3337,39 +3914,22 @@ async function loadHomeExpenseMetric() {
     return;
   }
 
-  try {
-    const finance = await api('/pwa/finance/overview?period=month');
-
-    if ($('statExpenses')) {
-      $('statExpenses').textContent =
-        fmt(finance?.cashflow?.expenses_total || 0);
-    }
-  } catch (error) {
-    console.warn('KPI dépenses indisponible', error);
-  }
+  await loadFinanceOverview(state.financePeriod || 'month');
 }
 
 
 let expenseScanFile = null;
 let expenseScanPreviewUrl = null;
 
-const EXPENSE_SCAN_ALLOWED_CATEGORIES = new Set([
-  'transport',
-  'loyer',
-  'electricite',
-  'salaire',
-  'carburant',
-  'livraison',
-  'fournitures',
-  'taxes',
-  'autre',
-]);
+const EXPENSE_SCAN_ALLOWED_CATEGORIES = new Set(
+  Object.keys(EXPENSE_CATEGORY_LABELS).filter(code => code !== 'marchandises'),
+);
 
 const EXPENSE_SCAN_ALLOWED_CHANNELS = new Set([
   'cash',
-  'mtn_momo',
-  'moov_money',
-  'bank',
+  'mobile_money',
+  'card',
+  'bank_transfer',
 ]);
 
 function setExpenseScanStatus(message = '', kind = '') {
@@ -3570,7 +4130,17 @@ function applyExpenseScanResult(result) {
     details.push(`Date lue : ${result.document_date}`);
   }
 
-  if (result.currency) {
+  if (result.original_currency && result.original_amount != null) {
+    details.push(
+      `Converti : ${result.original_amount} ${result.original_currency} → ` +
+      `${result.amount} ${result.currency} (taux ${result.rate})`
+    );
+  } else if (result.conversion_failed) {
+    details.push(
+      `⚠ Devise du justificatif : ${result.currency}. Conversion impossible : ` +
+      'vérifie le montant avant d’enregistrer.'
+    );
+  } else if (result.currency) {
     details.push(`Devise : ${result.currency}`);
   }
 
@@ -3623,7 +4193,7 @@ async function analyzeExpenseScan() {
       preparedFile.name || 'depense.jpg'
     );
 
-    const token = localStorage.getItem('whatzabi_token');
+    const token = window.whatzabiAccessToken();
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 45000);
@@ -3806,6 +4376,36 @@ $('expenseScanClearBtn')?.addEventListener('click', clearExpenseScan);
 
 $('quickAddExpense')?.addEventListener('click', openExpenseForm);
 $('expenseAddBtn')?.addEventListener('click', openExpenseForm);
+
+// Catégorie suggérée à partir du libellé (« Facture restaurant » → Restauration),
+// tant que le commerçant n'a pas choisi lui-même la catégorie.
+(() => {
+  const label = $('expenseLabel');
+  const select = $('expenseCategory');
+  if (!label || !select) return;
+  let chosenByHand = false;
+  let timer = null;
+  let lastAsked = '';
+  select.addEventListener('change', (event) => { if (event.isTrusted) chosenByHand = true; });
+  $('expenseAddBtn')?.addEventListener('click', () => { chosenByHand = false; });
+  label.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const text = label.value.trim();
+      if (chosenByHand || text.length < 3 || text === lastAsked) return;
+      lastAsked = text;
+      try {
+        const data = await api('/pwa/expenses/categorize?text=' + encodeURIComponent(text));
+        if (chosenByHand || !data?.category || label.value.trim() !== text) return;
+        if ([...select.options].some((o) => o.value === data.category)) {
+          select.value = data.category;
+          const help = $('expenseCategoryHelp');
+          if (help) help.textContent = 'Catégorie reconnue : ' + select.selectedOptions[0].textContent + '. Tu peux la changer.';
+        }
+      } catch { /* suggestion facultative */ }
+    }, 350);
+  });
+})();
 $('expenseFormCloseBtn')?.addEventListener('click', closeExpenseForm);
 $('expenseForm')?.addEventListener('submit', submitExpense);
 
@@ -3821,6 +4421,7 @@ $('expensesRefreshBtn')?.addEventListener('click', async () => {
 document.querySelectorAll('[data-expense-period]').forEach((button) => {
   button.addEventListener('click', () => {
     state.expensePeriod = button.dataset.expensePeriod || 'month';
+    void loadFinanceOverview(state.expensePeriod).then(renderExpenses);
     renderExpenses();
   });
 });
@@ -3865,11 +4466,44 @@ function stock360TrafficLight(value) {
     };
   }
 
+  if (value === 'purple') {
+    return {
+      icon: '🟣',
+      label: 'Surstock : stock qui dort',
+      css: 'is-purple',
+    };
+  }
+
+  if (value === 'gray') {
+    return {
+      icon: '⚪',
+      label: 'Pas encore de mouvement',
+      css: 'is-gray',
+    };
+  }
+
   return {
     icon: '🟢',
     label: 'Sain',
     css: 'is-green',
   };
+}
+
+// Recherche et filtre de l'écran Stock (partagés par Stock 360 et la liste intelligente).
+let stockSearchQuery = '';
+let stock360LightFilter = 'all';
+
+function stockNorm(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('fr')
+    .trim();
+}
+
+function stockMatchesSearch(item) {
+  const q = stockNorm(stockSearchQuery);
+  return !q || stockNorm(item.product_name).includes(q);
 }
 
 function stock360HasActivity(item) {
@@ -3902,7 +4536,7 @@ function stock360InitialDisplay(item) {
     return 'ND';
   }
 
-  return stock360Number(item.initial_stock);
+  return stock360Number(Math.max(0, Number(item.initial_stock || 0)));
 }
 
 
@@ -3938,10 +4572,29 @@ function renderStock360() {
   const summary = stock360Data.summary || {};
   const items = stock360Data.items || [];
 
+  const searching = Boolean(stockNorm(stockSearchQuery)) || stock360LightFilter !== 'all';
+
+  const matching = items.filter(item =>
+    stockMatchesSearch(item)
+    && (stock360LightFilter === 'all'
+        || stock360EffectiveTraffic(item) === stock360LightFilter)
+  );
+
   const visibleItems =
-    stock360ShowAll
-      ? items
-      : items.slice(0, STOCK_360_INITIAL_LIMIT);
+    (stock360ShowAll || searching)
+      ? matching
+      : matching.slice(0, STOCK_360_INITIAL_LIMIT);
+
+  document.querySelectorAll('[data-stock360-light]').forEach(button => {
+    button.classList.toggle('active', button.dataset.stock360Light === stock360LightFilter);
+  });
+
+  const costsVisible = stock360Data.costs_visible !== false;
+  ['stock360CostValue', 'stock360Margin'].forEach(id => {
+    const card = $(id)?.closest('article');
+    if (card) card.hidden = !costsVisible;
+  });
+  document.querySelectorAll('.stock-360-money-col').forEach(cell => { cell.hidden = !costsVisible; });
 
   const negativeInitialCount = items.filter(
     item => Number(item.initial_stock || 0) < 0
@@ -3951,7 +4604,7 @@ function renderStock360() {
 
   if (toggle) {
     toggle.hidden =
-      items.length <= STOCK_360_INITIAL_LIMIT;
+      searching || items.length <= STOCK_360_INITIAL_LIMIT;
 
     toggle.textContent =
       stock360ShowAll
@@ -3986,12 +4639,28 @@ function renderStock360() {
     }
   }
 
+  if (note) {
+    const extras = [];
+    const gaps = Number(summary.gap_count || 0);
+    const missing = Number(summary.missing_cost_count || 0);
+    if (gaps > 0) {
+      extras.push(`⚠️ ${gaps} produit${gaps > 1 ? 's ont' : ' a'} un écart non expliqué : le stock a changé sans mouvement enregistré (casse, vol, erreur de saisie).`);
+    }
+    if (missing > 0 && costsVisible) {
+      extras.push(`${missing} produit${missing > 1 ? 's' : ''} en stock sans prix d’achat : la marge potentielle est surestimée.`);
+    }
+    if (extras.length) note.textContent += ' ' + extras.join(' ');
+  }
+
   const red = items.filter(
     item => stock360EffectiveTraffic(item) === 'red'
   ).length;
 
   const orange = items.filter(
     item => stock360EffectiveTraffic(item) === 'orange'
+  ).length;
+  const over = items.filter(
+    item => stock360EffectiveTraffic(item) === 'purple'
   ).length;
   const alerts = red + orange;
 
@@ -4003,7 +4672,8 @@ function renderStock360() {
   if ($('stock360AlertsDetail')) {
     $('stock360AlertsDetail').textContent =
       `${red} rouge${red > 1 ? 's' : ''}`
-      + ` · ${orange} orange${orange > 1 ? 's' : ''}`;
+      + ` · ${orange} orange${orange > 1 ? 's' : ''}`
+      + (over > 0 ? ` · ${over} surstock` : '');
   }
 
   if ($('stock360CostValue')) {
@@ -4032,9 +4702,21 @@ function renderStock360() {
     return;
   }
 
+  if (!visibleItems.length) {
+    body.innerHTML = `
+      <tr>
+        <td colspan="11">
+          Aucun produit ne correspond à ta recherche.
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
   body.innerHTML = visibleItems.map(item => {
+    const effective = stock360EffectiveTraffic(item);
     const light =
-      stock360TrafficLight(item.traffic_light);
+      stock360TrafficLight(effective);
 
     const entries =
       Number(item.purchase_in || 0)
@@ -4080,6 +4762,14 @@ function renderStock360() {
           <small>
             ${esc(item.unit || 'unité')}
           </small>
+          <button
+            type="button"
+            class="link-button stock-history-open"
+            data-stock-history="${Number(item.product_id)}"
+            data-stock-history-name="${esc(item.product_name)}"
+          >
+            Historique
+          </button>
         </td>
 
         <td>
@@ -4113,12 +4803,20 @@ function renderStock360() {
           ${entries > 0
             ? '+' + stock360Number(entries)
             : '0'}
+          ${Number(item.purchase_cancellations || 0) > 0
+            ? `<small class="stock-360-cancel" data-cancel="purchase"
+                 title="Achats annulés, déjà déduits des entrées">↺ ${stock360Number(item.purchase_cancellations)} achat${Number(item.purchase_cancellations) > 1 ? 's' : ''} annulé${Number(item.purchase_cancellations) > 1 ? 's' : ''}</small>`
+            : ''}
         </td>
 
         <td class="stock-360-negative">
           ${Number(item.sale_out || 0) > 0
             ? '-' + stock360Number(item.sale_out)
             : '0'}
+          ${Number(item.sale_cancellations || 0) > 0
+            ? `<small class="stock-360-cancel" data-cancel="sale"
+                 title="Ventes annulées, déjà déduites des ventes">↺ ${stock360Number(item.sale_cancellations)} vente${Number(item.sale_cancellations) > 1 ? 's' : ''} annulée${Number(item.sale_cancellations) > 1 ? 's' : ''}</small>`
+            : ''}
         </td>
 
         <td class="stock-360-negative">
@@ -4139,6 +4837,10 @@ function renderStock360() {
 
         <td class="stock-360-current">
           ${stock360Number(item.current_stock)}
+          ${Number(item.unexplained_gap || 0) !== 0
+            ? `<small class="stock-360-cancel" data-gap="1"
+                 title="Le stock a changé sans mouvement enregistré">⚠️ écart ${stock360Signed(item.unexplained_gap)}</small>`
+            : ''}
         </td>
 
         <td>
@@ -4149,8 +4851,8 @@ function renderStock360() {
           ${cover}
         </td>
 
-        <td class="stock-360-money">
-          ${fmt(item.cost_value || 0)}
+        <td class="stock-360-money stock-360-money-col"${costsVisible ? '' : ' hidden'}>
+          ${costsVisible ? fmt(item.cost_value || 0) : ''}
         </td>
       </tr>
     `;
@@ -4188,13 +4890,16 @@ function renderStockIntelligence() {
   const dormant =
     Number(summary.dormant || 0);
 
+  const newProducts =
+    Number(summary.new || 0);
+
   if ($('statLowStock')) {
     $('statLowStock').textContent = String(toOrder);
   }
 
   if ($('statStockInsight')) {
     $('statStockInsight').textContent =
-      `${dormant} dormant(s) · Voir détail ›`;
+      `${dormant} ${dormant > 1 ? 'dormants' : 'dormant'} · Voir détail ›`;
   }
 
   $('stockIntelligenceToOrder').textContent =
@@ -4203,6 +4908,14 @@ function renderStockIntelligence() {
   $('stockIntelligenceDormant').textContent =
     String(dormant);
 
+  if ($('stockIntelligenceNew')) {
+    $('stockIntelligenceNew').textContent =
+      String(newProducts);
+  }
+
+  const intelCostsVisible = data.costs_visible !== false;
+  const valueCard = $('stockIntelligenceValue')?.closest('article');
+  if (valueCard) valueCard.hidden = !intelCostsVisible;
   $('stockIntelligenceValue').textContent =
     fmt(summary.stock_value || 0);
 
@@ -4270,7 +4983,9 @@ function renderStockIntelligence() {
       );
     });
 
+  const searchingList = Boolean(stockNorm(stockSearchQuery));
   const filtered = items.filter(item => {
+    if (searchingList) return stockMatchesSearch(item);
     if (stockIntelligenceFilter === 'replenish') {
       return ['out_of_stock', 'replenish'].includes(item.status);
     }
@@ -4290,7 +5005,19 @@ function renderStockIntelligence() {
     return;
   }
 
-  list.innerHTML = filtered.map(item => {
+  const toBuy = stockIntelligenceFilter === 'replenish' && !searchingList
+    ? filtered.filter(item => Number(item.recommended_quantity || 0) > 0)
+    : [];
+  const budget = !intelCostsVisible ? 0 : toBuy.reduce((sum, item) =>
+    sum + Number(item.recommended_quantity || 0) * Number(item.purchase_price || 0), 0);
+  const orderSummary = toBuy.length
+    ? `<div class="stock-v2-order-summary">
+         <strong>${toBuy.length} produit${toBuy.length > 1 ? 's' : ''} à commander${budget > 0 ? ' · budget estimé ' + fmt(budget) : ''}</strong>
+         <button type="button" class="ghost" id="stockShareOrderBtn">Partager la liste</button>
+       </div>`
+    : '';
+
+  list.innerHTML = orderSummary + filtered.map(item => {
     const unit = esc(item.unit || 'unité');
 
     const stock = Number(item.stock || 0);
@@ -4307,13 +5034,20 @@ function renderStockIntelligence() {
       item.status === 'fast' ? 'Rapide' :
       item.status === 'slow' ? 'Lent' :
       item.status === 'dormant' ? 'Dormant' :
+      item.status === 'new' ? 'Nouveau' :
       'Normal';
 
     const statusClass =
       item.status === 'out_of_stock' ? 'stock-out' :
       item.status === 'replenish' ? 'stock-low' :
       item.status === 'dormant' ? 'stock-dormant' :
+      item.status === 'new' ? 'stock-new' :
       'stock-ok';
+
+    // Feu calculé côté serveur (même règle que Stock 360) : rouge si
+    // rupture/couverture < 2 j, orange si commande conseillée ou stock
+    // sous le seuil, vert sinon.
+    const light = stock360TrafficLight(item.traffic_light);
 
     let message = '';
 
@@ -4326,6 +5060,9 @@ function renderStockIntelligence() {
       message = recommendation > 0
         ? `Stock faible · commander ${recommendation} ${unit}`
         : 'Stock faible · à surveiller';
+
+    } else if (item.status === 'new') {
+      message = 'Nouveau produit · pas encore assez de ventes pour conseiller';
 
     } else if (item.status === 'dormant') {
       const dormantDuration =
@@ -4355,12 +5092,41 @@ function renderStockIntelligence() {
            </div>`
         : '';
 
+    // Détails pour préparer l'approvisionnement : seuil, cible, couverture, coût estimé.
+    const unitCost = Number(item.purchase_price || 0);
+    const orderCost = recommendation * unitCost;
+    const detailParts = [];
+    if (['out_of_stock', 'replenish'].includes(item.status)) {
+      if (Number(item.threshold || 0) > 0) detailParts.push(`Seuil ${Number(item.threshold)} ${unit}`);
+      if (Number(item.target_stock || 0) > 0) detailParts.push(`Cible ${Number(item.target_stock)} ${unit}`);
+      if (item.days_of_cover != null) detailParts.push(`Couverture ${Math.max(0, Math.floor(Number(item.days_of_cover)))} j`);
+      if (intelCostsVisible) detailParts.push(unitCost > 0 ? `Coût d’achat ${fmt(unitCost)} / ${unit}` : 'Coût d’achat à renseigner');
+      if (item.days_since_last_sale != null) {
+        detailParts.push(item.days_since_last_sale <= 0 ? 'Vendu aujourd’hui' : `Dernière vente il y a ${item.days_since_last_sale} j`);
+      }
+    }
+    const detailLine = detailParts.length
+      ? `<p class="stock-v2-details muted small">${detailParts.map(esc).join(' · ')}</p>`
+      : '';
+    const orderLine = intelCostsVisible && recommendation > 0 && unitCost > 0
+      ? `<p class="stock-v2-details small"><strong>Budget estimé : ${fmt(orderCost)}</strong></p>`
+      : '';
+    const buyButton = ['out_of_stock', 'replenish'].includes(item.status) && can('purchase.create')
+      ? `<button type="button" class="ghost stock-v2-buy" data-stock-buy="${Number(item.product_id)}" data-stock-qty="${recommendation || Math.max(1, Number(item.threshold || 1))}">Acheter</button>`
+      : '';
+
     return `
       <article class="stock-v2-product">
         <div class="stock-v2-product-top">
           <strong>${esc(item.product_name)}</strong>
-          <span class="stock-state ${statusClass}">
-            ${statusLabel}
+          <span class="stock-v2-badges">
+            <span class="stock-light ${light.css}"
+                  data-traffic-light="${esc(item.traffic_light || 'green')}"
+                  title="${esc(light.label)}"
+                  aria-label="Feu : ${esc(light.label)}"></span>
+            <span class="stock-state ${statusClass}">
+              ${statusLabel}
+            </span>
           </span>
         </div>
 
@@ -4375,11 +5141,35 @@ function renderStockIntelligence() {
           ${message}
         </p>
 
+        ${detailLine}
+        ${orderLine}
         ${action}
+        ${buyButton}
       </article>
     `;
   }).join('');
 }
+
+// Liste d'approvisionnement : un produit par ligne, prête à envoyer par WhatsApp au fournisseur.
+function stockOrderText() {
+  const items = (stockIntelligenceData?.items || []).filter(item =>
+    ['out_of_stock', 'replenish'].includes(item.status) && Number(item.recommended_quantity || 0) > 0);
+  const shop = state.merchant?.active_shop_name || state.merchant?.shop_name || '';
+  const lines = items.map(item => `- ${item.product_name} : ${Number(item.recommended_quantity)} ${item.unit || 'unité'}`);
+  return `Bonjour,\nCommande${shop ? ' ' + shop : ''} :\n${lines.join('\n')}\nMerci !`;
+}
+
+document.addEventListener('click', (event) => {
+  const share = event.target.closest('#stockShareOrderBtn');
+  if (share) {
+    window.open('https://wa.me/?text=' + encodeURIComponent(stockOrderText()), '_blank', 'noopener');
+    return;
+  }
+  const buy = event.target.closest('[data-stock-buy]');
+  if (buy && typeof window.whatzabiPurchasePrefill === 'function') {
+    void window.whatzabiPurchasePrefill(buy.dataset.stockBuy, buy.dataset.stockQty);
+  }
+});
 
 async function loadStockIntelligence(silent = false) {
   const requestedShop = state.merchant?.shop_id;
@@ -4490,6 +5280,132 @@ document.querySelectorAll('[data-stock-filter]').forEach(button => {
   });
 });
 
+$('stockSearch')?.addEventListener('input', (event) => {
+  stockSearchQuery = event.target.value;
+  renderStock360();
+  if (stockIntelligenceData) renderStockIntelligence();
+});
+
+document.querySelectorAll('[data-stock360-light]').forEach(button => {
+  button.addEventListener('click', () => {
+    stock360LightFilter = button.dataset.stock360Light;
+    renderStock360();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Historique ligne à ligne des mouvements de stock d'un produit       */
+/* ------------------------------------------------------------------ */
+let stockHistoryRequestId = 0;
+
+function stockHistoryDate(value) {
+  if (!value) return 'Date indisponible';
+  const text = String(value);
+  // L'API renvoie des dates UTC sans fuseau : sans « Z », le navigateur les lirait en heure locale.
+  const date = new Date(/(Z|[+-]\d\d:?\d\d)$/.test(text) ? text : text + 'Z');
+  if (Number.isNaN(date.getTime())) return text;
+  return new Intl.DateTimeFormat('fr-FR', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(date);
+}
+
+function closeStockHistory() {
+  stockHistoryRequestId += 1;
+  if ($('stockHistorySheet')) $('stockHistorySheet').hidden = true;
+}
+
+function renderStockHistory(data) {
+  const unit = data.unit || 'unité';
+  $('stockHistoryTitle').textContent = data.product_name;
+  $('stockHistorySummary').textContent =
+    'Stock initial ' + stock360Number(data.initial_stock)
+    + (data.initial_stock_source === 'declared' ? '' : ' (estimé)')
+    + ' · mouvements ' + stock360Signed(data.net_movements)
+    + ' · actuel ' + stock360Number(data.current_stock) + ' ' + unit;
+
+  const gap = $('stockHistoryGap');
+  if (Number(data.gap) !== 0) {
+    gap.hidden = false;
+    gap.textContent =
+      'Écart de ' + stock360Signed(data.gap) + ' : le stock actuel ne correspond pas '
+      + 'au stock initial plus les mouvements ci-dessous.';
+  } else {
+    gap.hidden = true;
+  }
+
+  const list = $('stockHistoryList');
+  if (!data.lines.length) {
+    list.innerHTML = '<li class="muted">Aucun mouvement enregistré pour ce produit.</li>';
+  } else {
+    list.innerHTML = data.lines.map(line => {
+      const negative = Number(line.quantity) < 0;
+      const source = [line.reference_label, line.note].filter(Boolean).join(' · ');
+      return `
+        <li class="stock-history-line">
+          <div class="stock-history-main">
+            <strong>${esc(line.label)}</strong>
+            <span class="stock-history-qty ${negative ? 'is-out' : 'is-in'}">
+              ${stock360Signed(line.quantity)}
+            </span>
+          </div>
+          <div class="stock-history-meta">
+            <span>${esc(stockHistoryDate(line.created_at))}</span>
+            <span>Solde ${stock360Number(line.balance_after)}</span>
+          </div>
+          ${source ? `<small class="muted">${esc(source)}</small>` : ''}
+        </li>
+      `;
+    }).join('');
+  }
+
+  const more = $('stockHistoryMore');
+  if (data.total_lines > data.lines.length) {
+    more.hidden = false;
+    more.textContent =
+      data.lines.length + ' mouvements les plus récents affichés sur ' + data.total_lines + '.';
+  } else {
+    more.hidden = true;
+  }
+}
+
+async function openStockHistory(productId, productName) {
+  const requestId = ++stockHistoryRequestId;
+  const status = $('stockHistoryStatus');
+  $('stockHistoryTitle').textContent = productName || 'Produit';
+  $('stockHistorySummary').textContent = '';
+  $('stockHistoryGap').hidden = true;
+  $('stockHistoryMore').hidden = true;
+  $('stockHistoryList').innerHTML = '';
+  status.hidden = false;
+  status.classList.remove('settings-error');
+  status.textContent = 'Chargement de l\u2019historique…';
+  $('stockHistorySheet').hidden = false;
+
+  try {
+    const data = await api('/pwa/stock/movements/' + encodeURIComponent(productId) + '?limit=200');
+    if (requestId !== stockHistoryRequestId) return;
+    status.hidden = true;
+    renderStockHistory(data);
+  } catch (error) {
+    if (requestId !== stockHistoryRequestId) return;
+    status.hidden = false;
+    status.classList.add('settings-error');
+    status.textContent = error?.message || 'Impossible de charger l\u2019historique.';
+  }
+}
+
+document.addEventListener('click', event => {
+  const opener = event.target.closest?.('[data-stock-history]');
+  if (opener) {
+    openStockHistory(opener.dataset.stockHistory, opener.dataset.stockHistoryName);
+  }
+});
+$('stockHistoryCloseBtn')?.addEventListener('click', closeStockHistory);
+$('stockHistorySheet')?.addEventListener('click', event => {
+  if (event.target === $('stockHistorySheet')) closeStockHistory();
+});
+
 $('stock360Toggle')?.addEventListener(
   'click',
   () => {
@@ -4566,9 +5482,10 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
       return;
     }
 
-    const today = new Date().toISOString().slice(0, 10);
-    sinceInput.value = today.slice(0, 8) + '01';
-    untilInput.value = today;
+    if(!state.finance) return toast('Actualise Finance avant l’export.');
+    sinceInput.value = state.finance.since || '';
+    untilInput.value = state.finance.until || '';
+    sinceInput.required=false;untilInput.required=false;
     document.getElementById('accountingExportMode').value = 'summary';
     document.getElementById('accountingExportCancelled').checked = false;
     document.getElementById('accountingExportShop').textContent =
@@ -4612,6 +5529,7 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
       ),
     });
 
+    if(!sinceInput.value)params.delete('since');if(!untilInput.value)params.delete('until');
     const controls = [...form.querySelectorAll('input, select, button')];
     controls.forEach((control) => { control.disabled = true; });
     status.textContent = 'Préparation du fichier…';
@@ -4687,20 +5605,14 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
     <div class="sale-photo-actions">
       <button type="button" data-camera>Prendre une photo</button>
       <button type="button" data-gallery>Choisir une photo</button>
-      <input data-camera-input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>
-      <input data-gallery-input type="file" accept="image/jpeg,image/png,image/webp" hidden>
+      <input data-camera-input type="file" accept="image/*" capture="environment" hidden>
+      <input data-gallery-input type="file" accept="image/*" hidden>
     </div>
-    <p>JPEG, PNG ou WebP · 20 Mo maximum avant compression, 12 Mo après.</p>
     <img data-preview alt="Photo du registre" hidden>
     <p data-status role="status" aria-live="polite"></p>
-    <button type="button" data-retry hidden>Réessayer la lecture de la photo</button>
     <form data-review hidden>
       <div class="sale-photo-fields">
-        <label>Date d’en-tête (indicative)<input data-date type="date"></label>
-        <label>Total déclaré du document<input data-document-total type="number" min="0" step="1"></label>
-        <label>Justification du total absent, corrigé ou différent<input data-total-reason maxlength="1000"></label>
-        <label>Justification des ventes similaires (si signalées)<input data-duplicate-reason maxlength="1000"></label>
-        <label>Règle validée pour décompter le stock historique<input data-stock-reason maxlength="1000"></label>
+        <label>Date du registre<input data-date type="date" required></label>
         <label>Devise<input data-currency maxlength="3" pattern="[A-Z]{3}" required></label>
         <label>Regroupement<select data-group required>
           <option value="">Choisir comment lire le registre</option>
@@ -4717,13 +5629,12 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
       <p>Une case « Payé » vide reste inconnue : renseigne le montant après vérification.
       Pour une vente à crédit, choisis le client. Les paiements saisis seront datés du registre.
       Les montants doivent être entiers, dans la devise de la boutique.</p>
-      <div data-daily-totals></div>
       <div data-lines></div>
       <p data-total></p>
       <details><summary>Voir le JSON corrigé</summary><pre data-json></pre></details>
       <label class="sale-photo-check"><input data-confirm type="checkbox" required>
         J'ai vérifié la date, les produits, les paiements, le regroupement et le stock.
-        J’ai vérifié les éventuelles ventes similaires.</label>
+        Ces ventes ne sont pas déjà enregistrées.</label>
       <button type="submit" class="primary">Valider et importer les ventes</button>
     </form>`;
   document.body.appendChild(dialog);
@@ -4733,77 +5644,21 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({
     '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
   }[c]));
-  let contextEpoch = 0;
   const context = () => ({
-    epoch:contextEpoch,
     merchant:state.merchant?.id, shop:state.merchant?.shop_id, token
   });
-  const same = before => before && before.epoch === contextEpoch &&
+  const same = before => before &&
     before.merchant === state.merchant?.id &&
     before.shop === state.merchant?.shop_id &&
     before.token === token && can('sale.create');
   let origin = null, extraction = null, controller = null;
-  let previewUrl = null, busy = false, pendingPhoto = null;
-  let recoveryKey = null, pendingConfirmation = null;
-  const storageKey = 'whatzabi.salePhoto.v2';
-  const fields = ['date', 'currency', 'group', 'stock', 'document-total', 'total-reason', 'duplicate-reason', 'stock-reason'];
-  const rowFields = ['sale-date', 'product', 'quantity', 'price', 'line-total', 'paid', 'channel', 'customer'];
-  function forgetRecovery() {
-    try { sessionStorage.removeItem(storageKey); } catch { /* Storage may be unavailable. */ }
-  }
-  function saveRecovery() {
-    if (!extraction || !same(origin) || !recoveryKey) return;
-    const saved = {
-      key:recoveryKey, extraction, pendingConfirmation,
-      fields:Object.fromEntries(fields.map(name => [name, get(name).value])),
-      rows:[...get('lines').querySelectorAll('[data-row]')].map(field => ({
-        index:field.dataset.row,
-        values:Object.fromEntries(rowFields.map(name => [name, field.querySelector('[data-' + name + ']').value]))
-      })),
-      daily:[...get('daily-totals').querySelectorAll('[data-daily]')].map(field => field.value),
-      dailyDates:[...get('daily-totals').querySelectorAll('[data-daily-date]')].map(field => field.value)
-    };
-    try { sessionStorage.setItem(storageKey, JSON.stringify(saved)); } catch { /* In-memory draft still works. */ }
-  }
-  async function restoreRecovery() {
-    const before = origin;
-    try {
-      const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(
-        JSON.stringify([before.merchant, before.shop, before.token])));
-      if (!same(before)) return;
-      recoveryKey = [...new Uint8Array(hash)].map(x => x.toString(16).padStart(2, '0')).join('');
-      const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
-      if (!saved) return;
-      if (saved.key !== recoveryKey || !saved.extraction?.expires_at ||
-          (!saved.pendingConfirmation && Date.parse(saved.extraction.expires_at) <= Date.now())) { forgetRecovery(); return; }
-      if (extraction) { saveRecovery(); return; }
-      renderDraft(saved.extraction);
-      for (const name of fields) get(name).value = saved.fields[name] ?? '';
-      for (const field of get('lines').querySelectorAll('[data-row]')) {
-        const row = saved.rows.find(row => row.index === field.dataset.row);
-        if (!row) { field.remove(); continue; }
-        for (const name of rowFields) field.querySelector('[data-' + name + ']').value = row.values[name] ?? '';
-      }
-      [...get('daily-totals').querySelectorAll('[data-daily]')].forEach((field, index) => { field.value = saved.daily[index] ?? ''; });
-      [...get('daily-totals').querySelectorAll('[data-daily-date]')].forEach((field, index) => { field.value = saved.dailyDates[index] ?? ''; });
-      pendingConfirmation = saved.pendingConfirmation || null;
-      get('confirm').checked = false;
-      renderJson();
-      setBusy(false);
-      status.textContent = pendingConfirmation ?
-        'Validation à vérifier : relance la même confirmation pour connaître le résultat.' :
-        'Brouillon restauré sans photographie. Vérifie les données avant confirmation.';
-    } catch { /* Recovery unavailable: never apply an unverified draft. */ }
-  }
+  let previewUrl = null, busy = false;
 
   function reset() {
-    forgetRecovery();
-    pendingConfirmation = null;
     extraction = null;
     form.hidden = true;
     form.reset();
     get('lines').replaceChildren();
-    get('daily-totals').replaceChildren();
     get('json').textContent = '';
     get('total').textContent = '';
     get('warnings').textContent = '';
@@ -4811,13 +5666,10 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
     get('preview').removeAttribute('src');
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = null;
-    pendingPhoto = null;
-    get('retry').hidden = true;
   }
   function syncAccess() {
     menu.hidden = !can('sale.create');
-    if (origin && !same(origin)) {
-      contextEpoch += 1;
+    if (dialog.open && !same(origin)) {
       controller?.abort();
       dialog.close();
       reset();
@@ -4830,149 +5682,58 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
     return result;
   };
   syncAccess();
-  menu.addEventListener('click', async () => {
+  menu.addEventListener('click', () => {
     if (!token || !can('sale.create') || !state.merchant?.shop_id) {
       toast('Sélectionne une boutique et reconnecte-toi.');
       return;
     }
     if (busy) return;
-    if (origin && !same(origin)) {
-      reset();
-      status.textContent = '';
-    }
+    reset();
     origin = context();
+    status.textContent = '';
     get('shop').textContent = 'Boutique : ' +
       (state.merchant.active_shop_name || state.merchant.shop_name || origin.shop);
     dialog.showModal();
-    await restoreRecovery();
   });
   get('close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
     controller?.abort();
-    saveRecovery();
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = null;
-    get('preview').removeAttribute('src');
-    get('preview').hidden = true;
-    // A failed extraction may retry its photo in memory; it is never persisted.
+    reset();
   });
   get('camera').addEventListener('click', () => get('camera-input').click());
   get('gallery').addEventListener('click', () => get('gallery-input').click());
 
-  const httpErrors = {
-    400:['invalid_request', 'Vérifie les données et la photo.'],
-    401:['authentication_required', 'Session expirée. Reconnecte-toi pour poursuivre.'],
-    403:['forbidden', 'Tu n’as pas accès à cet import.'],
-    404:['not_found', 'Produit ou client inaccessible. Vérifie les lignes.'],
-    409:['conflict', 'Vérifie la boutique et si cette photo a déjà été importée.'],
-    413:['photo_too_large', 'Photo trop volumineuse : maximum 12 Mo après compression.'],
-    415:['unsupported_photo', 'Photo JPEG, PNG ou WebP requise. Convertis HEIC en JPEG.'],
-    422:['validation_error', 'Vérifie les champs obligatoires et leur format.'],
-    503:['service_unavailable', 'Service de lecture indisponible. Réessaie dans un instant.'],
-    504:['timeout', 'Le serveur a dépassé le délai de réponse. Réessaie.']
-  };
-  function photoError(code, message, requestId = null, statusCode = null) {
-    return Object.assign(new Error(message), {
-      name:'SalePhotoError', code, requestId, status:statusCode,
-      retryable:['network', 'timeout', 'service_unavailable'].includes(code)
-    });
-  }
-  function showError(error, confirming = false) {
-    const known = error.name === 'SalePhotoError';
-    status.textContent = (known ? error.message : 'Import impossible. Réessaie.') +
-      (known && error.requestId ? ' Référence : ' + error.requestId + '.' : '') +
-      (confirming ? ' Le brouillon est conservé dans cette session.' : '') +
-      (confirming && (!known || error.retryable || error.code === 'invalid_response') ?
-        ' Réessaie la même validation pour vérifier le résultat sans créer de doublon.' : '');
-  }
   async function request(path, body, json = false) {
-    if (!same(origin)) throw photoError('context_changed', 'La boutique ou la session a changé. Recommence.');
-    const requestOrigin = origin;
+    if (!same(origin)) throw new Error('La boutique ou la session a changé. Recommence.');
     controller = new AbortController();
     const active = controller;
-    let timedOut = false;
-    let requestId = crypto.randomUUID();
-    const timer = setTimeout(() => { timedOut = true; active.abort(); }, 90000);
+    const timer = setTimeout(() => active.abort(), 90000);
     try {
       const response = await fetch(path, {
         method:'POST', cache:'no-store', signal:active.signal,
         headers:{
-          Authorization:'Bearer ' + requestOrigin.token,
-          'X-Request-ID':requestId,
+          Authorization:'Bearer ' + origin.token,
           ...(json ? {'Content-Type':'application/json'} : {})
         },
         body:json ? JSON.stringify(body) : body
       });
-      const returnedId = response.headers.get('X-Request-ID');
-      if (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(returnedId || '')) {
-        requestId = returnedId;
-      }
-      if (!same(requestOrigin)) throw photoError('context_changed', 'La boutique ou la session a changé. Recommence.', requestId);
+      const result = await response.json();
+      if (!same(origin)) throw new Error('La boutique ou la session a changé. Recommence.');
       if (!response.ok) {
-        const [code, message] = httpErrors[response.status] ||
-          ['http_error', 'Import impossible (HTTP ' + response.status + '). Réessaie ou contacte le support.'];
-        // Only a fixed public business-error vocabulary can cross this boundary.
-        const businessMessages = {
-          total_reconciliation:'Total absent, corrigé ou incohérent : corrige les lignes ou saisis une justification (10 caractères minimum).',
-          business_duplicate:'Ventes similaires détectées : vérifie le registre et justifie les ventes réellement distinctes.',
-          historical_stock_rule:'Décris la règle autorisant le décompte historique du stock actuel.',
-          mixed_sale_dates:'Une vente ne peut pas regrouper plusieurs journées.',
-          draft_expired:'Brouillon expiré : reprends la lecture.',
-          confirmed_payload_changed:'Brouillon déjà confirmé avec un contenu différent. Vérifie les ventes enregistrées.',
-          source_already_imported:'Photo déjà importée. Reprends le brouillon d’origine.',
-          source_changed:'La photo ne correspond pas au brouillon.',
-          daily_total_duplicate:'Un seul sous-total par journée est permis.'
-        };
-        let errorBody;
-        try { errorBody = await response.json(); } catch { /* HTML/empty proxy error. */ }
-        const businessCode = response.status === 409 && errorBody?.error?.code;
-        const candidates = businessCode === 'business_duplicate' && Array.isArray(errorBody?.error?.candidates) ?
-          errorBody.error.candidates.filter(item => Number.isInteger(item.sale_number) && item.sale_number > 0).slice(0, 50) : [];
-        const references = candidates.length ? ' Ventes à vérifier : ' +
-          [...new Set(candidates.map(item => '#' + item.sale_number))].join(', ') + '.' : '';
-        throw photoError(businessMessages[businessCode] ? businessCode : code,
-          (businessMessages[businessCode] || message) + references, requestId, response.status);
-      }
-      let result;
-      try {
-        result = await response.json();
-      } catch (error) {
-        if (active.signal.aborted || error instanceof TypeError) throw error;
-        throw photoError('invalid_response', 'Réponse du serveur illisible. Réessaie.', requestId);
-      }
-      if (!same(requestOrigin)) throw photoError('context_changed', 'La boutique ou la session a changé. Recommence.', requestId);
-      if (!result || (json ?
-        !Array.isArray(result.sale_ids) || !result.sale_ids.length ||
-        !result.sale_ids.every(id => Number.isInteger(id) && id > 0) ||
-        typeof result.already_imported !== 'boolean' :
-        !Array.isArray(result.result?.lines) || !Array.isArray(result.result?.warnings) ||
-        !result.result.lines.every(line => line && Array.isArray(line.warnings) &&
-          Array.isArray(line.uncertain_fields)) ||
-        !/^[a-f0-9-]{36}$/.test(result.draft_id || '') ||
-        String(result.merchant_id) !== String(requestOrigin.merchant) ||
-        !Number.isFinite(Date.parse(result.expires_at)) ||
-        !/^[a-f0-9]{64}$/.test(result.source_sha256 || '') ||
-        String(result.shop_id) !== String(requestOrigin.shop))) {
-        throw photoError('invalid_response', 'Réponse du serveur incomplète. Réessaie.', requestId);
+        if (response.status === 401) logout();
+        throw new Error(typeof result.detail === 'string' ? result.detail :
+          'Vérifie les champs obligatoires (' + response.status + ').');
       }
       return result;
-    } catch (error) {
-      if (error.name === 'SalePhotoError') throw error;
-      if (timedOut) throw photoError('timeout', 'Le délai de réponse est dépassé. Réessaie.', requestId);
-      if (active.signal.aborted) throw photoError('cancelled', 'Opération interrompue. Réessaie.', requestId);
-      throw photoError('network', 'Connexion interrompue. Vérifie le réseau puis réessaie.', requestId);
     } finally {
       clearTimeout(timer);
       if (controller === active) controller = null;
     }
   }
   async function convert(file) {
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file?.type)) {
-      throw photoError('unsupported_photo', 'Choisis une photo JPEG, PNG ou WebP. Convertis HEIC en JPEG.');
-    }
-    if (!file.size) throw photoError('empty_photo', 'La photo est vide. Choisis une autre photo.');
+    if (!file?.type.startsWith('image/')) throw new Error('Choisis une photo.');
     if (file.size > 20 * 1024 * 1024) {
-      throw photoError('photo_too_large', 'Photo trop volumineuse : maximum 20 Mo avant compression.');
+      throw new Error('Photo trop volumineuse : maximum 20 Mo avant compression.');
     }
     const url = URL.createObjectURL(file);
     try {
@@ -4990,12 +5751,11 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
       const blob = await new Promise(resolve =>
         canvas.toBlob(resolve, 'image/jpeg', 0.92));
       if (!blob || blob.size > 12 * 1024 * 1024) {
-        throw photoError('photo_too_large', 'Impossible de préparer cette photo : maximum 12 Mo après compression.');
+        throw new Error('Impossible de préparer cette photo. Utilise un JPEG ou PNG plus léger.');
       }
       return blob;
     } catch (error) {
-      if (error.name === 'SalePhotoError') throw error;
-      throw photoError('unsupported_photo', 'Photo illisible. Choisis un JPEG, PNG ou WebP valide.');
+      throw new Error(error.message || 'Format illisible. Convertis la photo HEIC en JPEG.');
     } finally {
       URL.revokeObjectURL(url);
     }
@@ -5003,51 +5763,32 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
   function setBusy(value) {
     busy = value;
     dialog.querySelectorAll('input, select, button').forEach(control => {
-      if (!control.hasAttribute('data-close')) control.disabled = value ||
-        (!!pendingConfirmation && control.type !== 'submit');
+      if (!control.hasAttribute('data-close')) control.disabled = value;
     });
   }
   async function selected(event) {
-    const file = event?.target.files?.[0];
-    if (event) event.target.value = '';
-    if ((!file && !pendingPhoto) || busy || pendingConfirmation) return;
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || busy) return;
+    reset();
     setBusy(true);
     status.textContent = 'Lecture de la photo…';
     const before = origin;
     try {
-      // A failed replacement must not erase corrections to the previous draft.
-      const blob = file ? await convert(file) : pendingPhoto;
+      const blob = await convert(file);
       if (!dialog.open || !same(before)) return;
-      pendingPhoto = blob;
-      get('retry').hidden = false;
+      previewUrl = URL.createObjectURL(blob);
+      get('preview').src = previewUrl;
+      get('preview').hidden = false;
       const data = new FormData();
       data.append('image', blob, 'registre.jpg');
       const result = await request('/pwa/sales/photo/extract', data);
       if (!dialog.open || !same(before) ||
           String(result.shop_id) !== String(before.shop)) return;
-      if (!result.result.lines.length) {
-        throw photoError('unreadable_photo', 'Aucune ligne lisible. Reprends la photo.');
-      }
-      reset();
-      renderDraft(result);
-      saveRecovery();
-    } catch (error) {
-      if (dialog.open && same(before)) {
-        showError(error);
-      }
-    } finally {
-      setBusy(false);
-      get('retry').hidden = !pendingPhoto;
-    }
-  }
-  get('camera-input').addEventListener('change', selected);
-  get('gallery-input').addEventListener('change', selected);
-  get('retry').addEventListener('click', () => selected());
-  function renderDraft(result) {
       extraction = result;
-      get('document-total').value = result.result.document_total ?? '';
-      get('daily-totals').innerHTML = (result.result.daily_totals || []).map((item, index) =>
-        `<label>Journée du sous-total<input data-daily-date="${index}" type="date" value="${escape(item.sale_date || '')}" required></label><label>Sous-total<input data-daily="${index}" type="number" min="0" step="1" value="${item.total ?? ''}"></label>`).join('');
+      if (!result.result.lines.length) {
+        throw new Error('Aucune ligne lisible. Reprends la photo.');
+      }
       get('date').value = result.result.document_date || '';
       get('currency').value = result.result.currency ||
         state.currencyContext?.shop_currency || 'XOF';
@@ -5062,7 +5803,7 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
           }))
         ];
         const labels = {
-          sale_date:'Date à vérifier', description:'Produit à vérifier', quantity:'Quantité à vérifier',
+          description:'Produit à vérifier', quantity:'Quantité à vérifier',
           unit_price:'Prix à vérifier', line_total:'Total à vérifier',
           paid_amount:'Paiement à vérifier'
         };
@@ -5073,7 +5814,6 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
           <legend>Ligne ${line.row_number} · ${escape(line.description || 'Produit illisible')}</legend>
           <p class="sale-photo-alert">${escape(warnings)}</p>
           <div class="sale-photo-fields">
-          <label>Date de vente<input data-sale-date type="date" value="${escape(line.sale_date || '')}" required></label>
           <label>Produit du catalogue<select data-product required>
             <option value="">Sélectionner le produit</option>
             ${products.map(p => `<option value="${Number(p.product_id)}">${escape(p.name)} · stock ${Number(p.stock || 0)}</option>`).join('')}
@@ -5090,7 +5830,7 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
           <label>Mode de paiement<select data-channel>
             <option value="">À préciser</option><option value="cash">Espèces</option>
             <option value="mobile_money">Mobile Money</option>
-            <option value="card">Carte</option><option value="bank_transfer">Virement</option>
+            <option value="card">Carte</option><option value="bank_transfer">Virement / banque</option>
           </select></label>
           <label>Client si crédit<select data-customer>
             <option value="">Vente comptoir payée</option>
@@ -5102,20 +5842,24 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
       form.hidden = false;
       status.textContent = 'Lecture terminée. Vérifie chaque ligne. Rien n’est enregistré.';
       renderJson();
+    } catch (error) {
+      if (dialog.open && same(before)) {
+        status.textContent = error.name === 'AbortError' ?
+          'Lecture interrompue. Réessaie.' : error.message;
+      }
+    } finally {
+      setBusy(false);
+    }
   }
+  get('camera-input').addEventListener('change', selected);
+  get('gallery-input').addEventListener('change', selected);
   function payload() {
     const number = input => input.value === '' ? null : Number(input.value);
     return {
-      draft_id:extraction.draft_id,
       confirmed:get('confirm').checked,
       shop_id:Number(origin.shop),
       source_sha256:extraction.source_sha256,
-      document_date:get('date').value || null,
-      document_total:number(get('document-total')),
-      daily_totals:[...get('daily-totals').querySelectorAll('[data-daily]')].map((field, index) => ({sale_date:[...get('daily-totals').querySelectorAll('[data-daily-date]')][index].value, total:number(field)})),
-      total_justification:get('total-reason').value.trim() || null,
-      duplicate_justification:get('duplicate-reason').value.trim() || null,
-      stock_justification:get('stock-reason').value.trim() || null,
+      document_date:get('date').value,
       currency:get('currency').value.toUpperCase(),
       affect_stock:get('stock').value === 'deduct',
       rows:[...get('lines').querySelectorAll('[data-row]')].map(field => {
@@ -5123,7 +5867,6 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
         const row = extraction.result.lines[Number(field.dataset.row)];
         return {
           row_number:row.row_number,
-          sale_date:read('sale-date').value,
           sale_group:get('group').value === 'sheet' ? 'registre' : String(row.row_number),
           product_id:number(read('product')),
           quantity:number(read('quantity')),
@@ -5142,9 +5885,7 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
     get('json').textContent = JSON.stringify(data, null, 2);
     get('total').textContent = 'Total des lignes retenues : ' +
       data.rows.reduce((sum,row) => sum + (row.line_total || 0), 0) +
-      ' ' + data.currency + ' · Total déclaré : ' + (data.document_total ?? 'inconnu') +
-      ' · Écart : ' + (data.document_total === null ? 'à justifier' : data.document_total - data.rows.reduce((sum,row) => sum + (row.line_total || 0), 0));
-    saveRecovery();
+      ' ' + data.currency;
   }
   form.addEventListener('input', event => {
     if (event.target !== get('confirm')) get('confirm').checked = false;
@@ -5171,8 +5912,8 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
   });
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (busy || (!pendingConfirmation && !form.reportValidity()) || !same(origin)) return;
-    const data = pendingConfirmation || payload();
+    if (busy || !form.reportValidity() || !same(origin)) return;
+    const data = payload();
     if (!data.rows.length) {
       status.textContent = 'Conserve au moins une ligne.';
       return;
@@ -5192,8 +5933,6 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
         return;
       }
     }
-    pendingConfirmation = data;
-    saveRecovery();
     setBusy(true);
     status.textContent = 'Enregistrement des ventes…';
     try {
@@ -5209,13 +5948,486 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
         if (dialog.open) status.textContent += ' Actualisation indisponible : recharge les listes.';
       }
     } catch (error) {
-      if (same(origin)) {
-        if (error.status && error.status < 500) pendingConfirmation = null;
-        saveRecovery();
-        showError(error, true);
+      if (dialog.open) {
+        status.textContent = error.name === 'AbortError' ?
+          'Réponse interrompue : réessaie la même validation, les doublons sont protégés.' :
+          error.message;
       }
     } finally {
       setBusy(false);
     }
   });
+})();
+
+// Passkeys: the new access token lives in memory and is never persisted.
+function updatePasskeysUI() {
+  const supported = Boolean(window.WhatzabiPasskeys?.supported());
+  $('passkeyLoginBtn').hidden = !passkeysEnabled || !supported;
+  $('passkeyLoginHint').hidden = !passkeysEnabled || !supported;
+  $('passkeyCard').hidden = true; // Shown only after the account-specific rollout check.
+  quickAuthUI?.update(passkeysEnabled);
+  $('passkeyLoginBtn').disabled = passkeyBusy;
+  $('passkeyEnrollBtn').disabled = passkeyBusy || !supported;
+  $('passkeyRecoverBtn').disabled = passkeyBusy;
+  $('passkeyRefreshBtn').disabled = passkeyBusy;
+  $('passkeyList').querySelectorAll('button').forEach((button) => { button.disabled = passkeyBusy; });
+}
+
+async function refreshPasskeyList() {
+  if (!passkeysEnabled || !state.merchant?.user_id) return;
+  try {
+    const keys = await api('/auth/passkeys');
+    $('passkeyList').replaceChildren();
+    for (const key of keys) {
+      const item = document.createElement('li');
+      const label = document.createElement('span');
+      label.textContent = key.name + ' ';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ghost';
+      button.textContent = 'Supprimer';
+      button.setAttribute('aria-label', 'Supprimer ' + key.name);
+      button.addEventListener('click', () => revokePasskey(key.id));
+      item.append(label, button);
+      $('passkeyList').append(item);
+    }
+    if (!keys.length) $('passkeyStatus').textContent = 'Aucune Passkey enregistrée.';
+    updatePasskeysUI();
+  } catch (error) {
+    $('passkeyStatus').textContent = window.WhatzabiPasskeys.message(error);
+  }
+}
+
+async function passkeyAction(action, statusId = 'passkeyStatus') {
+  if (passkeyBusy) return;
+  passkeyBusy = true;
+  $(statusId).textContent = '';
+  updatePasskeysUI();
+  try {
+    await action();
+  } catch (error) {
+    $(statusId).textContent = window.WhatzabiPasskeys.message(error);
+  } finally {
+    passkeyBusy = false;
+    $('passkeyPassword').value = '';
+    updatePasskeysUI();
+  }
+}
+
+$('passkeyLoginBtn').addEventListener('click', () => passkeyAction(async () => {
+  const result = await window.WhatzabiPasskeys.authenticate(api);
+  token = result.access_token;
+  tokenPersistent = false;
+  localStorage.removeItem('whatzabi_token');
+  try {
+    await refresh();
+    $('loginView').hidden = true;
+    $('appView').hidden = false;
+    await updateOfflineSyncBadge();
+    await syncOfflineSales();
+  } catch (error) {
+    logout();
+    throw error;
+  }
+}, 'loginError'));
+
+$('passkeyEnrollForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  passkeyAction(async () => {
+    const password = $('passkeyPassword').value;
+    $('passkeyPassword').value = '';
+    await window.WhatzabiPasskeys.register(api, password, $('passkeyName').value.trim() || 'Mon appareil');
+    $('passkeyStatus').textContent = 'Passkey enregistrée. Vous pouvez l’utiliser à votre prochaine connexion.';
+    await refreshPasskeyList();
+  });
+});
+
+function revokePasskey(passkeyId) {
+  if (!$('passkeyPassword').reportValidity()) return;
+  if (!window.confirm('Supprimer cette Passkey ? Votre mot de passe restera utilisable.')) return;
+  passkeyAction(async () => {
+    await api('/auth/passkeys/revoke', { method: 'POST', body: JSON.stringify({
+      passkey_id: passkeyId, password: $('passkeyPassword').value,
+    }) });
+    $('passkeyStatus').textContent = 'Passkey supprimée.';
+    await api('/auth/me'); // Revoking the current Passkey also invalidates this session.
+    await refreshPasskeyList();
+  });
+}
+
+$('passkeyRecoverBtn').addEventListener('click', () => {
+  if (!$('passkeyPassword').reportValidity()) return;
+  if (!window.confirm('Révoquer toutes vos Passkeys et appareils enregistrés ? Vous pourrez en ajouter après connexion par mot de passe.')) return;
+  passkeyAction(async () => {
+    await api('/auth/passkeys/recover', { method: 'POST', body: JSON.stringify({
+      password: $('passkeyPassword').value,
+    }) });
+    logout();
+    $('loginError').textContent = 'Passkeys révoquées. Reconnectez-vous avec votre mot de passe.';
+  });
+});
+$('passkeyRefreshBtn').addEventListener('click', refreshPasskeyList);
+
+quickAuthUI = window.WhatzabiQuickAuth?.init({ api, identity: () => state.merchant, logout,
+  accept: async (result) => {
+    token = result.access_token;
+    tokenPersistent = false;
+    localStorage.removeItem('whatzabi_token');
+    try {
+      await refresh();
+      $('loginView').hidden = true;
+      $('appView').hidden = false;
+      await updateOfflineSyncBadge();
+      await syncOfflineSales();
+    } catch (error) { logout(); throw error; }
+  },
+});
+
+fetch('/auth/passkeys/capabilities', { cache: 'no-store', credentials: 'same-origin' })
+  .then((response) => response.ok ? response.json() : { enabled: false })
+  .then((result) => { passkeysEnabled = result.enabled === true; updatePasskeysUI(); })
+  .catch(() => { passkeysEnabled = false; updatePasskeysUI(); });
+
+$('changeAccountBtn').addEventListener('click', async () => {
+  await signOut();
+  $('phone').value = '';
+  $('password').value = '';
+  $('phone').focus();
+});
+
+async function signOut() {
+  let unconfirmed = false;
+  try {
+    // Historical logout keeps its exact local-only behavior.
+    if (!tokenPersistent && token && state.merchant?.user_id) await api('/auth/quick/logout', { method: 'POST' });
+  } catch { unconfirmed = true; }
+  finally {
+    logout();
+    if (unconfirmed) $('loginError').textContent = 'Déconnexion locale. Révocation serveur non confirmée ; une session PIN expire au plus tard quinze minutes après sa création.';
+  }
+}
+
+$('productBarcodeBtn').addEventListener('click', async () => {
+  const id = editingProductId, scope = voiceScope();
+  if (!id || !can('product.barcode')) return;
+  const button = $('productBarcodeBtn');
+  button.disabled = true;
+  try {
+    const label = await api(`/pwa/products/${id}/internal-barcode`, {method:'POST'});
+    if (id !== editingProductId || scope !== voiceScope()) return;
+    $('internalBarcodeName').textContent = label.name;
+    $('internalBarcodeImage').src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(label.svg);
+    $('internalBarcodeLabel').dataset.barcode = label.barcode;
+    $('internalBarcodeLabel').hidden = false;
+  } catch (error) { toast(error.message); }
+  finally { button.disabled = false; }
+});
+$('internalBarcodePrint').addEventListener('click', () => {
+  document.body.classList.add('printing-internal-label');
+  try { window.print(); } finally { document.body.classList.remove('printing-internal-label'); }
+});
+
+let refundDraft = null;
+const refundScope = () => `${state.merchant?.id}:${state.merchant?.shop_id}`;
+const refundDraftKey = () => 'whatzabi:refund:v1:' + refundScope();
+function fillRefundDraft(draft) {
+  refundDraft = draft;
+  $('refundForm').hidden = !can('refund.create');
+  $('refundAmount').value = draft.amount;
+  $('refundChannel').value = draft.channel;
+  $('refundEffectiveAt').value = draft.effective_at;
+  $('refundReference').value = draft.reference || '';
+  $('refundConfirmed').checked = false;
+}
+async function loadRefundsDue() {
+  const scope = refundScope();
+  const rows = await api('/pwa/finance/refunds-due');
+  if (scope !== refundScope()) return;
+  $('refundForm').hidden = true; refundDraft = null;
+  const list = $('refundDueList'); list.replaceChildren();
+  for (const row of rows.filter(r => r.remaining > 0)) {
+    const line = document.createElement('p');
+    line.textContent = `Vente #${row.sale_id} : ${fmt(row.remaining)} à restituer ; créance annulée ${fmt(row.receivable_waived)}. `;
+    if (can('refund.create')) {
+      const button = document.createElement('button'); button.type = 'button';
+      button.dataset.refundSale = row.sale_id; button.textContent = 'Saisir un remboursement effectué';
+      button.onclick = () => {
+        const saved = localStorage.getItem(refundDraftKey());
+        if (saved) return fillRefundDraft(JSON.parse(saved));
+        fillRefundDraft({sale_id:row.sale_id,amount:row.remaining,channel:'cash',effective_at:new Date().toISOString(),reference:null,idempotency_key:crypto.randomUUID(),scope});
+      }; line.appendChild(button);
+    } list.appendChild(line);
+  }
+  const saved = localStorage.getItem(refundDraftKey());
+  if (saved && can('refund.create')) fillRefundDraft(JSON.parse(saved));
+}
+$('refundForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!refundDraft || refundDraft.scope !== refundScope() || !can('refund.create') || !$('refundConfirmed').checked) return;
+  const scope = refundScope(), key = refundDraftKey();
+  const existing = localStorage.getItem(key);
+  const draft = existing ? JSON.parse(existing) : {...refundDraft,
+    amount:Number($('refundAmount').value),channel:$('refundChannel').value,
+    effective_at:$('refundEffectiveAt').value,reference:$('refundReference').value || null};
+  localStorage.setItem(key,JSON.stringify(draft));
+  const {scope:origin,...payload} = draft;
+  $('refundSubmit').disabled = true;
+  try {
+    const result = await api('/pwa/finance/refunds',{method:'POST',body:JSON.stringify({...payload,confirmed:true})});
+    localStorage.removeItem(key);
+    if (scope !== refundScope()) return;
+    $('refundReceipt').textContent = `Remboursement #${result.id} enregistré : ${fmt(result.amount)} · ${result.channel} · ${result.effective_at}`;
+    await loadFinanceOverview(state.financePeriod);
+  } catch (error) {
+    // A definitive validation refusal created no refund. Permit correction,
+    // while retaining the same identity after an uncertain network outcome.
+    if ([400,422].includes(error.status)) localStorage.removeItem(key);
+    if(scope===refundScope()) $('refundReceipt').textContent = error.message +
+      ([400,422].includes(error.status) ? ' — corrige la saisie puis confirme.' : ' — le reçu sera recherché avec la même clé à la reprise.');
+  }
+  finally { $('refundSubmit').disabled = false; }
+});
+$('financeAsOf').addEventListener('change',()=>loadFinanceOverview(state.financePeriod));
+$('financeCashExport').addEventListener('click',async()=>{
+  const f=state.finance;if(!f)return;
+  const query=new URLSearchParams();if(f.since)query.set('since',f.since);if(f.until)query.set('until',f.until);
+  const before=token;
+  const response=await fetch('/pwa/exports/cash.csv?'+query,{headers:{Authorization:'Bearer '+token}});
+  if(before!==token || state.finance!==f)return;
+  if(!response.ok)return toast('Export indisponible');
+  const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download='encaissements.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+
+// D01/D02: durable immutable requests, scoped to the authenticated origin.
+const PaymentJournal = (() => {
+  const prefix = 'whatzabi:declared-payment:v1:';
+  const origin = () => [state.merchant?.id, state.merchant?.user_id, state.merchant?.shop_id].join(':');
+  const key = (kind, id) => prefix + origin() + ':' + kind + ':' + id;
+  const read = k => { const raw = localStorage.getItem(k); return raw ? JSON.parse(raw) : null; };
+  const write = (k, value) => localStorage.setItem(k, JSON.stringify(value));
+  const forms = {};
+  function view(kind) { return kind === 'client' ? 'receivablePayment' : 'supplierPayment'; }
+  function open(kind, id) {
+    const k = key(kind, id), record = read(k), base = view(kind);
+    const pending = record && record.status !== 'confirmed' ? record : null;
+    forms[kind] = {key:k, id, origin:origin(), generation:record?.payload.idempotency_key || null,
+      effective_at:pending?.payload.effective_at || new Date().toISOString()};
+    for (const [field, name] of [['Amount','amount'],['Channel','channel'],['Reference','reference']]) {
+      const input = $(base + field);
+      if (pending) input.value = pending.payload[name] ?? '';
+      input.disabled = !!pending;
+    }
+    let date = $(base + 'Effective');
+    if (!date) {
+      date = document.createElement('p'); date.id = base + 'Effective'; date.setAttribute('role','status');
+      $(base + 'Meta').after(date);
+    }
+    date.textContent = 'Date effective déclarée : ' + forms[kind].effective_at + ' · règlement enregistré, aucun paiement bancaire';
+    $(base + 'SubmitBtn').textContent = pending ? 'Reprendre le même règlement' : 'Confirmer le règlement';
+    let correct = $(base + 'Correct');
+    if (!correct) {
+      correct = document.createElement('button'); correct.id = base + 'Correct'; correct.type = 'button';
+      correct.textContent = 'Corriger le règlement refusé'; $(base + 'SubmitBtn').after(correct);
+      correct.onclick = () => {
+        const f = forms[kind], r = f && read(f.key);
+        if (!r || r.status !== 'refused') return;
+        // Only a certain 400/422 refusal can begin a new editable cycle.
+        write(f.key, {...r,status:'confirmed',refused:true}); open(kind,f.id);
+      };
+    }
+    correct.hidden = pending?.status !== 'refused';
+    $(base + 'Amount').focus();
+    return !!pending;
+  }
+  function valid(receipt, record) {
+    const p = record.payload, target = record.kind === 'client' ? 'sale_id' : 'purchase_id';
+    return receipt && Number.isInteger(receipt.id) && receipt.id > 0 &&
+      receipt.idempotency_key === p.idempotency_key && receipt[target] === p[target] &&
+      receipt.merchant_id === record.merchant && receipt.shop_id === record.shop &&
+      receipt.amount === p.amount && receipt.channel === p.channel &&
+      (receipt.reference || null) === (p.reference || null) &&
+      parseApiDate(receipt.effective_at).getTime() === parseApiDate(p.effective_at).getTime() &&
+      Array.isArray(receipt.allocations) && receipt.allocations.length > 0 &&
+      receipt.allocations.every(a => Number.isInteger(a.amount) && a.amount > 0) &&
+      receipt.allocations.reduce((sum,a) => sum+a.amount,0) === p.amount;
+  }
+  async function transmit(k, record) {
+    if (record.origin !== origin()) throw Error('Revenir au compte et à la boutique d’origine.');
+    const before = origin();
+    try {
+      const receipt = await api(record.kind === 'client' ? '/pwa/payments' : '/pwa/supplier-payments',
+        {method:'POST',body:JSON.stringify(record.payload)});
+      if (!valid(receipt,record)) throw Error('Reçu non conforme : règlement conservé, reprendre la même opération.');
+      // Store the valid receipt with its operation, even if navigation changed.
+      write(k + ':receipt:' + receipt.id,{...record,status:'confirmed',receipt});
+      write(k,{...record,status:'confirmed',receipt});
+      if (before !== origin()) return false;
+      render(); showReceipt(receipt,record.kind); return true;
+    } catch (error) {
+      if ([400,422].includes(error.status)) write(k,{...record,status:'refused',error:error.message});
+      if (before === origin()) render();
+      throw error;
+    }
+  }
+  async function send(kind, payload) {
+    if (!navigator.locks) throw Error('Ce navigateur ne permet pas la reprise sûre entre onglets. Utiliser un navigateur compatible.');
+    const f = forms[kind];
+    if (!f || f.origin !== origin()) throw Error('Le contexte a changé. Rouvrir le règlement.');
+    return navigator.locks.request(f.key,async () => {
+      if (f.origin !== origin()) throw Error('Le contexte a changé.');
+      let record = read(f.key);
+      if (record?.status === 'confirmed' && record.payload.idempotency_key !== f.generation) {
+        showReceipt(record.receipt,kind);
+        throw Error('Un autre onglet a confirmé ce règlement. Rouvrir pour un nouveau règlement distinct.');
+      }
+      if (!record || record.status === 'confirmed') {
+        record = {kind,origin:origin(),merchant:state.merchant.id,shop:state.merchant.shop_id,
+          status:'pending',payload:{...payload,effective_at:f.effective_at,idempotency_key:crypto.randomUUID()}};
+        write(f.key,record); // Must succeed before any HTTP request.
+      }
+      if (record.status === 'refused') throw Error('Règlement refusé sans écriture. Utiliser « Corriger le règlement refusé ».');
+      return transmit(f.key,record);
+    });
+  }
+  function showReceipt(receipt,kind) {
+    if (!receipt) return;
+    let panel = $('declaredPaymentReceipt');
+    if (!panel) { panel = document.createElement('div');panel.id='declaredPaymentReceipt';panel.className='voice-sheet';
+      const card=document.createElement('div');card.className='voice-sheet-card';card.setAttribute('role','dialog');card.setAttribute('aria-label','Reçu du règlement');
+      const close=document.createElement('button');close.type='button';close.textContent='Fermer le reçu';close.onclick=()=>{panel.hidden=true;};
+      card.append(close,document.createElement('pre'));panel.append(card);document.body.append(panel); }
+    panel.querySelector('pre').textContent = 'Reçu '+(kind==='client'?'client':'fournisseur')+' #'+receipt.id+'\nBoutique #'+receipt.shop_id+
+      '\nDate effective : '+fmtSaleDate(receipt.effective_at)+'\nMontant : '+operationMoney(receipt.amount,receipt.currency_code)+'\nCanal : '+channelLabel(receipt.channel)+
+      (allocationText(receipt.allocations,receipt.currency_code) ? '\nRéparti :'+allocationText(receipt.allocations,receipt.currency_code).replace(' · imputé sur',''):'');
+    panel.hidden=false;panel.querySelector('button').focus();
+  }
+  function render() {
+    let panel=$('declaredPayments');
+    if (!panel) { panel=document.createElement('details');panel.id='declaredPayments';panel.className='card declared-payments';($('finance')||$('appView'))?.prepend(panel); }
+    panel.replaceChildren();const summary=document.createElement('summary');summary.textContent='Règlements conservés et reçus';panel.append(summary);
+    const start=prefix+origin()+':';
+    for (let n=0;n<localStorage.length;n++) {
+      const k=localStorage.key(n);if (!k.startsWith(start)) continue;
+      let r;try {r=read(k);}catch(_){summary.textContent='Règlement illisible — rapprochement requis';continue;}
+      const button=document.createElement('button');button.type='button';
+      if(!k.includes(':receipt:'))button.dataset.paymentLiveKind=r.kind;
+      button.textContent=(r.status==='confirmed'?'Consulter le reçu':'Reprendre le règlement en attente')+' · '+(r.kind==='client'?'client':'fournisseur')+' · '+operationMoney(r.payload.amount,r.receipt?.currency_code);
+      button.onclick=async()=>{try{if(r.status==='confirmed')showReceipt(r.receipt,r.kind);else await navigator.locks.request(k,()=>transmit(k,read(k)));}catch(e){toast(e.message);}};
+      if(r.status!=='confirmed')panel.open=true;
+      panel.append(button);
+    }
+    // P9 : rien à montrer → pas de bandeau vide.
+    panel.hidden = !panel.querySelector('button') && summary.textContent==='Règlements conservés et reçus';
+  }
+  addEventListener('storage',()=>{if(state.merchant)render();});
+  return {open,send,render};
+})();
+
+async function commercialConfirm(title, summary) {
+  const before=[token,state.merchant?.id,state.merchant?.shop_id].join(':');
+  const focus=document.activeElement;
+  return new Promise(resolve=>{
+    const dialog=document.createElement('dialog');dialog.className='commercial-confirm';
+    const heading=document.createElement('h2');heading.textContent=title;
+    const details=document.createElement('p');details.textContent=(state.merchant?.active_shop_name || state.merchant?.shop_name || 'Boutique')+' · '+fmtSaleDate(summary.date || new Date())+'\n'+(summary.lines||[]).join('\n')+'\nTotal '+fmt(summary.total)+' · Payé '+fmt(summary.paid)+' · Reste '+fmt(summary.remaining)+'\nCanal : '+channelLabel(summary.channel)+(summary.tendered!=null?' · Remis '+fmt(summary.tendered)+' · Rendu '+fmt(summary.tendered-summary.paid):'');
+    const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Revenir à la saisie';
+    const accept=document.createElement('button');accept.type='button';accept.textContent='Confirmer maintenant';accept.className='primary';
+    const done=value=>{dialog.close();dialog.remove();focus?.focus();resolve(value && before===[token,state.merchant?.id,state.merchant?.shop_id].join(':'));};
+    cancel.onclick=()=>done(false);accept.onclick=()=>done(true);dialog.addEventListener('cancel',e=>{e.preventDefault();done(false);});
+    dialog.append(heading,details,cancel,accept);document.body.append(dialog);dialog.showModal();cancel.focus();
+  });
+}
+function allocationText(allocations,currency) {
+  if(!Array.isArray(allocations) || !allocations.length) return '';
+  const parts=allocations.filter(a=>a && Number(a.amount)>0).map(a=>{const ref=a.sale_id ?? a.purchase_id ?? a.operation_id;return (ref!=null?'n° '+ref+' : ':'')+operationMoney(a.amount,currency);});
+  return parts.length ? ' · imputé sur '+parts.join(', ') : '';
+}
+function commercialReceipt(label, receipt) {
+  let box=$('commercialReceipt');
+  if(!box){box=document.createElement('details');box.id='commercialReceipt';$('appView').prepend(box);}
+  box.replaceChildren();const heading=document.createElement('summary');heading.textContent=label+' #'+(receipt.sale_number || receipt.id)+' — reçu';
+  const text=document.createElement('p');text.textContent='Boutique '+(state.merchant?.active_shop_name || state.merchant?.shop_id)+' · '+fmtSaleDate(receipt.created_at)+'\nTotal '+operationMoney(receipt.total_amount,receipt.currency_code)+' · Payé '+operationMoney(receipt.paid_amount,receipt.currency_code)+' · Reste '+operationMoney(receipt.remaining_amount,receipt.currency_code);
+  if(receipt.channel)text.textContent+='\nCanal déclaré : '+channelLabel(receipt.channel);
+  // A5 : pas de JSON technique dans le reçu ; les imputations sont résumées.
+  for(const payment of receipt.payment_details || [])text.textContent+='\nRèglement #'+payment.id+' · '+operationMoney(payment.amount,receipt.currency_code)+' · '+channelLabel(payment.channel)+' · '+(payment.effective_at ? fmtSaleDate(payment.effective_at) : 'date effective inconnue')+allocationText(payment.allocations,receipt.currency_code);
+  box.append(heading,text);box.open=true;
+}
+
+function invalidateFinance() {
+  state.finance=null;
+  for(const id of ['financeRevenue','financeGrossMargin','financeMarginRate','financeSalesPaid','financeSupplierPaid','financeReceivables','financeOverdue','financePayables','financeExpenses','financeCashflow','financeStockValue','financePotentialSales','financeAssets','financeLiabilities','financeNetPosition','financeRefundsDue','financeRefundsPaid','statRevenue','statExpenses','statDebt','statSupplierDebt']) if($(id))$(id).textContent='—';
+  if($('commercialPeriodRead'))$('commercialPeriodRead').textContent='Lecture en attente — aucun résultat de période exportable';
+  if($('commercialDetailRows'))$('commercialDetailRows').replaceChildren();
+}
+(() => {
+  const bar=document.createElement('section');bar.className='card commercial-period';bar.setAttribute('aria-label','Période commune Accueil et Finance');
+  bar.innerHTML='<label>Période <select id="commercialPeriod" aria-label="Période"><option value="today">Aujourd’hui</option><option value="yesterday">Hier</option><option value="week">Cette semaine</option><option value="month" selected>Ce mois</option><option value="previous_month">Mois précédent</option><option value="custom">Personnalisée</option><option value="all">Depuis le début</option></select></label><label>Début inclus<input id="commercialSince" type="date"></label><label>Fin incluse<input id="commercialUntil" type="date"></label><button id="commercialApply" type="button">Appliquer la période</button><p id="commercialPeriodRead" role="status"></p>';
+  bar.id='commercialPeriodBar';
+  ($('dashboard').querySelector('.home-stats')||$('dashboard')).before(bar);
+  const syncCustomPeriod=()=>{const custom=$('commercialPeriod').value==='custom';for(const id of ['commercialSince','commercialUntil','commercialApply'])$(id).closest('label')?($(id).closest('label').hidden=!custom):($(id).hidden=!custom);};
+  $('commercialPeriod').addEventListener('change',syncCustomPeriod);syncCustomPeriod();
+  $('commercialPeriod').onchange=()=>{if($('commercialPeriod').value!=='custom')void loadFinanceOverview($('commercialPeriod').value);};
+  $('commercialApply').onclick=()=>loadFinanceOverview($('commercialPeriod').value);
+  // Separate current positions physically from period activity.
+  const position=document.createElement('section');position.className='card commercial-current';position.append($('financeCurrentLabel'));
+  for(const id of ['financeReceivables','financePayables','financeStockValue','financeAssets']) {const card=$(id).closest('article');if(card)position.append(card);}
+  $('finance').append(position);
+  const panel=document.createElement('section');panel.className='card';
+  panel.innerHTML='<h2>Opérations justificatives</h2><label>Indicateur<select id="commercialDetailKind"><option value="sales">CA actif révisé</option><option value="receipts">Encaissements clients</option><option value="supplier_payments">Décaissements fournisseurs</option><option value="purchases">Achats reçus</option><option value="expenses">Dépenses</option><option value="refunds">Remboursements clients</option><option value="receivables">Créances actuelles</option><option value="payables">Dettes actuelles</option></select></label><button id="commercialDetails" type="button">Voir les opérations</button><button id="commercialExport" type="button">Exporter ce détail</button><p id="commercialDetailStatus" role="status"></p><div id="commercialDetailRows"></div><button id="commercialPrevious" type="button">Page précédente</button><button id="commercialNext" type="button">Page suivante</button>';
+  $('finance').append(panel);let page=1,total=0,detailRequest=0;
+  const params=()=>{const f=state.finance;if(!f)throw Error('Actualise la période avant de consulter ou exporter.');const q=new URLSearchParams();if(f.since)q.set('since',f.since);if(f.until)q.set('until',f.until);return q;};
+  async function detail(){const current=++detailRequest,before=token,f=state.finance;try{
+    const q=params();q.set('kind',$('commercialDetailKind').value);q.set('page',page);q.set('size','25');
+    $('commercialDetailRows').replaceChildren();const data=await api('/pwa/finance/details?'+q);
+    if(current!==detailRequest || before!==token || f!==state.finance)return;
+    total=data.count;$('commercialDetailStatus').textContent=total+' opérations · page '+page+' · Total daté '+fmt(data.known_amount)+' · Sans date : '+data.unknown_count+' / '+fmt(data.unknown_amount)+' · '+(data.basis==='current'?'Encours actuel, hors période':$('commercialPeriodRead').textContent);
+    for(const row of data.rows){const line=document.createElement('p');line.textContent='#'+row.id+' · opération #'+row.operation_id+' · '+operationMoney(row.amount,row.currency_code)+' · '+(row.effective_at ? fmtSaleDate(row.effective_at) : 'Date inconnue — exclue des totaux de période')+' · '+channelLabel(row.channel);$('commercialDetailRows').append(line);}
+    $('commercialPrevious').disabled=page===1;$('commercialNext').disabled=page*25>=total;
+  }catch(e){if(current===detailRequest && before===token && f===state.finance){$('commercialDetailRows').replaceChildren();$('commercialDetailStatus').textContent=e.message;}}}
+  $('commercialDetailKind').onchange=()=>{detailRequest++;page=1;total=0;$('commercialDetailRows').replaceChildren();$('commercialDetailStatus').textContent='Choix modifié : consulter le détail.';};
+  $('commercialDetails').onclick=()=>{page=1;void detail();};$('commercialPrevious').onclick=()=>{if(page>1){page--;void detail();}};$('commercialNext').onclick=()=>{if(page*25<total){page++;void detail();}};
+  $('commercialExport').onclick=async()=>{try{let kind=$('commercialDetailKind').value;const q=params(),before=token,f=state.finance;
+    
+    if(['receipts','refunds'].includes(kind)){q.set('movement',kind==='receipts'?'receipt':'refund');kind='cash';}
+    const response=await fetch('/pwa/exports/'+kind+'.csv?'+q,{headers:{Authorization:'Bearer '+token}});if(!response.ok)throw Error('Export indisponible');
+    const blob=await response.blob();if(before!==token || f!==state.finance)return;
+    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=kind+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch(e){toast(e.message);}};
+})();
+
+function operationMoney(amount,currency){return currency ? new Intl.NumberFormat('fr-FR',{style:'currency',currency,maximumFractionDigits:2}).format(amount) : String(amount)+' (devise non précisée)';}
+
+// Bouton « œil » : affiche ou masque ce qui est saisi dans les champs mot de passe / PIN.
+(function enablePasswordToggles() {
+  const EYE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 19c-7 0-11-7-11-7a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 7 11 7a18.5 18.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/></svg>';
+  function decorate(input) {
+    if (!input || input.dataset.pwToggle || input.type !== 'password') return;
+    input.dataset.pwToggle = '1';
+    const wrap = document.createElement('span');
+    wrap.className = 'pw-wrap';
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'pw-toggle';
+    button.setAttribute('aria-label', 'Afficher la saisie');
+    button.setAttribute('aria-pressed', 'false');
+    button.innerHTML = EYE;
+    button.addEventListener('click', (event) => {
+      event.preventDefault();
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      button.innerHTML = show ? EYE_OFF : EYE;
+      button.setAttribute('aria-label', show ? 'Masquer la saisie' : 'Afficher la saisie');
+      button.setAttribute('aria-pressed', String(show));
+      input.focus({preventScroll: true});
+    });
+    wrap.appendChild(button);
+  }
+  const scan = () => document.querySelectorAll('input[type="password"]').forEach(decorate);
+  scan();
+  document.addEventListener('DOMContentLoaded', scan);
+  // Les champs du PIN et de la Passkey apparaissent plus tard dans l'application.
+  new MutationObserver(scan).observe(document.documentElement, {childList: true, subtree: true});
 })();

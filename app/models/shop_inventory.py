@@ -21,4 +21,6 @@ class ShopInventory(Base):
     stock: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     initial_stock: Mapped[int | None] = mapped_column(Integer, nullable=True)
     threshold: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    # T2 (migration 019) : dernière fois que ce produit a été compté et approuvé (« vérifié »).
+    last_counted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())

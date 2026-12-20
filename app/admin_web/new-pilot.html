@@ -6,7 +6,7 @@
   <title>Donner accès | Whatzabi Admin</title>
   <link rel="stylesheet" href="/admin-web/admin.css">
   <link rel="stylesheet" href="/admin-web/tokens.css">
-  <link rel="stylesheet" href="/admin-web/components.css">
+  <link rel="stylesheet" href="/admin-web/components.css?v=2-ux-20261217">
   <link rel="stylesheet" href="/admin-web/layout.css">
 </head>
 
@@ -41,13 +41,6 @@
           class="admin-error"
           hidden
           role="alert"
-        ></div>
-
-        <div
-          id="new-pilot-success"
-          class="admin-success"
-          hidden
-          role="status"
         ></div>
 
         <div class="admin-form-grid">
@@ -88,29 +81,67 @@
               placeholder="+229 01 97 00 00 00"
               required
             >
-            <small>
-              Utilisez de préférence le format international.
+            <small id="whatsapp-preview" aria-live="polite">
+              L'indicatif du pays choisi sera ajouté s'il manque.
             </small>
           </div>
 
           <div class="admin-field">
             <label for="country-code">Pays</label>
             <select id="country-code" name="country_code" required>
-              <option value="BJ" selected>Bénin</option>
-              <option value="CI">Côte d'Ivoire</option>
-              <option value="TG">Togo</option>
-              <option value="SN">Sénégal</option>
-              <option value="CD">RD Congo</option>
-              <option value="FR">France</option>
+              <optgroup label="Pays du pilote">
+                <option value="BJ" selected>Bénin</option>
+                <option value="NE">Niger</option>
+                <option value="CM">Cameroun</option>
+                <option value="TG">Togo</option>
+              </optgroup>
+              <optgroup label="Autres pays">
+                <option value="DZ">Algérie</option>
+                <option value="BF">Burkina Faso</option>
+                <option value="BI">Burundi</option>
+                <option value="CF">Centrafrique</option>
+                <option value="KM">Comores</option>
+                <option value="CG">Congo-Brazzaville</option>
+                <option value="CI">Côte d’Ivoire</option>
+                <option value="DJ">Djibouti</option>
+                <option value="GA">Gabon</option>
+                <option value="GN">Guinée</option>
+                <option value="GQ">Guinée équatoriale</option>
+                <option value="MG">Madagascar</option>
+                <option value="ML">Mali</option>
+                <option value="MA">Maroc</option>
+                <option value="MU">Maurice</option>
+                <option value="MR">Mauritanie</option>
+                <option value="CD">RD Congo</option>
+                <option value="RW">Rwanda</option>
+                <option value="SN">Sénégal</option>
+                <option value="SC">Seychelles</option>
+                <option value="TD">Tchad</option>
+                <option value="TN">Tunisie</option>
+                <option value="FR">France</option>
+              </optgroup>
             </select>
           </div>
 
           <div class="admin-field">
             <label for="currency-code">Devise</label>
             <select id="currency-code" name="currency_code" required>
-              <option value="XOF" selected>Franc CFA (XOF)</option>
-              <option value="CDF">Franc congolais (CDF)</option>
+              <option value="XOF" selected>Franc CFA BCEAO (XOF)</option>
+              <option value="XAF">Franc CFA BEAC (XAF)</option>
               <option value="EUR">Euro (EUR)</option>
+              <option value="BIF">Franc burundais (BIF)</option>
+              <option value="CDF">Franc congolais (CDF)</option>
+              <option value="DJF">Franc djiboutien (DJF)</option>
+              <option value="DZD">Dinar algérien (DZD)</option>
+              <option value="GNF">Franc guinéen (GNF)</option>
+              <option value="KMF">Franc comorien (KMF)</option>
+              <option value="MAD">Dirham marocain (MAD)</option>
+              <option value="MGA">Ariary malgache (MGA)</option>
+              <option value="MRU">Ouguiya mauritanien (MRU)</option>
+              <option value="MUR">Roupie mauricienne (MUR)</option>
+              <option value="RWF">Franc rwandais (RWF)</option>
+              <option value="SCR">Roupie seychelloise (SCR)</option>
+              <option value="TND">Dinar tunisien (TND)</option>
             </select>
           </div>
 
@@ -166,6 +197,13 @@
       class="admin-form-card"
       hidden
     >
+        <div
+          id="new-pilot-success"
+          class="admin-success"
+          hidden
+          role="status"
+        ></div>
+
       <p class="admin-eyebrow">Invitation créée</p>
       <h2 id="created-merchant-name">Commerce créé</h2>
 
@@ -210,6 +248,6 @@
   </main>
 
   <script src="/admin-web/admin.js"></script>
-  <script src="/admin-web/new-pilot.js"></script>
+  <script src="/admin-web/new-pilot.js?v=2-ux-20261217"></script>
 </body>
 </html>

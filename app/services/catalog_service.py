@@ -106,14 +106,12 @@ def update_product_purchase_price(action: dict[str, Any], db: Session) -> str:
 
 
 def update_product_stock(action: dict[str, Any], db: Session) -> str:
-    """Corrige l'inventaire et conserve la trace de l'écart constaté."""
-    from app.models.stock_movement import StockMovement
-    from app.services.shop_context_service import (
-        adjust_stock,
-        get_current_shop_id,
-        get_effective_stock,
-        record_shop_operation,
-    )
+    """Corrige l'inventaire et conserve la trace de l'écart constaté.
+
+    L'écart est calculé sous verrou (écrivain unique) : une vente passée
+    pendant la correction n'est jamais écrasée.
+    """
+    from app.services.stock_ledger import set_stock_level
 
     product = _resolve_existing_product(str(action["product"]), db)
     new_stock = int(action.get("stock") or 0)
@@ -121,31 +119,18 @@ def update_product_stock(action: dict[str, Any], db: Session) -> str:
     if new_stock < 0:
         raise ValueError("Le stock ne peut pas être négatif.")
 
-    old_stock = get_effective_stock(product, db)
-    quantity_delta = new_stock - old_stock
-
-    if quantity_delta != 0:
-        adjust_stock(product, quantity_delta, db)
-
-        movement = StockMovement(
-            product_id=product.id,
-            movement_type="inventory_adjustment",
-            quantity=quantity_delta,
-            reference_type="inventory_adjustment",
-            reference_id=product.id,
-            note=f"Correction inventaire : {old_stock} → {new_stock}",
-        )
-        db.add(movement)
-        db.flush()
-
-        if get_current_shop_id(db) is not None:
-            record_shop_operation("stock_movement", movement.id, db)
+    change = set_stock_level(
+        db,
+        product,
+        new_stock,
+        note="Correction inventaire : {before} → {after}",
+    )
 
     db.commit()
 
     return (
         f"✅ Stock de {product.name} mis à jour : "
-        f"{old_stock} → {new_stock} {product.unit}."
+        f"{change.before} → {new_stock} {product.unit}."
     )
 
 

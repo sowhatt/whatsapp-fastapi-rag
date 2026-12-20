@@ -87,7 +87,8 @@ def _business_terms(vocabulary: list[str] | None) -> list[str]:
 
 def build_transcription_prompt(vocabulary: list[str] | None) -> str:
     """Amorce la transcription avec le vocabulaire métier du commerce."""
-    prompt = "Gestion de commerce au Bénin. Vocabulaire : "
+    prompt = ("Caisse d'un commerce. Exemples : « vends 2 Coca », « 3 pains et 1 sucre ». "
+              "Écris les quantités en chiffres. Vocabulaire : ")
     max_length = 600
 
     included: list[str] = []

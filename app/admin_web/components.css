@@ -288,3 +288,31 @@ select:focus-visible {
     flex-direction: column;
   }
 }
+
+/* Bordure des champs : 3:1 minimum sur blanc (WCAG 1.4.11) */
+#admin-login-form input,
+.pilot-search input,
+.admin-field input,
+.admin-field select,
+.detail-action-row select {
+  border-color: #7f8896;
+}
+
+#admin-login-form input:focus,
+.pilot-search input:focus,
+.admin-field input:focus,
+.admin-field select:focus,
+.detail-action-row select:focus {
+  border-color: var(--primary);
+}
+
+/* 16px sur mobile : en dessous, Safari iOS zoome au focus */
+@media (max-width: 760px) {
+  #admin-login-form input,
+  .pilot-search input,
+  .admin-field input,
+  .admin-field select,
+  .detail-action-row select {
+    font-size: var(--font-md);
+  }
+}

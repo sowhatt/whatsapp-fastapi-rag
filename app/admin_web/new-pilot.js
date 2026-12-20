@@ -74,10 +74,10 @@
     if (!pendingInvitationUrl || !pendingInvitationPhone) return;
 
     const message =
-      `Bonjour, bienvenue sur Whatzabi !\\n\\n` +
-      `Votre espace ${pendingMerchantName} est prêt.\\n` +
-      `Activez votre compte avec ce lien personnel :\\n` +
-      `${pendingInvitationUrl}\\n\\n` +
+      `Bonjour, bienvenue sur Whatzabi !\n\n` +
+      `Votre espace ${pendingMerchantName} est prêt.\n` +
+      `Activez votre compte avec ce lien personnel :\n` +
+      `${pendingInvitationUrl}\n\n` +
       `Ce lien est confidentiel et à usage unique.`;
 
     const url =
@@ -136,9 +136,92 @@
     return "Impossible de créer l'accès pilote.";
   }
 
-  function normalizePhone(value) {
-    return value.trim().replace(/[\s()-]/g, "");
+  const DIAL_BY_COUNTRY = {
+    BJ: "229", DZ: "213", BF: "226", BI: "257", CM: "237", CF: "236",
+    KM: "269", CG: "242", CI: "225", DJ: "253", GA: "241", GN: "224",
+    GQ: "240", MG: "261", ML: "223", MA: "212", MU: "230", MR: "222",
+    NE: "227", CD: "243", RW: "250", SN: "221", SC: "248", TD: "235",
+    TG: "228", TN: "216", FR: "33",
+  };
+  const TRUNK_ZERO_DIALS = new Set(["33", "212", "213", "243", "250", "261"]);
+
+  // Renvoie le numéro au format +indicatif…, ou "" s'il est inutilisable.
+  function normalizePhone(value, country) {
+    const raw = value.trim().replace(/[\s().-]/g, "");
+    const dial = DIAL_BY_COUNTRY[country];
+    let digits;
+    if (/^\+\d+$/.test(raw)) digits = raw.slice(1);
+    else if (/^00\d+$/.test(raw)) digits = raw.slice(2);
+    else if (!/^\d+$/.test(raw) || !dial) return "";
+    else if (raw.startsWith(dial) && raw.length >= dial.length + 8) digits = raw;
+    else if (raw.length < 7) return "";
+    else {
+      digits = dial + (
+        TRUNK_ZERO_DIALS.has(dial) && raw.startsWith("0") ? raw.slice(1) : raw
+      );
+    }
+    return digits.length >= 8 && digits.length <= 15 ? `+${digits}` : "";
   }
+
+  const phoneInput = document.getElementById("whatsapp-number");
+  const countrySelect = document.getElementById("country-code");
+  const phonePreview = document.getElementById("whatsapp-preview");
+
+  function refreshPhone() {
+    const dial = DIAL_BY_COUNTRY[countrySelect.value];
+    phoneInput.placeholder =
+      countrySelect.value === "BJ" ? "+229 01 97 00 00 00" : `+${dial} …`;
+    const value = phoneInput.value.trim();
+    const phone = normalizePhone(value, countrySelect.value);
+    if (!value) {
+      phonePreview.textContent =
+        "L'indicatif du pays choisi sera ajouté s'il manque.";
+    } else if (phone) {
+      phonePreview.textContent = `L'invitation partira au ${phone}`;
+    } else {
+      phonePreview.textContent = "Ce numéro semble incomplet ou invalide.";
+    }
+  }
+
+  phoneInput?.addEventListener("input", refreshPhone);
+  countrySelect?.addEventListener("change", refreshPhone);
+  refreshPhone();
+
+  const CURRENCY_BY_COUNTRY = {
+    BJ: "XOF",
+    DZ: "DZD",
+    BF: "XOF",
+    BI: "BIF",
+    CM: "XAF",
+    CF: "XAF",
+    KM: "KMF",
+    CG: "XAF",
+    CI: "XOF",
+    DJ: "DJF",
+    GA: "XAF",
+    GN: "GNF",
+    GQ: "XAF",
+    MG: "MGA",
+    ML: "XOF",
+    MA: "MAD",
+    MU: "MUR",
+    MR: "MRU",
+    NE: "XOF",
+    CD: "CDF",
+    RW: "RWF",
+    SN: "XOF",
+    SC: "SCR",
+    TD: "XAF",
+    TG: "XOF",
+    TN: "TND",
+    FR: "EUR",
+  };
+
+  form?.querySelector("#country-code")?.addEventListener("change", (event) => {
+    const currency = CURRENCY_BY_COUNTRY[event.target.value];
+    const select = form.querySelector("#currency-code");
+    if (currency && select) select.value = currency;
+  });
 
   form?.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -156,7 +239,8 @@
       ).trim(),
 
       whatsapp_number: normalizePhone(
-        String(formData.get("whatsapp_number") || "")
+        String(formData.get("whatsapp_number") || ""),
+        String(formData.get("country_code") || "BJ")
       ),
 
       country_code: String(
@@ -175,6 +259,12 @@
         formData.get("invitation_hours") || 48
       ),
     };
+
+    if (!payload.whatsapp_number) {
+      showError("Vérifiez le numéro WhatsApp : il semble incomplet ou invalide.");
+      phoneInput.focus();
+      return;
+    }
 
     submitButton.disabled = true;
     submitButton.textContent = "Création en cours…";

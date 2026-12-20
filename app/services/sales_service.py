@@ -51,12 +51,10 @@ class ResolvedSale:
 
 
 def normalize_channel(value: str) -> str:
-    lower = value.lower()
-    if "moov" in lower:
-        return "moov_money"
-    if "mtn" in lower:
-        return "mtn_momo"
-    return "cash"
+    # Référentiel unique : texte libre du bot -> code canonique (défaut cash).
+    from app.services.payment_channels import guess_channel
+
+    return guess_channel(value)
 
 
 def find_customer_by_name(name: str, db: Session) -> Customer:

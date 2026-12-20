@@ -42,6 +42,54 @@ class InventoryMetric:
     target_stock: int = 0
     recommended_quantity: int = 0
 
+    traffic_light: str = "green"
+
+    # products.created_at (migration 009).
+    created_at: datetime | None = None
+
+
+NEW_PRODUCT_DAYS = 14
+
+
+MIN_VELOCITY_DAYS = 7
+
+
+def _age_days(first_seen_at: datetime | None, now: datetime) -> float:
+    """Âge du produit en jours (30 si inconnu : comportement historique)."""
+    if first_seen_at is None:
+        return 30.0
+    if first_seen_at.tzinfo is not None:
+        first_seen_at = first_seen_at.replace(tzinfo=None)
+    return max(0.0, (now - first_seen_at).total_seconds() / 86400)
+
+
+def traffic_light(
+    *,
+    stock: int,
+    threshold: int,
+    days_of_cover: float | None,
+    recommended_quantity: int,
+    status: str | None = None,
+) -> str:
+    """Règle unique du feu, partagée par Stock intelligent et Stock 360.
+
+    rouge  : rupture ou couverture < 2 jours ;
+    orange : stock ≤ seuil, couverture < 7 jours ou commande conseillée ;
+    violet : surstock (produit dormant ou lent avec du stock immobilisé) ;
+    vert   : sinon.
+    """
+    if stock <= 0 or (days_of_cover is not None and days_of_cover < 2):
+        return "red"
+    if (
+        stock <= threshold
+        or (days_of_cover is not None and days_of_cover < 7)
+        or recommended_quantity > 0
+    ):
+        return "orange"
+    if status in ("dormant", "slow") and stock > 0:
+        return "purple"
+    return "green"
+
 
 def _resolve_shop_id(db: Session) -> int | None:
     shop_id = (
@@ -54,150 +102,6 @@ def _resolve_shop_id(db: Session) -> int | None:
         if shop_id is not None
         else None
     )
-
-
-
-def _get_legacy_inventory_intelligence(
-    *,
-    merchant_id: int,
-    db: Session,
-) -> list[InventoryMetric]:
-
-    now = datetime.now()
-
-    since_7d = now - timedelta(days=7)
-    since_30d = now - timedelta(days=30)
-    since_90d = now - timedelta(days=90)
-
-    rows = db.execute(
-        text("""
-            WITH sales_window AS (
-                SELECT
-                    si.product_id,
-
-                    SUM(
-                        CASE
-                            WHEN s.created_at >= :since_7d
-                            THEN si.quantity
-                            ELSE 0
-                        END
-                    ) AS sold_7d,
-
-                    SUM(
-                        CASE
-                            WHEN s.created_at >= :since_30d
-                            THEN si.quantity
-                            ELSE 0
-                        END
-                    ) AS sold_30d,
-
-                    SUM(
-                        CASE
-                            WHEN s.created_at >= :since_90d
-                            THEN si.quantity
-                            ELSE 0
-                        END
-                    ) AS sold_90d
-
-                FROM sales s
-
-                JOIN sale_items si
-                  ON si.sale_id = s.id
-
-                WHERE s.merchant_id = :merchant_id
-                  AND s.status <> 'cancelled'
-
-                GROUP BY si.product_id
-            )
-
-            SELECT
-                stock.product_id,
-                stock.product_name,
-                stock.unit,
-                stock.stock,
-                stock.stock_value,
-
-                COALESCE(sw.sold_7d, 0) AS sold_7d,
-                COALESCE(sw.sold_30d, 0) AS sold_30d,
-                COALESCE(sw.sold_90d, 0) AS sold_90d
-
-            FROM mv_stock_analytics stock
-
-            LEFT JOIN sales_window sw
-              ON sw.product_id = stock.product_id
-
-            WHERE stock.merchant_id = :merchant_id
-
-            ORDER BY stock.stock_value DESC
-        """),
-        {
-            "merchant_id": merchant_id,
-            "since_7d": since_7d,
-            "since_30d": since_30d,
-            "since_90d": since_90d,
-        },
-    ).mappings().all()
-
-    result = []
-
-    for row in rows:
-        stock = int(row["stock"] or 0)
-        sold_30d = int(row["sold_30d"] or 0)
-
-        velocity_30d = (
-            sold_30d / 30
-            if sold_30d > 0
-            else 0.0
-        )
-
-        days_of_cover = (
-            stock / velocity_30d
-            if velocity_30d > 0
-            else None
-        )
-
-        if stock <= 0:
-            status = "rupture"
-
-        elif days_of_cover is None:
-            status = "dormant"
-
-        elif days_of_cover < 7:
-            status = "rupture_risk"
-
-        elif days_of_cover <= 30:
-            status = "fast"
-
-        elif days_of_cover <= 90:
-            status = "normal"
-
-        else:
-            status = "slow"
-
-        result.append(
-            InventoryMetric(
-                product_id=int(row["product_id"]),
-                product_name=str(row["product_name"]),
-                unit=row["unit"],
-                stock=stock,
-                stock_value=int(row["stock_value"] or 0),
-                sold_7d=int(row["sold_7d"] or 0),
-                sold_30d=sold_30d,
-                sold_90d=int(row["sold_90d"] or 0),
-                velocity_30d=round(
-                    velocity_30d,
-                    3,
-                ),
-                days_of_cover=(
-                    round(days_of_cover, 1)
-                    if days_of_cover is not None
-                    else None
-                ),
-                status=status,
-            )
-        )
-
-    return result
 
 
 
@@ -224,15 +128,13 @@ def get_inventory_intelligence(
         else _resolve_shop_id(db)
     )
 
-    # Compatibilité WhatsApp / BI historique :
-    # hors contexte boutique, on conserve le moteur merchant-wide.
-    if resolved_shop_id is None:
-        return _get_legacy_inventory_intelligence(
-            merchant_id=merchant_id,
-            db=db,
-        )
+    # Hors contexte boutique (bot WhatsApp sans boutique liée, conseiller) :
+    # même moteur, agrégé sur toutes les boutiques du commerçant. Plus de
+    # lecture de mv_stock_analytics (périmée tant qu'elle n'est pas
+    # rafraîchie) : données réelles shop_inventories + products.
+    all_shops = resolved_shop_id is None
 
-    now = datetime.now()
+    now = datetime.utcnow()  # sales.created_at est en UTC naïf
 
     since_7d = now - timedelta(days=7)
     since_30d = now - timedelta(days=30)
@@ -294,31 +196,50 @@ def get_inventory_intelligence(
 
                 FROM sales s
 
-                JOIN shop_operations so
-                  ON so.entity_type = 'sale'
-                 AND so.entity_id = s.id
-                 AND so.merchant_id = s.merchant_id
-                 AND so.shop_id = :shop_id
-
                 JOIN sale_items si
                   ON si.sale_id = s.id
 
                 WHERE s.merchant_id = :merchant_id
+                  AND (
+                      :all_shops
+                      OR EXISTS (
+                          SELECT 1
+                          FROM shop_operations so
+                          WHERE so.entity_type = 'sale'
+                            AND so.entity_id = s.id
+                            AND so.merchant_id = s.merchant_id
+                            AND so.shop_id = :shop_id
+                      )
+                  )
                   AND s.status <> 'cancelled'
                   AND s.created_at >= :since_90d
 
                 GROUP BY si.product_id
             )
 
+            , inventory AS (
+                SELECT
+                    si.product_id,
+                    SUM(si.stock) AS stock,
+                    SUM(si.threshold) AS threshold
+                FROM shop_inventories si
+                WHERE si.merchant_id = :merchant_id
+                  AND (:all_shops OR si.shop_id = :shop_id)
+                GROUP BY si.product_id
+            )
+
+            -- Lecture directe (pas de vue matérialisée) : toujours à jour
+            -- après une vente, un achat ou une création de produit.
             SELECT
-                stock.product_id,
-                stock.product_name,
-                stock.unit,
-                stock.stock,
-                stock.threshold,
-                stock.purchase_price,
-                stock.price,
-                stock.stock_value,
+                p.id AS product_id,
+                p.name AS product_name,
+                p.unit,
+                COALESCE(inv.stock, p.stock, 0) AS stock,
+                COALESCE(inv.threshold, p.threshold, 0) AS threshold,
+                p.purchase_price,
+                p.price,
+                COALESCE(inv.stock, p.stock, 0)
+                    * COALESCE(p.purchase_price, 0) AS stock_value,
 
                 COALESCE(sw.sold_7d, 0) AS sold_7d,
                 COALESCE(sw.sold_30d, 0) AS sold_30d,
@@ -330,24 +251,33 @@ def get_inventory_intelligence(
                 COALESCE(sw.cogs_30d, 0)
                     AS cogs_30d,
 
-                sw.last_sale_at
+                sw.last_sale_at,
 
-            FROM mv_stock_analytics_by_shop stock
+                -- products.created_at (migration 009), UTC naïf.
+                p.created_at AS first_seen_at
+
+            FROM products p
+
+            LEFT JOIN inventory inv
+              ON inv.product_id = p.id
 
             LEFT JOIN sales_window sw
-              ON sw.product_id = stock.product_id
+              ON sw.product_id = p.id
 
-            WHERE stock.merchant_id = :merchant_id
-              AND stock.shop_id = :shop_id
+            WHERE p.merchant_id = :merchant_id
+              -- En boutique : seulement les produits référencés dans
+              -- cette boutique. Tous boutiques : tout le catalogue.
+              AND (:all_shops OR inv.product_id IS NOT NULL)
 
             ORDER BY
-                stock.stock_value DESC,
-                stock.product_name
+                stock_value DESC,
+                p.name
             """
         ),
         {
             "merchant_id": merchant_id,
-            "shop_id": resolved_shop_id,
+            "shop_id": resolved_shop_id or 0,
+            "all_shops": all_shops,
             "since_7d": since_7d,
             "since_30d": since_30d,
             "since_90d": since_90d,
@@ -369,8 +299,15 @@ def get_inventory_intelligence(
 
         gross_margin_30d = revenue_30d - cogs_30d
 
+        # Un produit créé il y a 3 jours ne doit pas voir ses ventes
+        # diluées sur 30 jours : on divise par ses jours d'existence
+        # dans la fenêtre, bornés à [7, 30] : en dessous d'une semaine, une
+        # journée de fortes ventes donnerait une commande conseillée démesurée.
+        age_days = _age_days(row["first_seen_at"], now)
+        velocity_days = max(MIN_VELOCITY_DAYS, min(30, ceil(age_days)))
+
         velocity_30d = (
-            sold_30d / 30.0
+            sold_30d / float(velocity_days)
             if sold_30d > 0
             else 0.0
         )
@@ -440,6 +377,13 @@ def get_inventory_intelligence(
             )
         ):
             status = "replenish"
+
+        elif (
+            sold_90d == 0
+            and last_sale_at is None
+            and age_days < NEW_PRODUCT_DAYS
+        ):
+            status = "new"
 
         elif sold_90d == 0:
             status = "dormant"
@@ -517,6 +461,14 @@ def get_inventory_intelligence(
                 recommended_quantity=recommended_quantity,
 
                 status=status,
+                created_at=row["first_seen_at"],
+                traffic_light=traffic_light(
+                    stock=stock,
+                    threshold=threshold,
+                    days_of_cover=days_of_cover,
+                    recommended_quantity=recommended_quantity,
+                    status=status,
+                ),
             )
         )
 
@@ -550,6 +502,10 @@ def summarize_inventory_intelligence(
         ),
         "dormant": sum(
             item.status == "dormant"
+            for item in metrics
+        ),
+        "new": sum(
+            item.status == "new"
             for item in metrics
         ),
         "stock_value": sum(

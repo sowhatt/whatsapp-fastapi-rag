@@ -17,6 +17,7 @@ from app.models.customer import Customer
 from app.models.open_tab import OpenTab, OpenTabItem
 from app.models.product import Product
 from app.schemas.sale import SaleCreate, SaleItemCreate
+from app.services.payment_channels import guess_channel
 from app.services.sales_service import find_product_candidates
 
 
@@ -137,7 +138,8 @@ def close_tab(
             for item in items
         ],
         paid_amount=tab.total_amount,
-        payment_channel=payment_channel,
+        # Texte libre du bot ("unknown", "credit"…) -> canal canonique (défaut cash).
+        payment_channel=guess_channel(payment_channel),
     )
     sale = create_sale_func(payload, db)
 

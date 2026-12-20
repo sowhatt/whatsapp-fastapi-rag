@@ -1,0 +1,2415 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Whatzabi</title>
+  <link rel="manifest" href="/auth/manifest.webmanifest">
+  <link rel="stylesheet" href="/auth/styles.css?v=65-journal-20261219">
+  <link rel="stylesheet" href="/auth/express-sale.css?v=7-categories-20261208">
+</head>
+<body>
+  <main class="shell">
+    <section id="loginView" class="card login-card">
+      <div class="brand">W</div>
+      <h1>Whatzabi</h1>
+      <p class="muted">Votre activité, partout.</p>
+      <form id="loginForm" class="stack">
+        <label>Numéro WhatsApp<input id="phone" autocomplete="username" placeholder="+336..." required></label>
+        <label>Mot de passe<input id="password" type="password" autocomplete="current-password" minlength="8" required></label>
+        <button type="submit">Se connecter</button>
+      </form>
+      <form id="pinLoginForm" class="stack" hidden>
+        <label>Appareil et boutique<select id="pinDevice"></select></label>
+        <label>PIN Whatzabi<input id="pinLogin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" required></label>
+        <button type="submit">Se connecter avec mon PIN</button>
+      </form>
+      <button id="passkeyLoginBtn" type="button" class="ghost" hidden>Se connecter avec une Passkey</button>
+      <p id="passkeyLoginHint" class="muted small" hidden>Face ID, Touch ID ou verrouillage de l’appareil.</p>
+      <button id="changeAccountBtn" type="button" class="ghost">Changer de compte</button>
+      <p id="loginError" class="error"></p>
+    </section>
+
+    <section id="appView" hidden>
+      <header class="topbar">
+        <div>
+          <strong id="shopName">Whatzabi</strong>
+          <div id="merchantPhone" class="muted small"></div>
+        </div>
+        <button id="logoutBtn" class="ghost">Déconnexion</button>
+      </header>
+
+      <section id="identityCard" class="card identity-card">
+        <div>
+          <span class="eyebrow">Boutique active</span>
+          <strong id="activeShopName">Commerce principal</strong>
+          <label id="shopSelectorWrap" class="shop-selector" hidden>
+            Changer de boutique
+            <select id="shopSelector" aria-label="Changer de boutique"></select>
+          </label>
+        </div>
+        <div class="identity-meta">
+          <span id="userName">Compte commerçant</span>
+          <span id="roleBadge" class="badge">PROPRIÉTAIRE</span>
+          <span
+            id="offlineSyncBadge"
+            class="badge offline-sync-badge"
+            hidden
+          >
+            En ligne
+          </span>
+        </div>
+      </section>
+
+      <nav class="tabs bottom-nav" aria-label="Navigation principale">
+        <button data-tab="dashboard" class="active">
+          <span class="nav-icon">⌂</span>
+          <span>Accueil</span>
+        </button>
+        <button data-tab="sales">
+          <span class="nav-icon">🛒</span>
+          <span>Caisse</span>
+        </button>
+        <button id="voiceNavBtn" type="button" class="scanner-nav" aria-label="Assistant vocal">
+          <span>🎙️</span>
+        </button>
+        <button id="navActivityBtn" data-tab="activity">
+          <span class="nav-icon">▥</span>
+          <span>Activité</span>
+        </button>
+        <button id="navInventoryBtn" data-tab="inventory" hidden>
+          <span class="nav-icon">🔢</span>
+          <span>Inventaire</span>
+        </button>
+        <button data-tab="more">
+          <span class="nav-icon">☰</span>
+          <span>Plus</span>
+        </button>
+      </nav>
+
+      <section id="dashboard" class="panel active home-panel">
+        <article class="home-hero">
+          <div>
+            <span class="eyebrow home-eyebrow">Tableau de bord</span>
+            <h2>Bonjour 👋</h2>
+            <p>Prêt pour une nouvelle vente ?</p>
+          </div>
+        </article>
+
+        <button id="homeOverdueAlert" type="button" class="home-overdue-alert" data-open-tab="customers" data-scroll-target="receivableList" hidden>
+          <span class="home-overdue-icon" aria-hidden="true">⚠</span>
+          <span class="home-overdue-text">
+            <strong id="homeOverdueTitle">Créances en retard</strong>
+            <small id="homeOverdueDetail"></small>
+          </span>
+          <span aria-hidden="true">›</span>
+        </button>
+
+        <div class="grid home-stats">
+          <article id="statRevenueCard" class="card home-stat">
+            <span>Chiffre d’affaires</span>
+            <strong id="statRevenue">—</strong>
+            <small id="statRevenuePeriod">Ce mois</small>
+          </article>
+
+          <button id="statSalesCard" type="button" class="card home-stat home-stat-clickable" data-open-tab="sales" data-scroll-target="saleList">
+            <span>Ventes</span>
+            <strong id="statSales">0</strong>
+            <small id="statSalesCaption">Dernières ventes ›</small>
+          </button>
+
+          <article id="statMarginCard" class="card home-stat home-stat-clickable" role="button" tabindex="0">
+            <span>Marge</span>
+            <strong id="statMargin">—</strong>
+            <small id="statMarginRate">Ce mois</small>
+          </article>
+
+          <button
+            id="statExpensesCard"
+            type="button"
+            class="card home-stat home-stat-clickable"
+            data-open-tab="expenses"
+          >
+            <span>Dépenses</span>
+            <strong id="statExpenses">0 FCFA</strong>
+            <small>Ce mois · Voir détail ›</small>
+          </button>
+
+          <button id="statCustomerDebtCard" type="button" class="card home-stat home-stat-clickable" data-open-tab="customers" data-scroll-target="receivableList">
+            <span>Créances clients</span>
+            <strong id="statDebt">0 FCFA</strong>
+            <small><span id="statDebtCustomers">0 client</span> · Voir échéances ›</small>
+          </button>
+
+          <button id="statSupplierDebtCard" type="button" class="card home-stat home-stat-clickable" data-open-tab="purchases" data-scroll-target="supplierPayablesList" hidden>
+            <span>Dettes fournisseurs</span>
+            <strong id="statSupplierDebt">0 FCFA</strong>
+            <small id="statSupplierDebtCount">0 fournisseur</small>
+          </button>
+
+          <button
+            id="statLowStockCard"
+            type="button"
+            class="card home-stat home-stat-alert home-stat-clickable"
+            data-open-tab="stockIntelligence"
+          >
+            <span>Stock intelligent 360</span>
+            <strong id="statLowStock">—</strong>
+            <small id="statStockInsight">Analyse de la boutique…</small>
+          </button>
+
+          <button id="statCashCard" type="button" class="card home-stat home-stat-clickable" data-open-tab="cash">
+            <span>Caisse</span>
+            <strong id="statCash">—</strong>
+            <small id="statCashDetail">Espèces du jour ›</small>
+          </button>
+
+        </div>
+
+        <section id="onboardingCard" class="card onb-card" aria-label="Démarrage" hidden></section>
+
+        <section class="home-section">
+          <div class="home-section-heading">
+            <h2>Actions rapides</h2>
+          </div>
+
+          <div class="home-actions">
+            <button id="quickAddSale" data-open-tab="sales" class="home-action">
+              <span class="home-action-icon">🛒</span>
+              <span>Nouvelle vente</span>
+            </button>
+
+            <button id="quickAddPurchase" type="button" aria-controls="purchases" hidden class="home-action">
+              <span class="home-action-icon">📦</span>
+              <span>Nouvel achat</span>
+            </button>
+
+            <button id="quickAddExpense" type="button" class="home-action">
+              <span class="home-action-icon">💸</span>
+              <span>Nouvelle dépense</span>
+            </button>
+
+            <button id="quickScanner" type="button" class="home-action">
+              <span class="home-action-icon">⌁</span>
+              <span>Scanner produit</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="home-section">
+          <div class="home-section-heading">
+            <h2>Activité récente</h2>
+            <button data-open-tab="activity" class="text-action">Voir tout</button>
+          </div>
+          <div id="recentActivity" class="card recent-activity"></div>
+        </section>
+      </section>
+
+
+      <section id="stockIntelligence"
+               class="panel stock-intelligence-panel">
+
+        <div class="stock-v2-header">
+          <div>
+            <span class="eyebrow">Pilotage des stocks</span>
+            <h2>Stock intelligent</h2>
+            <p class="muted small" id="stockIntelligenceShop">
+              Boutique active · 30 derniers jours
+            </p>
+          </div>
+
+          <button id="stockIntelligenceRefresh"
+                  type="button"
+                  class="stock-v2-refresh"
+                  aria-label="Actualiser">
+            ↻
+          </button>
+        </div>
+
+        <article id="stockPriorityCard"
+                 class="stock-priority-card">
+          <div class="stock-priority-icon">!</div>
+          <div class="stock-priority-copy">
+            <span>Priorité du jour</span>
+            <strong id="stockPriorityTitle">Analyse en cours…</strong>
+            <small id="stockPriorityText">
+              Whatzabi analyse le stock de cette boutique.
+            </small>
+          </div>
+        </article>
+
+        <div class="stock-v2-kpis">
+          <article>
+            <span>À traiter</span>
+            <strong id="stockIntelligenceToOrder">—</strong>
+          </article>
+
+          <article>
+            <span>Dormants</span>
+            <strong id="stockIntelligenceDormant">—</strong>
+          </article>
+
+          <article>
+            <span>Nouveaux</span>
+            <strong id="stockIntelligenceNew">—</strong>
+          </article>
+
+          <article class="stock-v2-kpi-wide">
+            <span>Valeur du stock</span>
+            <strong id="stockIntelligenceValue">—</strong>
+          </article>
+        </div>
+
+        <label class="stock-search" for="stockSearch">
+          <span class="eyebrow">Rechercher un produit</span>
+          <input id="stockSearch" type="search" inputmode="search"
+                 autocomplete="off" placeholder="Nom du produit…">
+        </label>
+
+        <section class="stock-360-section">
+          <div class="stock-360-heading">
+            <div>
+              <span class="eyebrow">Vue opérationnelle</span>
+              <h3>Stock 360</h3>
+              <small>
+                Stock initial, mouvements, niveau actuel et valeur
+              </small>
+            </div>
+          </div>
+
+          <div class="stock-360-kpis">
+            <article>
+              <span>Alertes stock</span>
+              <strong id="stock360Alerts">—</strong>
+              <small id="stock360AlertsDetail">
+                Analyse en cours…
+              </small>
+            </article>
+
+            <article>
+              <span>Valeur au coût</span>
+              <strong id="stock360CostValue">—</strong>
+              <small>Capital immobilisé</small>
+            </article>
+
+            <article>
+              <span>Valeur de vente</span>
+              <strong id="stock360RetailValue">—</strong>
+              <small>CA potentiel du stock</small>
+            </article>
+
+            <article>
+              <span>Marge potentielle</span>
+              <strong id="stock360Margin">—</strong>
+              <small>Si tout le stock est vendu</small>
+            </article>
+          </div>
+
+          <div class="stock-intelligence-filters stock-360-filters"
+               role="group" aria-label="Filtrer par feu">
+            <button type="button" class="active" data-stock360-light="all">Tous</button>
+            <button type="button" data-stock360-light="red">🔴 Urgent</button>
+            <button type="button" data-stock360-light="orange">🟠 Attention</button>
+            <button type="button" data-stock360-light="purple">🟣 Surstock</button>
+          </div>
+
+          <div class="stock-360-table-wrap">
+            <table class="stock-360-table">
+              <thead>
+                <tr>
+                  <th>Feu</th>
+                  <th>Produit</th>
+                  <th>Initial</th>
+                  <th>Entrées</th>
+                  <th>Ventes</th>
+                  <th>Autres sorties</th>
+                  <th>Ajust.</th>
+                  <th>Actuel</th>
+                  <th>Seuil</th>
+                  <th>Couverture</th>
+                  <th class="stock-360-money-col">Valeur</th>
+                </tr>
+              </thead>
+
+              <tbody id="stock360Body">
+                <tr>
+                  <td colspan="11">
+                    Chargement du stock…
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <button
+            id="stock360Toggle"
+            type="button"
+            class="ghost stock-360-toggle"
+            hidden
+          >
+            Voir les autres produits
+          </button>
+
+          <p id="stock360Note"
+             class="stock-360-note">
+            * Le stock initial V1 est reconstitué à partir
+            du stock actuel et des mouvements connus.
+          </p>
+        </section>
+
+        <div class="stock-intelligence-filters"
+             role="group"
+             aria-label="Filtrer les produits">
+          <button type="button"
+                  class="active"
+                  data-stock-filter="replenish">
+            À traiter
+          </button>
+          <button type="button"
+                  data-stock-filter="fast">
+            Rapides
+          </button>
+          <button type="button"
+                  data-stock-filter="slow">
+            Lents
+          </button>
+          <button type="button"
+                  data-stock-filter="dormant">
+            Dormants
+          </button>
+          <button type="button"
+                  data-stock-filter="new">
+            Nouveaux
+          </button>
+        </div>
+
+        <p id="stockIntelligenceStatus"
+           class="muted small"
+           role="status">Chargement…</p>
+
+        <div id="stockIntelligenceList"
+             class="stock-intelligence-list"></div>
+
+        <p class="stock-intelligence-note">
+          Recommandations calculées à partir de l'activité récente
+          de la boutique. À utiliser comme aide à la décision.
+        </p>
+      </section>
+
+      <section id="activity" class="panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">Boutique active</span>
+            <h2>Activité</h2>
+          </div>
+        </div>
+
+        <div class="grid activity-stats">
+          <article class="card">
+            <span>CA ventes</span>
+            <strong id="activityRevenue">0 FCFA</strong>
+          </article>
+          <article class="card">
+            <span>Créances</span>
+            <strong id="activityDebt">0 FCFA</strong>
+          </article>
+        </div>
+
+        <article class="card">
+          <h2>Stock boutique</h2>
+          <div id="activityStock" class="list compact-list"></div>
+        </article>
+
+        <article class="card">
+          <h2>Journal d’activité</h2>
+          <div id="activityJournal"></div>
+        </article>
+
+        <article class="card" hidden>
+          <h2>Dernières ventes</h2>
+          <div id="activitySales" class="list compact-list"></div>
+        </article>
+      </section>
+
+      <section id="more" class="panel">
+      <article id="pinCard" class="card" hidden>
+        <h2>PIN de cet appareil</h2>
+        <p>Sur votre appareil personnel, choisissez un PIN Whatzabi à six chiffres. Le mot de passe reste votre accès de secours.</p>
+        <form id="pinEnrollForm" class="stack">
+          <label>Nom de l’appareil<input id="pinName" maxlength="150" value="Mon appareil" required></label>
+          <label>Mot de passe actuel<input id="pinPassword" type="password" autocomplete="current-password" minlength="8" required></label>
+          <label>Nouveau PIN<input id="pinSetup" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" required></label>
+          <label>Confirmer le PIN<input id="pinConfirmation" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" required></label>
+          <label><input type="checkbox" id="pinPersonal" required> Ceci est mon appareil personnel.</label>
+          <button type="submit" id="pinEnrollBtn">Activer mon PIN</button>
+        </form>
+        <p id="pinStatus" role="status" aria-live="polite"></p>
+        <ul id="pinDeviceList"></ul>
+        <button type="button" id="pinRecover" class="ghost">PIN oublié / révoquer mes appareils PIN</button>
+        <p class="muted small">Renseignez le mot de passe actuel pour révoquer un appareil ou récupérer votre accès.</p>
+      </article>
+        <article id="passkeyCard" class="card" hidden>
+          <h2>Mes Passkeys</h2>
+          <p class="muted">Connectez-vous avec Face ID, Touch ID ou le verrouillage de votre appareil. Votre mot de passe reste utilisable en cas de perte.</p>
+          <form id="passkeyEnrollForm" class="stack">
+            <label>Nom de la Passkey<input id="passkeyName" maxlength="150" value="Mon appareil" required></label>
+            <label>Mot de passe pour ajouter ou supprimer une Passkey<input id="passkeyPassword" type="password" autocomplete="current-password" minlength="8" maxlength="200" required></label>
+            <button id="passkeyEnrollBtn" type="submit">Ajouter une Passkey</button>
+          </form>
+          <p id="passkeyStatus" class="muted" role="status" aria-live="polite"></p>
+          <ul id="passkeyList" class="stack" aria-label="Passkeys enregistrées"></ul>
+          <button id="passkeyRefreshBtn" type="button" class="ghost">Actualiser la liste</button>
+          <button id="passkeyRecoverBtn" type="button" class="ghost">Appareil perdu : révoquer toutes mes Passkeys</button>
+        </article>
+
+        <article class="card more-menu">
+          <h2>Gestion</h2>
+
+          <button id="moreProducts" data-open-tab="products" class="more-menu-item">
+            <span class="more-menu-icon">📦</span>
+            <span>
+              <strong>Produits & stock</strong>
+              <small>Catalogue et gestion des produits</small>
+            </span>
+            <span>›</span>
+          </button>
+
+          <button id="moreActivity" data-open-tab="activity" type="button" class="more-menu-item" hidden>
+            <span class="more-menu-icon">▥</span>
+            <span>
+              <strong>Activité</strong>
+              <small>Ventes, stock et résumé de la période</small>
+            </span>
+            <span>›</span>
+          </button>
+
+          <button data-open-tab="customers" class="more-menu-item">
+            <span class="more-menu-icon">👥</span>
+            <span>
+              <strong>Clients</strong>
+              <small>Clients, dettes et historique</small>
+            </span>
+            <span>›</span>
+          </button>
+
+          <button id="moreSuppliers" data-open-tab="suppliers" type="button" class="more-menu-item">
+            <span class="more-menu-icon">🚚</span>
+            <span>
+              <strong>Fournisseurs</strong>
+              <small>Achats et dettes fournisseurs</small>
+            </span>
+            <span>›</span>
+          </button>
+
+          <button id="moreStaff" data-open-tab="staff" type="button" class="more-menu-item">
+            <span class="more-menu-icon">👥</span>
+            <span>
+              <strong>Équipe</strong>
+              <small>Vendeurs et gérants</small>
+            </span>
+            <span>›</span>
+          </button>
+
+          <button id="morePush" type="button" class="more-menu-item">
+            <span class="more-menu-icon">🔔</span>
+            <span>
+              <strong>Notifications</strong>
+              <small id="pushStatus">Recevoir les alertes sur ce téléphone</small>
+            </span>
+            <span>›</span>
+          </button>
+
+          <button id="morePriceRequests" data-open-tab="priceRequests" type="button" class="more-menu-item">
+            <span class="more-menu-icon">✅</span>
+            <span>
+              <strong>Demandes de prix</strong>
+              <small>Accepter ou refuser un prix demandé par un vendeur</small>
+            </span>
+            <span><span id="morePriceRequestsBadge" class="staff-badge warn" hidden>0</span> ›</span>
+          </button>
+
+          <button id="morePriceChanges" data-open-tab="priceChanges" type="button" class="more-menu-item">
+            <span class="more-menu-icon">🏷️</span>
+            <span>
+              <strong>Prix modifiés</strong>
+              <small>Ventes à un autre prix que le catalogue</small>
+            </span>
+            <span>›</span>
+          </button>
+
+          <button id="moreCash" data-open-tab="cash" type="button" class="more-menu-item">
+            <span class="more-menu-icon">🧾</span>
+            <span>
+              <strong>Caisse</strong>
+              <small>Ouvrir et fermer la caisse</small>
+            </span>
+            <span>›</span>
+          </button>
+
+          <button id="moreExpenses" data-open-tab="expenses" type="button" class="more-menu-item">
+            <span class="more-menu-icon">💸</span>
+            <span>
+              <strong>Dépenses</strong>
+              <small>Saisie et historique des dépenses</small>
+            </span>
+            <span>›</span>
+          </button>
+
+          <button id="morePurchases" data-open-tab="purchases" type="button" class="more-menu-item">
+            <span class="more-menu-icon">📥</span>
+            <span>
+              <strong>Achats</strong>
+              <small>Réception et approvisionnement</small>
+            </span>
+            <span>›</span>
+          </button>
+        </article>
+
+        <article class="card more-menu">
+          <h2>Outils</h2>
+
+          <button id="moreSalePhoto" type="button" class="more-menu-item" hidden>
+  <span class="more-menu-icon" aria-hidden="true">↑</span>
+  <span><strong>Importer les ventes</strong><small>Photo du registre papier</small></span>
+  <span aria-hidden="true">›</span>
+</button>
+
+<button id="moreExports" type="button" class="more-menu-item" hidden>
+            <span class="more-menu-icon" aria-hidden="true">↓</span>
+            <span>
+              <strong>Export comptabilité</strong>
+              <small>Ventes, achats et dépenses en CSV</small>
+            </span>
+            <span aria-hidden="true">›</span>
+          </button>
+
+          <button id="moreFinancial" type="button" class="more-menu-item">
+            <span class="more-menu-icon">📈</span>
+            <span>
+              <strong>Analyse financière</strong>
+              <small>CA, marge et créances</small>
+            </span>
+            <span>›</span>
+          </button>
+
+          <button id="moreCalculator" type="button" class="more-menu-item">
+            <span class="more-menu-icon">🧮</span>
+            <span>
+              <strong>Calculatrice intelligente</strong>
+              <small>Calcul, remises et conversion de devises</small>
+            </span>
+            <span>›</span>
+          </button>
+
+          <button id="moreCurrencies" data-open-tab="currencies" type="button" class="more-menu-item">
+            <span class="more-menu-icon">💱</span>
+            <span>
+              <strong>Devises & change</strong>
+              <small>Devise boutique et taux de change</small>
+            </span>
+            <span>›</span>
+          </button>
+
+          <button id="moreSettings" type="button" class="more-menu-item">
+            <span class="more-menu-icon">⚙️</span>
+            <span>
+              <strong>Paramètres</strong>
+              <small>Commerce et préférences</small>
+            </span>
+            <span>›</span>
+          </button>
+        </article>
+      </section>
+
+      <section id="settings" class="panel settings-panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">Configuration</span>
+            <h2>Paramètres</h2>
+            <small id="settingsShopName" class="muted">Boutique active</small>
+          </div>
+        </div>
+
+        <article class="card settings-card">
+          <div class="settings-card-heading">
+            <span class="settings-card-icon">🏪</span>
+            <div>
+              <h3>Mon commerce</h3>
+              <small>Identité et profil de ton activité</small>
+            </div>
+          </div>
+
+          <form id="commerceSettingsForm" class="settings-form" novalidate>
+            <label><span>Fuseau horaire de la boutique</span>
+              <select id="settingsTimezone" required>
+                <option value="">Choisir un fuseau</option>
+                <option value="Africa/Porto-Novo">Bénin — Porto-Novo / Cotonou (UTC+1)</option>
+                <option value="Africa/Lagos">Nigeria — Lagos (UTC+1)</option>
+                <option value="Africa/Lome">Togo — Lomé (UTC+0)</option>
+                <option value="Africa/Abidjan">Côte d’Ivoire — Abidjan (UTC+0)</option>
+                <option value="Africa/Dakar">Sénégal — Dakar (UTC+0)</option>
+                <option value="Africa/Ouagadougou">Burkina Faso — Ouagadougou (UTC+0)</option>
+                <option value="Africa/Bamako">Mali — Bamako (UTC+0)</option>
+                <option value="Africa/Accra">Ghana — Accra (UTC+0)</option>
+                <option value="Africa/Conakry">Guinée — Conakry (UTC+0)</option>
+                <option value="Africa/Niamey">Niger — Niamey (UTC+1)</option>
+                <option value="Africa/Douala">Cameroun — Douala (UTC+1)</option>
+                <option value="Africa/Libreville">Gabon — Libreville (UTC+1)</option>
+                <option value="Africa/Brazzaville">Congo — Brazzaville (UTC+1)</option>
+                <option value="Africa/Kinshasa">RD Congo — Kinshasa (UTC+1)</option>
+                <option value="Africa/Ndjamena">Tchad — N’Djamena (UTC+1)</option>
+                <option value="Africa/Algiers">Algérie — Algiers</option>
+                <option value="Africa/Bujumbura">Burundi — Bujumbura</option>
+                <option value="Africa/Bangui">Centrafrique — Bangui</option>
+                <option value="Indian/Comoro">Comores — Comoro</option>
+                <option value="Africa/Djibouti">Djibouti — Djibouti</option>
+                <option value="Africa/Malabo">Guinée équatoriale — Malabo</option>
+                <option value="Indian/Antananarivo">Madagascar — Antananarivo</option>
+                <option value="Africa/Casablanca">Maroc — Casablanca</option>
+                <option value="Indian/Mauritius">Maurice — Mauritius</option>
+                <option value="Africa/Nouakchott">Mauritanie — Nouakchott</option>
+                <option value="Africa/Kigali">Rwanda — Kigali</option>
+                <option value="Indian/Mahe">Seychelles — Mahe</option>
+                <option value="Africa/Tunis">Tunisie — Tunis</option>
+                <option value="Europe/Paris">France — Paris (UTC+1/+2)</option>
+              </select>
+            </label>
+            <label>
+              <span>Nom du commerce</span>
+              <input
+                id="settingsBusinessName"
+                type="text"
+                maxlength="150"
+                autocomplete="organization"
+                required
+              >
+            </label>
+
+            <label>
+              <span>Secteur d'activité</span>
+              <select id="settingsBusinessType" required>
+                <option value="">Choisir un secteur</option>
+                <option value="general_retail">Commerce général</option>
+                <option value="grocery">Alimentation / Supérette</option>
+                <option value="pharmacy">Pharmacie / Parapharmacie</option>
+                <option value="restaurant_bar">Restaurant / Bar</option>
+                <option value="fashion">Mode / Vêtements</option>
+                <option value="beauty">Beauté / Cosmétique</option>
+                <option value="hardware">Quincaillerie</option>
+                <option value="electronics">Électronique / Téléphonie</option>
+                <option value="other">Autre</option>
+              </select>
+              <small class="muted">
+                Whatzabi adaptera progressivement ses outils à ton activité.
+              </small>
+            </label>
+
+            <label>
+              <span>Pays</span>
+              <select id="settingsCountry" required>
+                <option value="">Choisir un pays</option>
+                <option value="BJ">Bénin</option>
+                <option value="DZ">Algérie</option>
+                <option value="BF">Burkina Faso</option>
+                <option value="BI">Burundi</option>
+                <option value="CM">Cameroun</option>
+                <option value="CF">Centrafrique</option>
+                <option value="KM">Comores</option>
+                <option value="CG">Congo-Brazzaville</option>
+                <option value="CI">Côte d’Ivoire</option>
+                <option value="DJ">Djibouti</option>
+                <option value="GA">Gabon</option>
+                <option value="GN">Guinée</option>
+                <option value="GQ">Guinée équatoriale</option>
+                <option value="MG">Madagascar</option>
+                <option value="ML">Mali</option>
+                <option value="MA">Maroc</option>
+                <option value="MU">Maurice</option>
+                <option value="MR">Mauritanie</option>
+                <option value="NE">Niger</option>
+                <option value="CD">RD Congo</option>
+                <option value="RW">Rwanda</option>
+                <option value="SN">Sénégal</option>
+                <option value="SC">Seychelles</option>
+                <option value="TD">Tchad</option>
+                <option value="TG">Togo</option>
+                <option value="TN">Tunisie</option>
+                <option value="FR">France</option>
+                <option value="OTHER">Autre</option>
+              </select>
+            </label>
+
+            <div class="settings-readonly-grid">
+              <div class="settings-info">
+                <span>Boutique active</span>
+                <strong id="settingsActiveShop">—</strong>
+              </div>
+
+              <div class="settings-info">
+                <span>Devise</span>
+                <strong id="settingsCurrency">—</strong>
+              </div>
+            </div>
+
+            <label>
+              <span>WhatsApp</span>
+              <input
+                id="settingsWhatsapp"
+                type="text"
+                readonly
+              >
+            </label>
+
+            <label>
+              <span>Adresse de la boutique</span>
+              <input
+                id="settingsAddress"
+                type="text"
+                maxlength="255"
+                autocomplete="street-address"
+                placeholder="Ex. Cotonou, quartier..."
+              >
+            </label>
+
+            <p id="settingsStatus" class="muted" hidden></p>
+
+            <button
+              id="settingsSaveBtn"
+              class="primary settings-save"
+              type="submit"
+            >
+              Enregistrer les modifications
+            </button>
+          </form>
+        </article>
+
+        <article class="card settings-coming">
+          <h3>À venir</h3>
+          <p class="muted small">Ces rubriques ne sont pas encore disponibles.</p>
+          <div class="settings-coming-row coming-soon" aria-disabled="true">
+            <span>👥 Utilisateurs & rôles</span>
+            <span class="soon-badge">Bientôt</span>
+          </div>
+          <div class="settings-coming-row coming-soon" aria-disabled="true">
+            <span>📦 Préférences stock</span>
+            <span class="soon-badge">Bientôt</span>
+          </div>
+          <div class="settings-coming-row coming-soon" aria-disabled="true">
+            <span>🔔 Alertes</span>
+            <span class="soon-badge">Bientôt</span>
+          </div>
+          <div class="settings-coming-row coming-soon" aria-disabled="true">
+            <span>✨ Whatzabi IA</span>
+            <span class="soon-badge">Bientôt</span>
+          </div>
+        </article>
+      </section>
+
+      <section id="priceRequests" class="panel staff-panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">Boutique active</span>
+            <h2>Demandes de prix</h2>
+            <small id="priceRequestsSummary" class="muted">—</small>
+          </div>
+        </div>
+        <p id="priceRequestsStatus" class="muted small" role="status" aria-live="polite"></p>
+        <div id="priceRequestsList" class="staff-list"></div>
+      </section>
+
+      <section id="priceChanges" class="panel staff-panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">Boutique active</span>
+            <h2>Prix modifiés</h2>
+            <small id="priceChangesSummary" class="muted">—</small>
+          </div>
+        </div>
+        <label>Période
+          <select id="priceChangesPeriod">
+            <option value="7">7 derniers jours</option>
+            <option value="30" selected>30 derniers jours</option>
+            <option value="90">90 derniers jours</option>
+          </select>
+        </label>
+        <p id="priceChangesStatus" class="muted small" role="status" aria-live="polite"></p>
+        <h3>Par personne</h3>
+        <div id="priceChangesByUser" class="staff-list"></div>
+        <h3>Détail</h3>
+        <div id="priceChangesList" class="staff-list"></div>
+      </section>
+
+      <section id="staff" class="panel staff-panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">Boutique active</span>
+            <h2>Équipe</h2>
+            <small id="staffSummary" class="muted">—</small>
+          </div>
+        </div>
+
+        <div id="staffAddBox" class="card" hidden>
+          <h3>Inviter un membre</h3>
+          <p class="muted small">La personne reçoit un lien et choisit elle-même son mot de passe. Tu ne le connais jamais.</p>
+          <label>Nom
+            <input id="staffName" type="text" maxlength="150" autocomplete="off">
+          </label>
+          <label>Numéro de téléphone (celui qu'elle utilisera pour se connecter)
+            <input id="staffPhone" type="tel" inputmode="tel" maxlength="30" autocomplete="off" placeholder="+229 …">
+          </label>
+          <label>Rôle
+            <select id="staffRole">
+              <option value="SELLER">Vendeur : vend, encaisse, ouvre et ferme la caisse</option>
+              <option value="MANAGER">Gérant : en plus gère stock, achats, clients et rapports</option>
+            </select>
+          </label>
+          <button id="staffInviteBtn" type="button" class="primary">Créer l’invitation</button>
+          <p id="staffStatus" class="muted small" role="status" aria-live="polite"></p>
+        </div>
+
+        <div id="staffLinkBox" class="card" hidden>
+          <h3>Invitation prête</h3>
+          <p id="staffLinkText" class="muted small"></p>
+          <a id="staffLinkWhatsapp" class="primary-action" target="_blank" rel="noopener">Envoyer par WhatsApp</a>
+          <button id="staffLinkCopy" type="button" class="ghost">Copier le lien</button>
+          <button id="staffLinkHide" type="button" class="ghost">Fermer</button>
+        </div>
+
+        <div id="staffList" class="staff-list"></div>
+      </section>
+
+      <section id="inventory" class="panel inventory-panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">Boutique active</span>
+            <h2>Inventaire</h2>
+            <small class="muted">Compter ne change jamais le stock : il bouge seulement après validation.</small>
+          </div>
+        </div>
+        <div id="invStart" class="card">
+          <p>Chaque jour, quelques produits à vérifier. Compte ce que tu vois sur l'étagère, sans regarder le stock affiché.</p>
+          <button id="invStartBtn" type="button" class="primary">Commencer le comptage du jour</button>
+        </div>
+        <div id="invAdmin" class="card" hidden>
+          <strong>Autres comptages</strong>
+          <button id="invBaselineBtn" type="button" class="ghost">Comptage de départ (tous les produits)</button>
+          <button id="invFullBtn" type="button" class="ghost">Comptage complet</button>
+        </div>
+        <div id="invSession" class="card" hidden>
+          <div class="inv-head"><strong id="invSessionStatus"></strong><span id="invProgress" class="muted"></span></div>
+          <p id="invNote" class="muted" role="status" hidden></p>
+          <ul id="invList" class="inv-list"></ul>
+          <button id="invFinish" type="button" class="primary" hidden>Terminer le comptage</button>
+          <button id="invApply" type="button" class="primary" hidden>Appliquer les corrections</button>
+        </div>
+      </section>
+
+      <section id="cash" class="panel cash-panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">Boutique active</span>
+            <h2>Caisse</h2>
+            <small id="cashStatusLine" class="muted">—</small>
+          </div>
+        </div>
+
+        <div id="cashClosingBox" class="card" hidden>
+          <h3>Résumé de la journée</h3>
+          <pre id="cashClosingText" class="cash-closing-text"></pre>
+          <p id="cashClosingState" class="muted small" role="status"></p>
+          <a id="cashClosingLink" class="primary-action" target="_blank" rel="noopener">Envoyer sur WhatsApp</a>
+          <button id="cashClosingResend" type="button" class="ghost" hidden>Renvoyer au propriétaire</button>
+          <button id="cashClosingHide" type="button" class="ghost">Fermer</button>
+        </div>
+
+        <div id="cashClosedBox" class="card" hidden>
+          <h3>Ouvrir la caisse</h3>
+          <p class="muted">Compte les espèces présentes dans le tiroir avant de commencer à vendre.</p>
+          <label>Fond de caisse (espèces comptées)
+            <input id="cashOpenFloat" type="number" inputmode="numeric" min="0" step="1" placeholder="0">
+          </label>
+          <label>Note (facultatif)
+            <input id="cashOpenNote" type="text" maxlength="255">
+          </label>
+          <button id="cashOpenBtn" type="button" class="primary">Ouvrir la caisse</button>
+        </div>
+
+        <div id="cashOpenBox" class="card" hidden>
+          <h3>Caisse ouverte</h3>
+          <div id="cashSummary" class="cash-summary"></div>
+          <hr>
+          <h3>Fermer la caisse</h3>
+          <label>Espèces comptées dans le tiroir
+            <input id="cashCountedInput" type="number" inputmode="numeric" min="0" step="1" placeholder="0">
+          </label>
+          <p id="cashVarianceLine" class="cash-variance" hidden></p>
+          <label id="cashReasonWrap" hidden>Explication de l'écart
+            <input id="cashReasonInput" type="text" maxlength="500" placeholder="Ex. monnaie rendue en trop">
+          </label>
+          <button id="cashCloseBtn" type="button" class="primary">Fermer la caisse</button>
+        </div>
+
+        <div id="cashOwnerBox" class="card" hidden>
+          <h3>Réglage</h3>
+          <label class="cash-check">
+            <input id="cashRequiredInput" type="checkbox">
+            <span>Ouverture obligatoire : aucune vente tant que la caisse est fermée</span>
+          </label>
+          <label class="cash-check">
+            <input id="cashAutoSendInput" type="checkbox">
+            <span>Recevoir automatiquement le résumé de clôture sur WhatsApp à chaque fermeture de caisse</span>
+          </label>
+        </div>
+
+        <div id="cashHistoryBox" class="card" hidden>
+          <h3>Historique</h3>
+          <div id="cashHistoryList" class="cash-history"></div>
+        </div>
+      </section>
+
+      <section id="expenses" class="panel expenses-panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">Boutique active</span>
+            <h2>Dépenses</h2>
+            <small id="expensesShopName" class="muted">—</small>
+          </div>
+
+          <button
+            id="expenseAddBtn"
+            type="button"
+            class="primary"
+          >
+            + Ajouter
+          </button>
+        </div>
+
+        <article class="card expense-hero">
+          <span>Dépenses du mois</span>
+          <strong id="expensesTotal">0 FCFA</strong>
+          <small id="expensesCount">0 dépense</small>
+        </article>
+
+        <div class="expense-periods" role="group" aria-label="Période des dépenses">
+          <button type="button" class="expense-period" data-expense-period="today">
+            Aujourd'hui
+          </button>
+          <button type="button" class="expense-period" data-expense-period="week">
+            Semaine
+          </button>
+          <button type="button" class="expense-period active" data-expense-period="month">
+            Mois
+          </button>
+          <button type="button" class="expense-period" data-expense-period="all">
+            Tout
+          </button>
+        </div>
+
+        <article class="card">
+          <div class="home-section-heading">
+            <h2>Historique</h2>
+            <button id="expensesRefreshBtn" type="button" class="text-action">
+              Actualiser
+            </button>
+          </div>
+
+          <div id="expensesList" class="expense-list">
+            <p class="muted empty-state">Aucune dépense.</p>
+          </div>
+        </article>
+
+        <article id="expenseFormCard" class="card expense-form-card" hidden>
+          <div class="home-section-heading">
+            <h2>Nouvelle dépense</h2>
+            <button id="expenseFormCloseBtn" type="button" class="ghost">
+              Fermer
+            </button>
+          </div>
+
+          <div class="expense-scan-box">
+            <div class="expense-scan-heading">
+              <div>
+                <strong>Ajouter depuis un justificatif</strong>
+                <small>Photographie un reçu ou une facture. Vérifie les informations avant d'enregistrer.</small>
+              </div>
+              <span aria-hidden="true">📷</span>
+            </div>
+
+            <div class="expense-scan-actions">
+              <label class="expense-scan-action primary">
+                📷 Prendre une photo
+                <input
+                  id="expenseScanCameraInput"
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  hidden
+                >
+              </label>
+
+              <label class="expense-scan-action ghost">
+                🖼️ Photothèque
+                <input
+                  id="expenseScanGalleryInput"
+                  type="file"
+                  accept="image/*"
+                  hidden
+                >
+              </label>
+            </div>
+
+            <div id="expenseScanPreviewBox" class="expense-scan-preview" hidden>
+              <img
+                id="expenseScanPreview"
+                alt="Aperçu du justificatif"
+              >
+
+              <div class="expense-scan-preview-actions">
+                <button
+                  id="expenseScanAnalyzeBtn"
+                  type="button"
+                  class="primary"
+                >
+                  ✨ Analyser le justificatif
+                </button>
+
+                <button
+                  id="expenseScanClearBtn"
+                  type="button"
+                  class="ghost"
+                >
+                  Retirer
+                </button>
+              </div>
+            </div>
+
+            <div
+              id="expenseScanStatus"
+              class="expense-scan-status"
+              role="status"
+              aria-live="polite"
+              hidden
+            ></div>
+          </div>
+
+          <form id="expenseForm" class="expense-form">
+            <label>
+              Montant
+              <input
+                id="expenseAmount"
+                name="amount"
+                type="number"
+                min="1"
+                step="1"
+                inputmode="numeric"
+                placeholder="5 000"
+                required
+              >
+            </label>
+
+            <label>
+              Catégorie
+              <select id="expenseCategory" name="category" aria-describedby="expenseCategoryHelp">
+                <option value="transport">Transport</option>
+                <option value="loyer">Loyer</option>
+                <option value="electricite">Électricité</option>
+                <option value="eau">Eau</option>
+                <option value="restauration">Restauration</option>
+                <option value="salaire">Salaire</option>
+                <option value="carburant">Carburant</option>
+                <option value="livraison">Livraison</option>
+                <option value="fournitures">Fournitures</option>
+                <option value="taxes">Taxes</option>
+                <option value="autre" selected>Autre</option>
+              </select>
+            </label>
+
+            <p id="expenseCategoryHelp" class="muted small">Dépenses de fonctionnement. Pour des marchandises destinées au stock, utilise « Nouvel achat ».</p>
+
+            <label>
+              Libellé
+              <input
+                id="expenseLabel"
+                name="label"
+                maxlength="100"
+                placeholder="Ex. Livraison marchandises"
+                required
+              >
+            </label>
+
+            <label>
+              Paiement
+              <select id="expenseChannel" name="channel" required>
+                <option value="" selected>À préciser</option>
+                <option value="cash">Espèces</option><option value="mobile_money">Mobile Money</option><option value="card">Carte</option><option value="bank_transfer">Virement / banque</option>
+              </select>
+            </label>
+
+            <label>
+              Note
+              <textarea
+                id="expenseNote"
+                name="note"
+                maxlength="255"
+                rows="3"
+                placeholder="Facultatif"
+              ></textarea>
+            </label>
+
+            <button id="expenseSubmitBtn" type="submit" class="primary">
+              Enregistrer la dépense
+            </button>
+
+            <p id="expenseFormError" class="error"></p>
+          </form>
+        </article>
+      </section>
+
+      <section id="finance" class="panel finance-panel">
+        <div class="panel-heading finance-heading">
+          <div>
+            <span class="eyebrow">Boutique active</span>
+            <h2>Analyse financière</h2>
+            <small id="financeShopName" class="muted">—</small>
+          </div>
+
+          <button id="financeRefreshBtn"
+                  type="button"
+                  class="ghost finance-refresh"
+                  aria-label="Actualiser l'analyse financière">
+            ↻
+          </button>
+        </div>
+
+        <div class="finance-periods"
+             role="group"
+             aria-label="Période d'analyse">
+          <button type="button"
+                  class="finance-period"
+                  data-finance-period="today">
+            Aujourd'hui
+          </button>
+          <button type="button"
+                  class="finance-period"
+                  data-finance-period="week">
+            Semaine
+          </button>
+          <button type="button"
+                  class="finance-period active"
+                  data-finance-period="month">
+            Mois
+          </button>
+          <button type="button"
+                  class="finance-period"
+                  data-finance-period="all">
+            Tout
+          </button>
+        </div>
+
+        <label>Date de référence des périodes<input id="financeAsOf" type="date"></label>
+        <p id="financeTimezone"></p>
+        <h2 id="financeCurrentLabel">Encours actuel</h2>
+        <p id="financeQuality" role="status" hidden></p>
+        <article class="card">
+          <p>Restitutions dues <strong id="financeRefundsDue">0</strong></p>
+          <p>Remboursements effectivement confirmés sur la période <strong id="financeRefundsPaid">0</strong></p>
+          <button id="financeCashExport" type="button">Exporter encaissements et remboursements</button>
+          <div id="refundDueList"></div>
+          <form id="refundForm" hidden>
+            <p>Enregistrer un remboursement déjà effectué. Cette action ne réalise aucun transfert bancaire.</p>
+            <label>Montant<input id="refundAmount" type="number" min="1" required></label>
+            <label>Canal<select id="refundChannel"><option value="cash">Espèces</option><option value="mobile_money">Mobile Money</option><option value="card">Carte</option><option value="bank_transfer">Virement / banque</option></select></label>
+            <label>Date effective avec décalage UTC<input id="refundEffectiveAt" type="text" required></label>
+            <label>Référence du remboursement<input id="refundReference" maxlength="100"></label>
+            <label><input id="refundConfirmed" type="checkbox" required>Je confirme que le remboursement a été effectué</label>
+            <button id="refundSubmit" type="submit">Enregistrer le remboursement confirmé</button>
+          </form>
+          <p id="refundReceipt" role="status"></p>
+        </article>
+        <div id="financeStatus"
+             class="card finance-status"
+             hidden>
+        </div>
+
+        <article class="card finance-hero">
+          <span>CA actif révisé</span>
+          <strong id="financeRevenue">0</strong>
+          <small id="financePeriodLabel">
+            Ce mois
+          </small>
+        </article>
+
+        <div class="finance-grid">
+          <article class="card finance-metric"><span>Décaissements fournisseurs</span><strong id="financeSupplierPaid">—</strong></article>
+          <article class="card finance-metric">
+            <span>Marge brute</span>
+            <strong id="financeGrossMargin">0</strong>
+            <small>
+              <span id="financeMarginRate">0 %</span>
+              de marge
+            </small>
+          </article>
+
+          <article class="card finance-metric">
+            <span>Encaissé</span>
+            <strong id="financeSalesPaid">0</strong>
+            <small>Ventes encaissées</small>
+          </article>
+
+          <article class="card finance-metric finance-alert-card">
+            <span>Créances clients</span>
+            <strong id="financeReceivables">0</strong>
+            <small id="financeOverdue">
+              0 en retard
+            </small>
+          </article>
+
+          <article class="card finance-metric">
+            <span>Dettes fournisseurs</span>
+            <strong id="financePayables">0</strong>
+            <small>Reste à payer</small>
+          </article>
+
+          <button
+            id="financeExpensesCard"
+            type="button"
+            class="card finance-metric finance-metric-button"
+            data-open-tab="expenses"
+          >
+            <span>Dépenses</span>
+            <strong id="financeExpenses">0</strong>
+            <small>Sur la période · Voir détail ›</small>
+          </button>
+
+          <article class="card finance-metric">
+            <span>Flux net</span>
+            <strong id="financeCashflow">0</strong>
+            <small>Flux de la période, hors solde de caisse</small>
+          </article>
+        </div>
+
+        <article class="card finance-section-card">
+          <div class="finance-section-title">
+            <div>
+              <span class="eyebrow">Marchandises</span>
+              <h2>Stock</h2>
+            </div>
+            <span>📦</span>
+          </div>
+
+          <div class="finance-lines">
+            <div>
+              <span>Valeur du stock</span>
+              <strong id="financeStockValue">0</strong>
+            </div>
+
+            <div>
+              <span>Potentiel de vente</span>
+              <strong id="financePotentialSales">0</strong>
+            </div>
+          </div>
+        </article>
+
+        <article class="card finance-section-card">
+          <div class="finance-section-title">
+            <div>
+              <span class="eyebrow">Situation estimée</span>
+              <h2>Position financière</h2>
+            </div>
+            <span>📊</span>
+          </div>
+
+          <div class="finance-lines">
+            <div>
+              <span>Actifs</span>
+              <strong id="financeAssets">0</strong>
+            </div>
+
+            <div>
+              <span>Passifs</span>
+              <strong id="financeLiabilities">0</strong>
+            </div>
+
+            <div class="finance-net-line">
+              <span>Position nette</span>
+              <strong id="financeNetPosition">0</strong>
+            </div>
+          </div>
+        </article>
+
+        <p class="finance-disclaimer">
+          Indicateurs de pilotage de la boutique active.
+          Ils ne constituent pas une comptabilité réglementaire.
+        </p>
+      </section>
+
+      <section id="suppliers" class="panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">Approvisionnement</span>
+            <h2>Fournisseurs</h2>
+          </div>
+        </div>
+
+        <div class="grid supplier-stats">
+          <article class="card">
+            <span>Fournisseurs</span>
+            <strong id="supplierCount">0</strong>
+          </article>
+          <article class="card">
+            <span>Dettes fournisseurs</span>
+            <strong id="supplierDebtTotal">0</strong>
+          </article>
+        </div>
+
+        <article id="supplierCreateCard" class="card">
+          <h2>Nouveau fournisseur</h2>
+          <form id="supplierForm" class="form-grid">
+            <input id="supplierName" aria-label="Nom du fournisseur" placeholder="Nom du fournisseur" required>
+            <input id="supplierPhone" aria-label="Téléphone du fournisseur" placeholder="Téléphone">
+            <button id="supplierSubmitBtn" type="submit">Ajouter le fournisseur</button>
+          </form>
+          <p id="supplierCreateStatus" role="status" aria-live="polite"></p>
+          <button id="purchaseSupplierBackBtn" type="button" hidden>Revenir à l’achat</button>
+        </article>
+
+        <article class="card">
+          <h2>Mes fournisseurs</h2>
+          <div id="supplierList" class="list"></div>
+        </article>
+      </section>
+
+      <section id="purchases" class="panel purchase-panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">Approvisionnement</span>
+            <h2 id="purchaseFormTitle" tabindex="-1">Enregistrer un achat</h2>
+          </div>
+        </div>
+
+        <article class="card purchase-builder">
+          <p class="muted small">Note ce que tu as déjà acheté. Le stock augmente quand tu enregistres l’achat.</p>
+          <button id="purchaseOpenProductsBtn" type="button" class="primary-action" aria-expanded="false" aria-controls="purchaseProductEditor">Ajouter un produit</button>
+          <button id="purchaseScanBtn" type="button" class="ghost">📷 Scanner : photo, facture ou code-barres</button>
+          <p id="purchaseScanStatus" class="muted small" role="status" aria-live="polite"></p>
+          <div id="purchaseProductEditor" hidden>
+            <label class="field"><span>Rechercher un produit</span>
+              <input id="purchaseProductSearch" type="search" placeholder="Nom du produit" autocomplete="off">
+            </label>
+            <p id="purchaseCatalogStatus" role="status" aria-live="polite"></p>
+            <div class="purchase-add-line">
+              <label class="field"><span>Produit existant</span><select id="purchaseProduct"></select></label>
+              <label class="field"><span>Quantité (<span id="purchaseUnit">unité</span>)</span><input id="purchaseQty" type="number" min="1" step="1" value="1" inputmode="numeric"></label>
+              <label class="field"><span>Prix d’achat unitaire</span><input id="purchaseUnitCost" type="number" min="0" step="1" value="0" inputmode="numeric"></label>
+              <button id="purchaseAddLineBtn" type="button">Ajouter à l’achat</button>
+            </div>
+            <div class="actions">
+              <button id="purchaseRefreshProductsBtn" type="button" class="ghost">Actualiser les produits</button>
+              <button id="purchaseCreateProductBtn" type="button" class="ghost" hidden>Créer un produit absent</button>
+            </div>
+            <div id="purchaseNewProduct" hidden>
+              <p class="muted small">Le produit sera créé avec un stock nul. L’achat enregistré ajoutera les quantités.</p>
+              <label class="field"><span>Nom du nouveau produit</span><input id="purchaseNewProductName" maxlength="150" autocomplete="off"></label>
+              <label class="field"><span>Unité</span><input id="purchaseNewProductUnit" value="unité" maxlength="50"></label>
+              <label class="field"><span>Prix d’achat unitaire du nouveau produit</span><input id="purchaseNewProductCost" type="number" min="0" step="1" value="0" inputmode="numeric"></label>
+              <label class="field"><span>Prix de vente unitaire (pour pouvoir le vendre)</span><input id="purchaseNewProductPrice" type="number" min="0" step="1" value="0" inputmode="numeric"></label>
+              <button id="purchaseSaveProductBtn" type="button">Créer et sélectionner le produit</button>
+              <button id="purchaseCancelProductBtn" type="button" class="ghost">Annuler la création</button>
+              <p id="purchaseNewProductStatus" role="status" aria-live="polite"></p>
+            </div>
+          </div>
+          <h3 class="purchase-section">Produits achetés</h3>
+          <div id="purchaseCart" class="purchase-cart"></div>
+          <label class="purchase-later"><input id="purchaseLater" type="checkbox"> <span>Je reçois la marchandise plus tard (je l’approvisionnerai ensuite, en une ou plusieurs fois)</span></label>
+          <div id="purchaseDetails">
+            <h3 class="purchase-section">Date, paiement et fournisseur</h3>
+            <label class="field"><span>Date de l’achat (facultatif, « Aujourd’hui » par défaut)</span><input id="purchaseDate" type="date" aria-describedby="purchaseValidationMessage"></label>
+            <label class="field"><span>Paiement de l’achat</span>
+              <select id="purchasePaymentMode"><option value="paid">Comptant (tout payé)</option><option value="credit">À crédit (à payer plus tard)</option><option value="partial">Une partie payée</option></select>
+            </label>
+            <label class="field"><span>Montant déjà payé</span><input id="purchasePaidAmount" type="number" min="0" step="1" value="0" inputmode="numeric"></label>
+            <label class="field"><span>Mode de paiement</span><select id="purchasePaymentChannel">
+              <option value="cash">Espèces</option><option value="mobile_money">Mobile Money</option><option value="card">Carte</option><option value="bank_transfer">Virement / banque</option>
+            </select></label>
+            <label class="field" id="purchasePaymentReferenceField" hidden><span>Référence de la transaction (facultatif)</span><input id="purchasePaymentReference" maxlength="100" autocomplete="off" placeholder="Ex. ID de transaction MoMo"></label>
+            <label class="field"><span>Fournisseur <span id="purchaseSupplierRequirement">(facultatif si tout est payé)</span></span><select id="purchaseSupplier"></select></label>
+            <p id="purchaseSupplierHint" class="muted small"></p>
+            <div class="actions">
+              <button id="purchaseCreateSupplierBtn" type="button" class="ghost" hidden>Ajouter un fournisseur</button>
+              <button id="purchaseRefreshSuppliersBtn" type="button" class="ghost">Actualiser les fournisseurs</button>
+            </div>
+            <div id="purchaseNewSupplier" class="purchase-new-supplier" hidden>
+              <label class="field"><span>Nom du fournisseur</span><input id="purchaseNewSupplierName" maxlength="150" autocomplete="off"></label>
+              <label class="field"><span>Téléphone (facultatif)</span><input id="purchaseNewSupplierPhone" maxlength="30" inputmode="tel" autocomplete="off"></label>
+              <div class="actions">
+                <button id="purchaseSaveSupplierBtn" type="button">Créer et sélectionner le fournisseur</button>
+                <button id="purchaseCancelSupplierBtn" type="button" class="ghost">Annuler</button>
+              </div>
+              <p id="purchaseNewSupplierStatus" role="status" aria-live="polite"></p>
+            </div>
+            <div id="purchaseDueWrap" class="express-credit-fields" hidden>
+              <label><span>Échéance du reste à payer</span><input id="purchaseDueDate" type="date" aria-describedby="purchaseValidationMessage"></label>
+              <div class="express-due-presets"><button type="button" data-purchase-due-days="7">+7 j</button><button type="button" data-purchase-due-days="15">+15 j</button><button type="button" data-purchase-due-days="30">+30 j</button></div>
+            </div>
+          </div>
+          <p id="purchaseValidationMessage" role="status" aria-live="polite"></p>
+          <div class="purchase-checkout">
+            <div class="purchase-total"><span>Total achat</span><strong id="purchaseTotal">0</strong></div>
+            <div class="purchase-remaining"><span>Reste à payer</span><strong id="purchaseRemaining">0</strong></div>
+            <button id="purchaseRetryBtn" type="button" class="primary-action" hidden>Reprendre l’achat en attente</button>
+            <p id="purchaseSubmitHint" class="muted small" role="status" aria-live="polite"></p>
+            <button id="purchaseSubmitBtn" type="button" class="primary-action">Enregistrer l’achat</button>
+          </div>
+        </article>
+
+        <article class="card" id="toReceiveCard" hidden>
+          <div class="panel-heading receive-heading"><div><h2>À approvisionner <span id="toReceiveBadge" class="badge"></span></h2><p class="muted small">Marchandise achetée, pas encore en stock. Indique la quantité reçue et ton prix de vente.</p></div>
+            <button id="receiveAllBtn" type="button" class="primary-action">Tout approvisionner</button></div>
+          <div id="toReceiveList" class="list"></div>
+          <p id="toReceiveMessage" class="muted small" role="status" aria-live="polite"></p>
+        </article>
+
+        <article class="card">
+          <div class="panel-heading">
+            <div>
+              <h2>Dettes fournisseurs</h2>
+              <p class="muted small">Achats non soldés et échéances.</p>
+            </div>
+          </div>
+          <div id="supplierPayablesList" class="list"></div>
+        </article>
+
+        <article class="card">
+          <h2>Derniers achats</h2>
+          <div id="purchaseList" class="list"></div>
+        </article>
+      </section>
+
+      <section id="calculator" class="panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">Outils</span>
+            <h2>Calculatrice intelligente</h2>
+          </div>
+        </div>
+        <div class="calc-tabs" role="tablist">
+          <button type="button" class="active" data-calc-tab="basic">Calcul</button>
+          <button type="button" data-calc-tab="discount">Remise</button>
+          <button type="button" data-calc-tab="currency">Devises</button>
+        </div>
+
+        <article class="card" data-calc-view="basic">
+          <div class="calc-screen"><div id="calcDisplay" class="calc-display">0</div><div id="calcPreview" class="calc-preview"></div></div>
+          <div class="calc-keys">
+            <button type="button" data-key="C" class="calc-fn">C</button><button type="button" data-key="back" class="calc-fn">⌫</button><button type="button" data-key="%" class="calc-fn">%</button><button type="button" data-key="÷" class="calc-op">÷</button>
+            <button type="button" data-key="7">7</button><button type="button" data-key="8">8</button><button type="button" data-key="9">9</button><button type="button" data-key="×" class="calc-op">×</button>
+            <button type="button" data-key="4">4</button><button type="button" data-key="5">5</button><button type="button" data-key="6">6</button><button type="button" data-key="−" class="calc-op">−</button>
+            <button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="3">3</button><button type="button" data-key="+" class="calc-op">+</button>
+            <button type="button" data-key="0">0</button><button type="button" data-key="000">000</button><button type="button" data-key=",">,</button><button type="button" data-key="=" class="calc-eq">=</button>
+          </div>
+          <p class="muted small">Exemples : 25 000 + 10 % = 27 500 ; 12 × 2 500 = 30 000.</p>
+          <button id="calcCopy" type="button" class="ghost">Copier le résultat</button>
+        </article>
+
+        <article class="card" data-calc-view="discount" hidden>
+          <h2>Calculer une remise</h2>
+          <label class="field"><span>Produit (facultatif)</span><select id="discountProduct"><option value="">Saisie libre</option></select></label>
+          <div class="calc-grid">
+            <label class="field"><span>Prix unitaire</span><input id="discountPrice" type="number" min="0" inputmode="numeric"></label>
+            <label class="field"><span>Quantité</span><input id="discountQty" type="number" min="1" value="1" inputmode="numeric"></label>
+            <label class="field"><span>Type de remise</span><select id="discountMode"><option value="percent">En %</option><option value="unit">Montant par unité</option><option value="total">Montant sur le total</option></select></label>
+            <label class="field"><span>Remise</span><input id="discountValue" type="number" min="0" inputmode="decimal"></label>
+          </div>
+          <label class="field"><span>Ou prix final souhaité (total)</span><input id="discountTarget" type="number" min="0" inputmode="numeric" placeholder="Ex. 45000 : la remise est calculée"></label>
+          <label class="field" id="discountCostField"><span>Coût d’achat unitaire (pour la marge)</span><input id="discountCost" type="number" min="0" inputmode="numeric"></label>
+          <div id="discountResult" class="calc-result" aria-live="polite"></div>
+        </article>
+
+        <article class="card" data-calc-view="currency" hidden>
+          <h2>Convertir une devise</h2>
+          <div class="calc-chips">
+            <button type="button" data-fx-pair="CNY-SHOP">Yuan → boutique</button>
+            <button type="button" data-fx-pair="EUR-SHOP">Euro → boutique</button>
+            <button type="button" data-fx-pair="USD-SHOP">Dollar → boutique</button>
+            <button type="button" data-fx-pair="NGN-SHOP">Naira → boutique</button>
+          </div>
+          <form id="fxForm">
+            <label class="field"><span>Montant</span><input id="fxAmount" type="number" min="0" step="any" inputmode="decimal" required></label>
+            <div class="calc-grid calc-fx">
+              <label class="field"><span>De</span><select id="fxFrom"></select></label>
+              <button id="fxSwap" type="button" class="ghost" aria-label="Inverser les devises">⇄</button>
+              <label class="field"><span>Vers</span><select id="fxTo"></select></label>
+            </div>
+            <div class="calc-grid">
+              <label class="field"><span>Frais d’approche % (transport, douane)</span><input id="fxFees" type="number" min="0" step="any" inputmode="decimal" placeholder="0"></label>
+              <label class="field"><span>Nombre d’unités</span><input id="fxQty" type="number" min="1" value="1" inputmode="numeric"></label>
+            </div>
+            <button type="submit" class="primary">Convertir</button>
+          </form>
+          <div id="fxResult" class="calc-result" aria-live="polite"></div>
+          <button id="fxUseAsCost" type="button" class="ghost">Utiliser comme coût dans la remise</button>
+        </article>
+      </section>
+
+      <section id="currencies" class="panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">Outils</span>
+            <h2>Devises & change</h2>
+          </div>
+        </div>
+
+        <article class="card">
+          <h2>Devise de la boutique</h2>
+          <p class="muted">
+            Cette devise est utilisée pour les prix, les achats et les conversions de factures.
+          </p>
+          <label class="field">
+            <span>Devise active</span>
+            <select id="shopCurrencySelect"></select>
+          </label>
+          <p id="currencyShopStatus" class="muted small"></p>
+        </article>
+
+        <article class="card">
+          <div class="panel-heading">
+            <div>
+              <h2>Taux de change</h2>
+              <p class="muted small">Source publique : Frankfurter. Les taux sont historisés dans Whatzabi.</p>
+            </div>
+            <button id="currencyRefreshBtn" type="button" class="ghost">↻ Actualiser</button>
+          </div>
+          <div id="currencyRatesList" class="list compact-list">
+            <p class="muted empty-state">Chargement des taux…</p>
+          </div>
+        </article>
+      </section>
+
+      <section id="products" class="panel">
+        <article id="productCreateCard" class="card">
+          <h2 id="productFormTitle">Ajouter un produit</h2>
+          <form id="productForm" class="product-form">
+            <label class="field field-wide">
+              <span>Nom du produit</span>
+              <input id="productName" placeholder="Ex. Riz parfumé 5 kg" required>
+            </label>
+
+            <label class="field field-wide">
+              <span>Catégorie</span>
+              <input id="productCategory" list="categoryOptions" placeholder="Ex. Femme, Homme, Boissons" autocomplete="off" maxlength="100">
+              <small class="muted">Sert à classer les produits à la vente. Tape une nouvelle catégorie pour la créer.</small>
+            </label>
+
+            <label class="field">
+              <span>Prix de vente</span>
+              <div class="input-with-suffix">
+                <input id="productPrice" type="number" min="0" inputmode="decimal" placeholder="0" value="0" required>
+                <span id="productPriceCurrency">FCFA</span>
+              </div>
+            </label>
+
+            <label class="field">
+              <span>Prix d'achat</span>
+              <div class="input-with-suffix">
+                <input id="productPurchasePrice" type="number" min="0" inputmode="decimal" placeholder="0" value="0">
+                <span id="productPurchaseCurrency">FCFA</span>
+              </div>
+            </label>
+
+            <label class="field">
+              <span>Stock initial</span>
+              <input id="productStock" type="number" min="0" inputmode="decimal" placeholder="0" value="0">
+            </label>
+
+            <div class="field product-unit-field">
+              <label for="productUnit">Unité</label>
+              <select id="productUnitPreset" aria-label="Choisir une unité courante" aria-describedby="productUnitHelp">
+                <option value="">Choisir une unité courante…</option>
+                <option value="pièce">pièce</option>
+                <option value="unité">unité</option>
+                <option value="paire">paire</option>
+                <option value="carton">carton</option>
+                <option value="sac">sac</option>
+                <option value="paquet">paquet</option>
+                <option value="boîte">boîte</option>
+                <option value="bouteille">bouteille</option>
+                <option value="bidon">bidon</option>
+                <option value="sachet">sachet</option>
+                <option value="kg">kg</option>
+                <option value="g">g</option>
+                <option value="litre">litre</option>
+                <option value="mètre">mètre</option>
+                <option value="casier">casier</option>
+                <option value="bassine">bassine</option>
+                <option value="tas">tas</option>
+              </select>
+              <input id="productUnit" placeholder="Ou saisir une autre unité" value="unité" aria-describedby="productUnitHelp" required>
+              <small id="productUnitHelp" class="muted">Choisis une unité ou saisis la tienne.</small>
+            </div>
+
+            <input id="productType" type="hidden">
+            <input id="productBrand" type="hidden">
+            <input id="productVariant" type="hidden">
+            <input id="productPackaging" type="hidden">
+
+            <p id="catalogScanStatus" class="muted small" hidden></p>
+
+            <label class="field field-wide">
+              <span>Seuil d'alerte</span>
+              <input id="productThreshold" type="number" min="0" inputmode="decimal" placeholder="0" value="0">
+              <small>Whatzabi vous alertera quand le stock atteindra ce niveau.</small>
+            </label>
+
+            <button id="productSubmitBtn" type="submit" class="primary-action">Ajouter le produit</button>
+            <button id="productBarcodeBtn" type="button" class="ghost" hidden>Étiquette interne</button>
+            <section id="internalBarcodeLabel" hidden aria-label="Étiquette interne">
+              <strong id="internalBarcodeName"></strong>
+              <img id="internalBarcodeImage" alt="Code-barres interne" width="357" height="195">
+              <small>Usage interne au catalogue du marchand</small>
+              <button id="internalBarcodePrint" type="button">Imprimer l’étiquette</button>
+            </section>
+            <button id="productCancelEditBtn" type="button" class="ghost" hidden>Annuler la modification</button>
+          </form>
+        </article>
+
+        <article id="productRestockCard" class="card" hidden>
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">Stock</span>
+              <h2 id="productRestockTitle">Réapprovisionner</h2>
+            </div>
+            <button
+              id="productRestockCloseBtn"
+              type="button"
+              class="ghost"
+            >
+              Fermer
+            </button>
+          </div>
+
+          <p id="productRestockCurrent" class="muted small"></p>
+
+          <form id="productRestockForm" class="product-form">
+            <label class="field">
+              <span>Quantité à ajouter</span>
+              <input
+                id="productRestockQuantity"
+                type="number"
+                min="1"
+                step="1"
+                inputmode="numeric"
+                value="1"
+                required
+              >
+            </label>
+
+            <label class="field">
+              <span>Prix d'achat unitaire</span>
+              <div class="input-with-suffix">
+                <input
+                  id="productRestockPurchasePrice"
+                  type="number"
+                  min="0"
+                  inputmode="decimal"
+                  value="0"
+                >
+                <span id="productRestockCurrency">FCFA</span>
+              </div>
+            </label>
+
+            <label class="field field-wide">
+              <span>Note</span>
+              <input
+                id="productRestockNote"
+                maxlength="255"
+                placeholder="Ex. Réassort fournisseur"
+              >
+            </label>
+
+            <button
+              id="productRestockSubmitBtn"
+              type="submit"
+              class="primary-action"
+            >
+              Ajouter au stock
+            </button>
+          </form>
+        </article>
+
+        <button
+          id="productStockIntelligenceLink"
+          type="button"
+          class="card product-stock-intelligence-link"
+        >
+          <div>
+            <span class="eyebrow">Recommandations Whatzabi</span>
+            <strong>Stock intelligent</strong>
+            <small>
+              Voir les produits à traiter, rapides, lents et dormants
+            </small>
+          </div>
+
+          <span class="product-stock-intelligence-arrow">›</span>
+        </button>
+
+        <section id="criticalStockList" class="card">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">Seuil manuel</span>
+              <h3>Alertes de stock</h3>
+            </div>
+            <strong id="criticalStockCount">0 produit</strong>
+          </div>
+          <div id="criticalStockItems" class="list"></div>
+        </section>
+
+        <article class="card product-stock-search-card">
+          <div class="product-stock-search-head">
+            <div>
+              <span class="eyebrow">Catalogue</span>
+              <h3>Rechercher dans le stock</h3>
+            </div>
+            <strong id="productSearchCount">0 produit</strong>
+          </div>
+
+          <input
+            id="productSearch"
+            aria-label="Rechercher un produit"
+            type="search"
+            placeholder="Nom, marque, variante, conditionnement…"
+            autocomplete="off"
+          >
+        </article>
+
+        <article id="barcodeEngineCard" class="card" hidden>
+          <h2>Codes-barres et étiquettes</h2>
+          <p class="muted small">Whatzabi crée un code-barres interne (EAN-13, préfixe 29, usage en boutique) pour chaque produit qui n’en a pas. Il se scanne à la caisse comme un code fabricant.</p>
+          <p id="barcodeEngineStatus" class="muted" role="status" aria-live="polite"></p>
+          <div class="actions">
+            <button id="barcodeGenerateMissing" type="button">Générer les codes manquants</button>
+            <button id="barcodePrintOpen" type="button" class="ghost">Imprimer des étiquettes</button>
+          </div>
+        </article>
+
+        <dialog id="barcodePrintDialog" class="barcode-print-dialog" aria-labelledby="barcodePrintTitle">
+          <form method="dialog" id="barcodePrintForm">
+            <div class="sale-photo-head"><h2 id="barcodePrintTitle">Étiquettes à imprimer</h2><button value="cancel" type="submit" class="ghost">Fermer</button></div>
+            <div class="calc-grid">
+              <label class="field"><span>Format</span><select id="barcodeFormat"><option value="a4">Planche A4 (24 étiquettes)</option><option value="roll">Rouleau ticket 58 mm</option></select></label>
+              <label class="field"><span>Prix sur l’étiquette</span><select id="barcodeWithPrice"><option value="1">Oui</option><option value="0">Non</option></select></label>
+            </div>
+            <label class="field"><span>Rechercher</span><input id="barcodePrintSearch" type="search" autocomplete="off" placeholder="Nom du produit"></label>
+            <div id="barcodePrintList" class="barcode-print-list"></div>
+            <p id="barcodePrintSummary" class="muted"></p>
+            <button id="barcodePrintGo" type="button" class="primary" value="">Imprimer</button>
+          </form>
+        </dialog>
+
+        <div class="pcat-head">
+          <div id="productCategoryBar" class="pcat-bar" hidden></div>
+          <button id="categoryManageOpen" type="button" class="ghost pcat-manage" hidden>Gérer les catégories</button>
+        </div>
+
+        <div id="productList" class="list"></div>
+      </section>
+
+      <section id="customers" class="panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">Clients</span>
+            <h2>Créances clients</h2>
+          </div>
+        </div>
+
+        <div class="grid receivable-stats">
+          <article class="card">
+            <span>Encours total</span>
+            <strong id="receivableTotal">0</strong>
+          </article>
+          <article class="card receivable-alert">
+            <span>En retard</span>
+            <strong id="receivableOverdue">0</strong>
+          </article>
+          <article class="card">
+            <span>Échéance aujourd’hui</span>
+            <strong id="receivableToday">0</strong>
+          </article>
+          <article class="card">
+            <span>À venir</span>
+            <strong id="receivableUpcoming">0</strong>
+          </article>
+        </div>
+
+        <article class="card">
+          <div class="panel-heading">
+            <div>
+              <h2>Créances ouvertes</h2>
+              <p class="muted small">Ventes à crédit et paiements partiels non soldés.</p>
+            </div>
+          </div>
+          <div id="receivableList" class="list"></div>
+        </article>
+
+        <article class="card">
+          <h2>Nouveau client</h2>
+          <form id="customerForm" class="form-grid">
+            <input id="customerName" aria-label="Nom du client" placeholder="Nom" required>
+            <input id="customerPhone" aria-label="Téléphone du client" placeholder="Téléphone">
+            <button type="submit">Ajouter</button>
+          </form>
+        </article>
+
+        <article class="card">
+          <h2>Clients</h2>
+          <div id="customerList" class="list"></div>
+        </article>
+      </section>
+
+      <section id="sales" class="panel express-sale-panel">
+
+        <div id="cashBanner" class="cash-banner" hidden>
+          <span id="cashBannerText"></span>
+          <button id="cashBannerBtn" type="button" class="ghost">Caisse</button>
+        </div>
+
+        <div class="express-heading">
+          <div>
+            <span class="eyebrow">Vente Express</span>
+            <h2>Que vendez-vous ?</h2>
+          </div>
+
+          <div class="express-tools">
+            <button id="expressVoice" type="button" class="ghost">
+              🎙️ Parler
+            </button>
+            <button id="expressScan" type="button" class="ghost">
+              ▦ Scanner
+            </button>
+          </div>
+        </div>
+
+        <p class="express-voice-hint">
+          🎙️ Dites « Coca » pour rechercher ou
+          « 2 Coca et 1 Fanta » pour ajouter au panier.
+        </p>
+
+        <div id="expressCatalogStep" class="express-catalog-step">
+
+        <input
+          id="expressSearch"
+          aria-label="Rechercher un produit"
+          class="express-search"
+          type="search"
+          placeholder="Rechercher un produit"
+          autocomplete="off"
+        >
+
+        <div
+          id="expressSuggestions"
+          class="express-suggestions"
+          hidden
+        ></div>
+
+        <div id="expressCategoryTabs" class="express-cats" role="tablist" aria-label="Catégories de produits" hidden></div>
+
+        <section id="expressFrequentSection" hidden>
+          <div class="express-section-title">
+            <strong>Top 10 produits</strong>
+            <small>Vos produits les plus vendus</small>
+          </div>
+          <div id="expressFrequentGrid" class="express-product-grid express-frequent-grid"></div>
+
+          <button
+            id="expressFrequentMore"
+            type="button"
+            class="ghost express-frequent-more"
+            hidden
+          >
+            Voir plus
+          </button>
+        </section>
+
+        <section id="expressAllProductsSection" hidden>
+          <div class="express-section-title">
+            <strong>Produits</strong>
+            <small>Boutique active</small>
+          </div>
+          <div id="expressProductGrid" class="express-product-grid"></div>
+        </section>
+
+        </div>
+
+        <button id="expressCartBar" type="button"
+          class="express-cart-bar" hidden>
+          <span class="express-cart-bar-main">
+            <span class="express-cart-bar-icon">🛒</span>
+            <span>
+              <strong id="expressCartBarCount">0 produit</strong>
+              <small id="expressCartBarUnits">0 unité</small>
+            </span>
+          </span>
+          <span class="express-cart-bar-end">
+            <strong id="expressCartBarTotal">0 FCFA</strong>
+            <small>Voir panier →</small>
+          </span>
+        </button>
+
+        <article id="expressCartStep"
+          class="card express-cart-card" hidden>
+
+          <button id="expressBackToProducts" type="button"
+            class="express-back-button">
+            ← Ajouter des produits
+          </button>
+
+          <div class="express-cart-heading">
+            <div>
+              <span class="eyebrow">Vente Express</span>
+              <h2>Panier</h2>
+            </div>
+            <strong id="expressTotal"
+              class="express-total">0 FCFA</strong>
+          </div>
+
+          <div id="expressCart" class="express-cart"></div>
+
+          <div class="express-cart-summary">
+            <span id="expressCartSummary">0 unité</span>
+            <strong id="expressCartSummaryTotal">0 FCFA</strong>
+          </div>
+
+          <button id="expressValidateCart" type="button"
+            class="express-validate-cart" disabled>
+            Panier vide
+          </button>
+        </article>
+
+        <article id="expressPaymentStep"
+          class="card express-payment-card" hidden>
+
+          <button id="expressBackToCart" type="button"
+            class="express-back-button">
+            ← Retour au panier
+          </button>
+
+          <div class="express-payment-heading">
+            <span class="eyebrow">Finalisation</span>
+            <h2>Paiement</h2>
+            <strong id="expressPaymentTotal">0 FCFA</strong>
+          </div>
+
+          <label class="express-payment-field">
+            <span>Client</span>
+            <select id="expressCustomer">
+              <option value="">Vente comptoir — sans client</option>
+            </select>
+          </label>
+          <p id="expressCustomerInfo" class="muted small" role="status" hidden></p>
+
+          <label class="express-payment-field">
+            <span>Situation</span>
+            <select id="expressChannel">
+              <option value="cash">Tout payé</option>
+              <option value="credit">À payer plus tard</option>
+              <option value="partial">Une partie payée</option>
+            </select>
+          </label>
+
+          <label id="expressDepositField" class="express-payment-field" hidden>
+            <span>Canal du paiement</span>
+            <select id="expressDepositChannel"><option value="cash">Espèces</option><option value="mobile_money">Mobile Money</option><option value="card">Carte</option><option value="bank_transfer">Virement / banque</option></select>
+          </label>
+          <label class="express-payment-field" id="expressPaymentReferenceField" hidden><span>Référence de la transaction (facultatif)</span><input id="expressPaymentReference" maxlength="100" autocomplete="off" placeholder="Ex. ID de transaction MoMo"></label>
+          <label class="express-payment-field" id="expressPaidField" hidden><span>Montant payé maintenant</span><input id="expressPaidAmount" type="number" min="0" step="1" inputmode="numeric" value="0"></label>
+          <label class="express-payment-field" id="expressTenderedField"><span>Espèces remises (facultatif : total par défaut)</span><input id="expressTendered" type="number" min="0" step="1" inputmode="numeric"></label>
+          <p id="expressAmounts" role="status"></p>
+          <button id="expressNewCustomer" type="button">Nouveau client</button>
+          <div id="expressCreditFields"
+            class="express-credit-fields" hidden>
+            <label>
+              <span>Échéance de paiement</span>
+              <input id="expressDueDate" type="date">
+            </label>
+
+            <div class="express-due-presets">
+              <button type="button" data-due-days="7">+7 j</button>
+              <button type="button" data-due-days="15">+15 j</button>
+              <button type="button" data-due-days="30">+30 j</button>
+            </div>
+
+            <small class="muted">
+              Client + échéance obligatoires pour crédit ou paiement partiel.
+            </small>
+          </div>
+
+          <button id="expressCheckout" type="button"
+            class="express-checkout" disabled>
+            Panier vide
+          </button>
+        </article>
+
+        <details class="legacy-sale">
+          <summary>Vente classique</summary>
+
+        <article class="card">
+          <h2>Nouvelle vente</h2>
+          <form id="saleForm" class="form-grid">
+            <select id="saleCustomer" aria-label="Client">
+              <option value="">Vente comptoir — sans client</option>
+            </select>
+            <select id="saleProduct" aria-label="Produit" required><option value="">Produit</option></select>
+            <input id="saleQty" aria-label="Quantité" type="number" min="1" value="1" required>
+            <input id="salePaid" aria-label="Montant payé" type="number" min="0" value="0" placeholder="Montant payé">
+            <select id="saleChannel" aria-label="Mode de paiement"><option value="cash">Espèces</option><option value="mobile_money">Mobile Money</option><option value="card">Carte</option><option value="bank_transfer">Virement / banque</option></select>
+            <button type="submit">Préparer et vérifier la vente</button>
+          </form>
+        </article>
+        </details>
+
+        <div id="saleList" class="list"></div>
+      </section>
+
+
+      <div id="toast" class="toast" hidden></div>
+    </section>
+  </main>
+  <script src="/auth/quick-auth.js?v=2" defer></script>
+  <script src="/auth/passkeys.js?v=1" defer></script>
+  <script src="/auth/app.js?v=85-releve-20261216" defer></script>
+  <script src="/auth/categories.js?v=1-categories-20261208" defer></script>
+  <script src="/auth/product-categories.js?v=1-classement-20261215" defer></script>
+  <script src="/auth/customer-statement.js?v=1-releve-20261216" defer></script>
+  <script src="/auth/onboarding.js?v=1-demarrage-20261208" defer></script>
+  <script src="/auth/offline-sales.js?v=4-commercial-20261117" defer></script>
+  <script src="/auth/smart-catalog.js?v=51-categories-20261208" defer></script>
+  <script src="/auth/express-sale.js?v=26-categories-20261208" defer></script>
+  <script src="/auth/unit-picker.js?v=1-unites-20261119" defer></script>
+  <script src="/auth/labels.js?v=2-roles-20261121" defer></script>
+  <script src="/auth/calculator.js?v=2-calculatrice-20261119" defer></script>
+  <script src="/auth/purchases.js?v=32-categories-20261208" defer></script>
+  <script src="/auth/team.js?v=1-equipe-20261123" defer></script>
+  <script src="/auth/price-changes.js?v=2-prix-20261125" defer></script>
+  <script src="/auth/price-requests.js?v=1-demandes-20261125" defer></script>
+  <script src="/auth/push.js?v=2-bilan-20261204" defer></script>
+  <script src="/auth/cash-register.js?v=4-accueil-20261123" defer></script>
+  <script src="/auth/inventory.js?v=4-accueil-20261219" defer></script>
+  <script src="/auth/activity.js?v=1-journal-20261219" defer></script>
+
+
+  <div id="catalogSheet" class="catalog-sheet" hidden>
+    <div class="catalog-sheet-card" role="dialog" aria-modal="true" aria-labelledby="catalogTitle">
+
+      <div class="catalog-sheet-head">
+        <div>
+          <span class="eyebrow">Smart Catalog</span>
+          <h2 id="catalogTitle">Scanner un produit</h2>
+        </div>
+        <button id="catalogCloseBtn" class="voice-close" type="button" aria-label="Fermer">×</button>
+      </div>
+
+      <p class="muted">Whatzabi reconnaît le produit sans créer automatiquement une fiche.</p>
+
+      <div id="catalogModes" class="catalog-modes">
+        <button type="button" data-catalog-source="product">
+          <span>📦</span>
+          <strong>Photo produit</strong>
+          <small>Nom, marque et format</small>
+        </button>
+
+        <button type="button" data-catalog-source="invoice">
+          <span>📄</span>
+          <strong>Facture</strong>
+          <small>Plusieurs produits</small>
+        </button>
+
+        <button type="button" data-catalog-source="barcode">
+          <span>▦</span>
+          <strong>Code-barres</strong>
+          <small>EAN / GTIN</small>
+        </button>
+      </div>
+
+      <div id="catalogCapture" hidden>
+        <div id="catalogPreviewWrap" class="catalog-preview" hidden>
+          <img id="catalogPreview" alt="Aperçu du produit">
+        </div>
+
+        <p id="catalogCaptureHint" class="muted"></p>
+
+        <div class="catalog-actions">
+
+          <label class="catalog-file-button">
+            📷 Prendre une photo
+
+            <input
+              id="catalogCameraInput"
+              class="catalog-native-file"
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onchange="window.whatzabiReceiveCatalogImage(this)"
+            >
+          </label>
+
+          <label class="catalog-file-button ghost">
+            🖼️ Galerie
+
+            <input
+              id="catalogGalleryInput"
+              class="catalog-native-file"
+              type="file"
+              accept="image/*"
+              onchange="window.whatzabiReceiveCatalogImage(this)"
+            >
+          </label>
+
+        </div>
+
+        <button
+          id="catalogAnalyzeBtn"
+          type="button"
+          class="catalog-analyze"
+          onclick="return window.whatzabiAnalyzeCatalogImage(event)"
+          disabled
+        >
+          ✨ Analyser avec Whatzabi
+        </button>
+
+        <p id="catalogStatus" class="muted small"></p>
+      </div>
+
+      <div id="catalogResults" hidden>
+        <div class="catalog-result-head">
+          <strong id="catalogResultCount"></strong>
+          <button id="catalogRestartBtn" type="button" class="ghost">Recommencer</button>
+        </div>
+
+        <p class="muted small">
+          Vérifie la proposition. Rien n'est créé automatiquement.
+        </p>
+
+        <div id="catalogCandidateList" class="catalog-candidates"></div>
+
+        <button id="catalogPrepareBtn" type="button" class="catalog-analyze">
+          ✓ Valider
+        </button>
+      </div>
+
+
+    </div>
+  </div>
+
+
+<div id="stockHistorySheet" class="voice-sheet" hidden>
+  <div class="voice-sheet-card stock-history-card" role="dialog" aria-modal="true" aria-labelledby="stockHistoryTitle">
+    <button id="stockHistoryCloseBtn" class="voice-close" type="button" aria-label="Fermer">×</button>
+    <span class="eyebrow">Historique du stock</span>
+    <h2 id="stockHistoryTitle">Produit</h2>
+    <p id="stockHistorySummary" class="muted"></p>
+    <p id="stockHistoryGap" class="stock-history-gap" hidden></p>
+    <p id="stockHistoryStatus" class="muted" hidden></p>
+    <ol id="stockHistoryList" class="stock-history-list"></ol>
+    <p id="stockHistoryMore" class="muted small" hidden></p>
+  </div>
+</div>
+
+<div id="categoryManagerSheet" class="voice-sheet" hidden>
+  <div class="voice-sheet-card pcat-card" role="dialog" aria-modal="true" aria-labelledby="categoryManagerTitle">
+    <button id="categoryManagerClose" class="voice-close" type="button" aria-label="Fermer">×</button>
+    <span class="eyebrow">Produits</span>
+    <h2 id="categoryManagerTitle">Catégories</h2>
+    <p class="muted small">Range ton catalogue : par exemple Homme, Femme, Garçon, Fille.</p>
+    <div class="pcat-new">
+      <input id="categoryNewName" type="text" maxlength="100" placeholder="Nouvelle catégorie" autocomplete="off" aria-label="Nouvelle catégorie">
+      <button id="categoryNewAdd" type="button">Ajouter</button>
+    </div>
+    <p id="categoryManagerStatus" class="muted small" role="status" hidden></p>
+    <ul id="categoryManagerList" class="pcat-list"></ul>
+    <section id="categoryClassify" class="pcat-classify">
+      <h3>Classer des produits</h3>
+      <select id="categoryClassifyTarget" aria-label="Catégorie de destination"></select>
+      <input id="categoryClassifySearch" type="search" placeholder="Rechercher un produit" autocomplete="off" aria-label="Rechercher un produit à classer">
+      <label class="pcat-only"><input id="categoryClassifyOnlyNone" type="checkbox" checked> Seulement les produits sans catégorie</label>
+      <div id="categoryClassifyItems" class="pcat-picks"></div>
+      <button id="categoryClassifyGo" type="button" disabled>Classer les produits cochés</button>
+    </section>
+  </div>
+</div>
+
+<div id="saleActionSheet" class="voice-sheet" hidden>
+  <div class="voice-sheet-card sale-action-card" role="dialog" aria-modal="true" aria-labelledby="saleActionTitle">
+    <button id="saleActionCloseBtn" class="voice-close" type="button" aria-label="Fermer">×</button>
+    <span class="eyebrow">Vente</span>
+    <h2 id="saleActionTitle">Vente</h2>
+    <p id="saleActionMeta" class="muted"></p>
+
+    <div class="sale-action-buttons">
+      <button id="saleReceiptBtn" type="button" class="primary">
+        🧾 Générer le reçu
+      </button>
+      <button id="saleCancelBtn" type="button" class="danger-action">
+        ↩ Annuler la vente
+      </button>
+    </div>
+
+    <p class="muted small">
+      Le reçu est un justificatif de vente. La facture normalisée/fiscale sera branchée
+      séparément lorsque le module réglementaire sera disponible.
+    </p>
+  </div>
+</div>
+
+<div id="customerStatementSheet" class="voice-sheet" hidden>
+  <div class="voice-sheet-card statement-card" role="dialog" aria-modal="true" aria-labelledby="statementTitle">
+    <button id="statementClose" class="voice-close" type="button" aria-label="Fermer">×</button>
+    <span class="eyebrow">Relevé de compte</span>
+    <h2 id="statementTitle">Client</h2>
+    <p id="statementMeta" class="muted"></p>
+    <div id="statementTotals" class="statement-totals"></div>
+    <div id="statementBody" class="statement-body" aria-live="polite"></div>
+  </div>
+</div>
+
+<div id="receivablePaymentSheet" class="voice-sheet" hidden>
+  <div class="voice-sheet-card receivable-payment-card" role="dialog" aria-modal="true" aria-labelledby="receivablePaymentTitle">
+    <button id="receivablePaymentCloseBtn" class="voice-close" type="button" aria-label="Fermer">×</button>
+    <span class="eyebrow">Créance client</span>
+    <h2 id="receivablePaymentTitle">Enregistrer un paiement</h2>
+    <p id="receivablePaymentMeta" class="muted"></p>
+
+    <label class="field">
+      <span>Montant encaissé</span>
+      <input id="receivablePaymentAmount" type="number" min="1" inputmode="numeric">
+    </label>
+
+    <label class="field">
+      <span>Mode de paiement</span>
+      <select id="receivablePaymentChannel">
+        <option value="cash">Espèces</option>
+        <option value="mobile_money">Mobile Money</option>
+        <option value="card">Carte</option>
+        <option value="bank_transfer">Virement / banque</option>
+      </select>
+    </label>
+
+    <label class="field">
+      <span>Référence (optionnel)</span>
+      <input id="receivablePaymentReference" placeholder="Ex. référence Mobile Money">
+    </label>
+
+    <button id="receivablePaymentSubmitBtn" type="button" class="primary">
+      Enregistrer le paiement
+    </button>
+  </div>
+</div>
+
+<div id="supplierPaymentSheet" class="voice-sheet" hidden>
+  <div class="voice-sheet-card receivable-payment-card" role="dialog" aria-modal="true">
+    <button id="supplierPaymentCloseBtn" class="voice-close" type="button" aria-label="Fermer">×</button>
+    <span class="eyebrow">Dette fournisseur</span>
+    <h2 id="supplierPaymentTitle">Enregistrer un paiement</h2>
+    <p id="supplierPaymentMeta" class="muted"></p>
+
+    <label class="field">
+      <span>Montant payé</span>
+      <input id="supplierPaymentAmount" type="number" min="1">
+    </label>
+    <label class="field">
+      <span>Mode de paiement</span>
+      <select id="supplierPaymentChannel">
+        <option value="cash">Espèces</option>
+        <option value="mobile_money">Mobile Money</option>
+        <option value="card">Carte</option>
+        <option value="bank_transfer">Virement / banque</option>
+      </select>
+    </label>
+    <label class="field">
+      <span>Référence (optionnel)</span>
+      <input id="supplierPaymentReference" placeholder="Référence">
+    </label>
+    <button id="supplierPaymentSubmitBtn" type="button" class="primary">Enregistrer le paiement</button>
+  </div>
+</div>
+
+<div id="voiceSheet" class="voice-sheet" hidden>
+        <div class="voice-sheet-card" role="dialog" aria-modal="true" aria-labelledby="voiceTitle">
+          <button id="voiceCloseBtn" class="voice-close" type="button" aria-label="Fermer">×</button>
+
+          <div class="voice-orb" id="voiceOrb">🎙️</div>
+
+          <h2 id="voiceTitle">Assistant Whatzabi</h2>
+
+          <p id="voiceStatus" class="voice-status">
+            Dis simplement la quantité et le produit : « 2 cocas et 1 pain ».
+          </p>
+
+          <div id="voiceTranscriptBox" class="voice-transcript" hidden>
+            <small>J’ai compris</small>
+            <p id="voiceTranscript"></p>
+          </div>
+
+          <button id="voiceRecordBtn" type="button" class="primary voice-record-btn">
+            🎙️ Commencer
+          </button>
+
+          <div id="voiceReviewActions" class="voice-review-actions" hidden>
+            <button id="voiceCancelBtn" type="button">Annuler</button>
+            <button id="voiceRetryBtn" type="button">Recommencer</button>
+            <button id="voiceContinueBtn" type="button" class="primary">Continuer</button>
+          </div>
+        </div>
+      </div>
+
+  <dialog id="accountingExportDialog" class="accounting-export-dialog"
+          aria-labelledby="accountingExportTitle">
+    <div class="accounting-export-heading">
+      <h2 id="accountingExportTitle">Export comptabilité</h2>
+      <button id="accountingExportClose" type="button" class="ghost"
+              aria-label="Fermer">Fermer</button>
+    </div>
+    <p id="accountingExportShop" class="muted"></p>
+    <form id="accountingExportForm">
+      <div class="accounting-export-dates">
+        <label>Du
+          <input id="accountingExportSince" type="date" required>
+        </label>
+        <label>Au
+          <input id="accountingExportUntil" type="date" required>
+        </label>
+      </div>
+      <small class="muted">Les dates et la période suivent l’heure de la boutique (colonne date_locale) ; date_utc reste fournie pour les logiciels comptables.</small>
+      <label class="accounting-export-field">
+        Contenu des ventes et achats
+        <select id="accountingExportMode">
+          <option value="summary">Récapitulatif par vente ou achat</option>
+          <option value="details">Détail des produits</option>
+        </select>
+      </label>
+      <label class="accounting-export-checkbox">
+        <input id="accountingExportCancelled" type="checkbox">
+        Inclure les ventes et achats annulés
+      </label>
+      <p class="muted">
+        Les montants payés et restants correspondent à leur état actuel.
+        Les dépenses sont exportées une par ligne.
+      </p>
+      <div class="accounting-export-actions">
+        <button type="submit" name="kind" value="sales" class="primary">
+          Exporter les ventes
+        </button>
+        <button type="submit" name="kind" value="purchases">
+          Exporter les achats
+        </button>
+        <button type="submit" name="kind" value="expenses">
+          Exporter les dépenses
+        </button>
+      </div>
+      <p id="accountingExportStatus" role="status" aria-live="polite"></p>
+    </form>
+  </dialog>
+
+</body>
+</html>

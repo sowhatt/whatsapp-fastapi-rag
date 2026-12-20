@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from app.rbac import current_has_permission
 from decimal import Decimal, ROUND_HALF_UP
 
 import requests
@@ -10,12 +11,13 @@ from app.db.session import get_db
 from app.models.currency import Currency
 from app.models.exchange_rate import ExchangeRate
 from app.models.shop import Shop
+from app.services.currency_service import FIXED_PARITY_SOURCE, fixed_parity_rate
 from app.services.shop_context_service import get_current_shop_id
 
 router = APIRouter(tags=["pwa currencies"])
 
 FRANKFURTER_BASE = "https://api.frankfurter.dev/v2"
-DEFAULT_CODES = ("EUR", "XOF", "USD", "NGN", "GHS", "GBP")
+DEFAULT_CODES = ("EUR", "XOF", "XAF", "USD", "CNY", "NGN", "GHS", "GBP")
 
 
 class ShopCurrencyUpdate(BaseModel):
@@ -58,6 +60,26 @@ def _currency(db: Session, code: str) -> Currency:
     return currency
 
 
+def _rate(base: str, quote: str) -> tuple[Decimal, str, str]:
+    """Taux, date et source : parité fixe du franc CFA sans appel réseau,
+    sinon source publique (Frankfurter)."""
+    fixed = fixed_parity_rate(base, quote)
+    if fixed is not None:
+        source = "Frankfurter" if base == quote else "Parité fixe"
+        return fixed, datetime.now(timezone.utc).date().isoformat(), source
+    # Franc CFA ↔ autre devise (yuan, dollar…) : on passe par l'euro, dont la
+    # parité avec le CFA est fixe ; seul le taux euro ↔ devise vient de la source publique.
+    from app.services.currency_service import EUR_CFA_PARITY, _CFA_CODES
+    if base in _CFA_CODES:
+        eur_rate, valid_date = _frankfurter_rate("EUR", quote)
+        return (eur_rate / EUR_CFA_PARITY).quantize(Decimal("1e-12")), valid_date, "Parité fixe + Frankfurter (via EUR)"
+    if quote in _CFA_CODES:
+        eur_rate, valid_date = _frankfurter_rate(base, "EUR")
+        return (eur_rate * EUR_CFA_PARITY).quantize(Decimal("1e-12")), valid_date, "Parité fixe + Frankfurter (via EUR)"
+    rate, valid_date = _frankfurter_rate(base, quote)
+    return rate, valid_date, "Frankfurter"
+
+
 def _frankfurter_rate(base: str, quote: str) -> tuple[Decimal, str]:
     if base == quote:
         return Decimal("1"), datetime.now(timezone.utc).date().isoformat()
@@ -85,7 +107,10 @@ def _save_rate(
     quote: Currency,
     rate: Decimal,
     valid_date: str,
+    source: str = "Frankfurter",
 ) -> None:
+    if source != "Frankfurter":
+        return  # parité fixe : rien à historiser
     valid_at = datetime.fromisoformat(valid_date).replace(tzinfo=None)
     existing = (
         db.query(ExchangeRate)
@@ -145,8 +170,7 @@ def currency_context(db: Session = Depends(get_db)):
 @router.put("/currencies/shop")
 def update_shop_currency(payload: ShopCurrencyUpdate, db: Session = Depends(get_db)):
     shop = _current_shop(db)
-    role = db.info.get("pwa_role")
-    if role not in {"OWNER", "MANAGER"}:
+    if not current_has_permission(db, "currency.update"):
         raise HTTPException(
             status_code=403,
             detail="Seul le propriétaire ou le manager peut changer la devise de la boutique.",
@@ -177,13 +201,20 @@ def list_rates(base: str = "EUR", db: Session = Depends(get_db)):
         if quote is None:
             continue
 
-        rate, valid_date = _frankfurter_rate(base_currency.code, quote.code)
+        try:
+            rate, valid_date, source = _rate(base_currency.code, quote.code)
+        except HTTPException:
+            # Une devise indisponible ne doit pas masquer les autres (ex. parité fixe EUR/XOF).
+            rows.append({"base": base_currency.code, "quote": quote.code, "rate": None,
+                         "date": None, "source": "indisponible"})
+            continue
         _save_rate(
             db,
             base=base_currency,
             quote=quote,
             rate=rate,
             valid_date=valid_date,
+            source=source,
         )
         rows.append(
             {
@@ -191,7 +222,7 @@ def list_rates(base: str = "EUR", db: Session = Depends(get_db)):
                 "quote": quote.code,
                 "rate": str(rate),
                 "date": valid_date,
-                "source": "Frankfurter",
+                "source": source,
             }
         )
 
@@ -205,7 +236,7 @@ def convert_currency(payload: CurrencyConvertRequest, db: Session = Depends(get_
     base = _currency(db, payload.from_currency)
     quote = _currency(db, payload.to_currency or shop.currency_code)
 
-    rate, valid_date = _frankfurter_rate(base.code, quote.code)
+    rate, valid_date, source = _rate(base.code, quote.code)
     converted = _convert_amount(payload.amount, rate, quote.decimals)
 
     _save_rate(
@@ -214,6 +245,7 @@ def convert_currency(payload: CurrencyConvertRequest, db: Session = Depends(get_
         quote=quote,
         rate=rate,
         valid_date=valid_date,
+        source=source,
     )
     db.commit()
 
@@ -224,7 +256,7 @@ def convert_currency(payload: CurrencyConvertRequest, db: Session = Depends(get_
         "rate": str(rate),
         "converted_amount": str(converted),
         "rate_date": valid_date,
-        "source": "Frankfurter",
+        "source": source,
     }
 
 
@@ -253,7 +285,7 @@ def convert_currency_batch(
 
     for code, items in grouped.items():
         base = _currency(db, code)
-        rate, valid_date = _frankfurter_rate(base.code, quote.code)
+        rate, valid_date, source = _rate(base.code, quote.code)
 
         _save_rate(
             db,
@@ -261,6 +293,7 @@ def convert_currency_batch(
             quote=quote,
             rate=rate,
             valid_date=valid_date,
+            source=source,
         )
 
         rate_rows.append(
@@ -269,7 +302,7 @@ def convert_currency_batch(
                 "to_currency": quote.code,
                 "rate": str(rate),
                 "rate_date": valid_date,
-                "source": "Frankfurter",
+                "source": source,
             }
         )
 
@@ -285,7 +318,7 @@ def convert_currency_batch(
                         _convert_amount(item.amount, rate, quote.decimals)
                     ),
                     "rate_date": valid_date,
-                    "source": "Frankfurter",
+                    "source": source,
                 }
             )
 

@@ -5,15 +5,41 @@ from datetime import date
 
 
 class SalePhotoError(Exception):
-    pass
+    """Photo illisible ou sans données exploitables (la photo est en cause)."""
 
 
-class SalePhotoTimeout(SalePhotoError):
-    pass
+class SalePhotoUnavailable(SalePhotoError):
+    """Service d'analyse indisponible (clé, quota, réseau, délai, panne du
+    fournisseur) : la photo n'est pas en cause."""
+
+
+def _provider_unavailable(exc):
+    """Vrai si l'erreur vient du fournisseur d'analyse et non de la photo."""
+    try:
+        import openai
+    except ImportError:  # pragma: no cover
+        openai = None
+    if openai is not None:
+        if isinstance(exc, (
+            openai.APIConnectionError,  # inclut APITimeoutError
+            openai.AuthenticationError,
+            openai.PermissionDeniedError,
+            openai.RateLimitError,
+            openai.InternalServerError,
+        )):
+            return True
+        if isinstance(exc, openai.APIStatusError):
+            return getattr(exc, "status_code", 0) >= 500 or exc.status_code in (401, 403, 408, 409, 429)
+        if isinstance(exc, openai.BadRequestError):
+            return False
+    from app.services.expense_scan_service import ExpenseScanError
+    if isinstance(exc, (ExpenseScanError, TimeoutError, ConnectionError)):
+        return True
+    return False
 
 
 FIELDS = (
-    "sale_date", "description", "quantity", "unit_price",
+    "description", "quantity", "unit_price",
     "line_total", "paid_amount",
 )
 
@@ -22,13 +48,6 @@ def _integer(value, minimum=0):
     if type(value) is int and minimum <= value <= 2_000_000_000:
         return value
     return None
-
-
-def _date(value):
-    try:
-        return date.fromisoformat(value).isoformat()
-    except (ValueError, TypeError):
-        return None
 
 
 def normalize_sale_photo(payload):
@@ -57,10 +76,9 @@ def normalize_sale_photo(payload):
             row_number=index,
             description=label,
             product_id=None,
-            sale_date=_date(raw.get("sale_date")),
         )
 
-        for field in FIELDS[2:]:
+        for field in FIELDS[1:]:
             line[field] = _integer(
                 raw.get(field),
                 0 if field == "paid_amount" else 1,
@@ -125,11 +143,6 @@ def normalize_sale_photo(payload):
 
     return dict(
         document_date=document_date,
-        daily_totals=[
-            {"sale_date": _date(item.get("sale_date")), "total": _integer(item.get("total"))}
-            for item in payload.get("daily_totals", [])
-            if isinstance(item, dict)
-        ] if isinstance(payload.get("daily_totals", []), list) else [],
         document_total=document_total,
         calculated_total=calculated_total,
         currency=currency,
@@ -139,8 +152,7 @@ def normalize_sale_photo(payload):
 
 
 def analyze_sale_photo(image_bytes, content_type):
-    from openai import APIError, APITimeoutError
-    from app.services.expense_scan_service import ExpenseScanError, _get_client
+    from app.services.expense_scan_service import _get_client
 
     prompt = """
 Lis ce registre de ventes manuscrit.
@@ -151,10 +163,8 @@ Retourne un objet JSON :
 {
   "document_date": null,
   "document_total": null,
-  "daily_totals": [],
   "currency": null,
   "lines": [{
-    "sale_date": null,
     "description": null,
     "quantity": null,
     "unit_price": null,
@@ -165,11 +175,6 @@ Retourne un objet JSON :
 }
 
 Date YYYY-MM-DD si lisible sans ambiguïté.
-Chaque ligne conserve sa date de vente, y compris depuis un en-tête de journée.
-Ne propage jamais une date unique à plusieurs journées différentes.
-Si la date de la ligne est ambiguë, sale_date reste null.
-document_date est null si plusieurs journées.
-Extrais chaque sous-total journalier dans daily_totals : [{"sale_date":"YYYY-MM-DD","total":123}].
 Montants et quantités entiers.
 Une ligne par ligne de produit du papier, dans l'ordre.
 Préserve les doublons.
@@ -182,7 +187,7 @@ Aucun identifiant de produit.
 Ne suppose pas que chaque ligne est une transaction distincte.
 Champs illisibles : null.
 Signale les champs douteux dans uncertain_fields :
-sale_date, description, quantity, unit_price, line_total, paid_amount.
+description, quantity, unit_price, line_total, paid_amount.
 Maximum 150 lignes.
 Aucune explication hors JSON.
 """.strip()
@@ -221,7 +226,10 @@ Aucune explication hors JSON.
         raw = response.choices[0].message.content or "{}"
         return normalize_sale_photo(json.loads(raw))
 
-    except APITimeoutError as exc:
-        raise SalePhotoTimeout("Délai de lecture dépassé") from exc
-    except (APIError, ExpenseScanError, json.JSONDecodeError) as exc:
-        raise SalePhotoError("Lecture indisponible") from exc
+    except SalePhotoError:
+        raise
+    except Exception as exc:
+        if _provider_unavailable(exc):
+            raise SalePhotoUnavailable("Service de lecture indisponible") from exc
+        # Réponse non JSON, image refusée par le modèle, etc. : photo en cause.
+        raise SalePhotoError("Lecture impossible") from exc

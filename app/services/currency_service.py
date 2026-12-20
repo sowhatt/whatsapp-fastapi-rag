@@ -16,12 +16,119 @@ class CurrencyServiceError(ValueError):
     pass
 
 
+# Parités fixes du franc CFA (accords de coopération monétaire) :
+# 1 EUR = 655,957 XOF = 655,957 XAF, et 1 XOF = 1 XAF. Elles ne doivent
+# jamais venir d'une source de marché (qui publie p. ex. 656,27).
+EUR_CFA_PARITY = Decimal("655.957")
+FIXED_PARITY_SOURCE = "parite_fixe"
+_CFA_CODES = {"XOF", "XAF"}
+
+
+def fixed_parity_rate(base_code: str, quote_code: str) -> Decimal | None:
+    """Taux fixe EUR↔XOF/XAF et XOF↔XAF, ou None pour une devise flottante."""
+    base = str(base_code or "").strip().upper()
+    quote = str(quote_code or "").strip().upper()
+    if base == quote:
+        return Decimal("1")
+    if base in _CFA_CODES and quote in _CFA_CODES:
+        return Decimal("1")
+    if base == "EUR" and quote in _CFA_CODES:
+        return EUR_CFA_PARITY
+    if base in _CFA_CODES and quote == "EUR":
+        return (Decimal("1") / EUR_CFA_PARITY).quantize(Decimal("1e-12"))
+    return None
+
+
 DEFAULT_CURRENCIES = [
+    {
+        "code": "BIF",
+        "name": "Franc burundais",
+        "symbol": "FBu",
+        "decimals": 0,
+    },
+    {
+        "code": "DJF",
+        "name": "Franc djiboutien",
+        "symbol": "Fdj",
+        "decimals": 0,
+    },
+    {
+        "code": "DZD",
+        "name": "Dinar algérien",
+        "symbol": "DA",
+        "decimals": 2,
+    },
+    {
+        "code": "GNF",
+        "name": "Franc guinéen",
+        "symbol": "FG",
+        "decimals": 0,
+    },
+    {
+        "code": "KMF",
+        "name": "Franc comorien",
+        "symbol": "FC",
+        "decimals": 0,
+    },
+    {
+        "code": "MAD",
+        "name": "Dirham marocain",
+        "symbol": "DH",
+        "decimals": 2,
+    },
+    {
+        "code": "MGA",
+        "name": "Ariary malgache",
+        "symbol": "Ar",
+        "decimals": 0,
+    },
+    {
+        "code": "MRU",
+        "name": "Ouguiya mauritanien",
+        "symbol": "UM",
+        "decimals": 2,
+    },
+    {
+        "code": "MUR",
+        "name": "Roupie mauricienne",
+        "symbol": "Rs",
+        "decimals": 2,
+    },
+    {
+        "code": "RWF",
+        "name": "Franc rwandais",
+        "symbol": "FRw",
+        "decimals": 0,
+    },
+    {
+        "code": "SCR",
+        "name": "Roupie seychelloise",
+        "symbol": "SR",
+        "decimals": 2,
+    },
+    {
+        "code": "TND",
+        "name": "Dinar tunisien",
+        "symbol": "DT",
+        "decimals": 2,
+    },
     {
         "code": "XOF",
         "name": "Franc CFA BCEAO",
         "symbol": "FCFA",
         "decimals": 0,
+    },
+    {
+        "code": "XAF",
+        "name": "Franc CFA BEAC",
+        "symbol": "FCFA",
+        "decimals": 0,
+    },
+    {
+        "code": "CDF",
+        "name": "Franc congolais",
+        "symbol": "FC",
+        "decimals": 2,
     },
     {
         "code": "NGN",
@@ -39,6 +146,12 @@ DEFAULT_CURRENCIES = [
         "code": "USD",
         "name": "Dollar américain",
         "symbol": "$",
+        "decimals": 2,
+    },
+    {
+        "code": "CNY",
+        "name": "Yuan chinois (renminbi)",
+        "symbol": "¥",
         "decimals": 2,
     },
 ]
@@ -183,8 +296,9 @@ def get_exchange_rate(
     base = _get_currency(base_code, db)
     quote = _get_currency(quote_code, db)
 
-    if base.code == quote.code:
-        return Decimal("1")
+    fixed = fixed_parity_rate(base.code, quote.code)
+    if fixed is not None:
+        return fixed
 
     latest = _latest_rate(
         base=base,

@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from app.rbac import require_permission
 from sqlalchemy.orm import Session
 
 from app.agents.normalization_agent import _catalog_values
@@ -28,6 +29,7 @@ ALLOWED_AUDIO_TYPES = {
 async def transcribe_pwa_voice(
     audio: UploadFile = File(...),
     db: Session = Depends(get_db),
+    _allowed: None = Depends(require_permission("sale.create")),
 ):
     """
     Transcrit un vocal PWA dans le contexte de la boutique active.

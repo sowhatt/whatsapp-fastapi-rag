@@ -21,6 +21,8 @@ class Sale(Base):
         ),
     )
 
+    currency_code: Mapped[str | None] = mapped_column(String(3), nullable=True)
+
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     merchant_id: Mapped[int | None] = mapped_column(ForeignKey("merchants.id"), nullable=True, index=True)
     # Numéro visible propre à chaque commerçant.
@@ -49,6 +51,9 @@ class Sale(Base):
     status: Mapped[str] = mapped_column(String(20), default="credit")
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    # Relance manuelle WhatsApp des créances (migration 010).
+    last_reminder_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    reminder_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
 
     @hybrid_property

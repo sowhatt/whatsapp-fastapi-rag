@@ -25,15 +25,15 @@ def _inventory_row(product: Product, db: Session, *, lock: bool = False):
         ShopInventory.product_id == product.id,
     )
     if lock:
-        query = query.with_for_update()
+        query = query.populate_existing().with_for_update()
     return query.first()
 
 
-def get_effective_stock(product: Product, db: Session) -> int:
+def get_effective_stock(product: Product, db: Session, *, lock: bool = False) -> int:
     shop_id = get_current_shop_id(db)
     if shop_id is None:
         return int(product.stock or 0)
-    inventory = _inventory_row(product, db)
+    inventory = _inventory_row(product, db, lock=lock)
     return int(inventory.stock if inventory is not None else 0)
 
 
@@ -93,6 +93,7 @@ def adjust_stock(product: Product, quantity_delta: int, db: Session) -> int:
     if merchant_id is None:
         raise ValueError("merchant_id requis pour un stock de boutique")
 
+    db.flush()
     inventory = _inventory_row(product, db, lock=True)
     if inventory is None:
         inventory = ShopInventory(

@@ -233,6 +233,7 @@
     offline_sale_id,
     merchant_id,
     shop_id,
+    user_id = state.merchant?.user_id || null,
     payload,
   }) {
     if (!offline_sale_id) {
@@ -259,6 +260,7 @@
       offline_sale_id,
       merchant_id: Number(merchant_id),
       shop_id: Number(shop_id),
+      user_id,
       payload,
       status: 'pending',
       retry_count: 0,
@@ -325,7 +327,8 @@
     if (
       !currentMerchantId ||
       currentMerchantId !==
-        Number(record.merchant_id)
+        Number(record.merchant_id) ||
+      (record.user_id && Number(record.user_id) !== Number(state.merchant?.user_id))
     ) {
       return {
         status: 'skipped',
@@ -338,6 +341,7 @@
         '/pwa/sales/offline-sync',
         {
           method: 'POST',
+          requireJsonResponse:true,
           body: JSON.stringify({
             shop_id: record.shop_id,
             sale: record.payload,
@@ -345,6 +349,7 @@
         }
       );
 
+      if(!sale || !Number.isSafeInteger(sale.id) || sale.id<=0 || sale.offline_sale_id!==record.offline_sale_id || sale.customer_id!==(record.payload.customer_id ?? null) || !Number.isSafeInteger(sale.total_amount)) throw new Error('Reçu de vente incomplet : même opération conservée');
       await remove(
         record.offline_sale_id
       );
@@ -451,6 +456,11 @@
     };
 
     try {
+      try {
+        await verifyServerSession();
+      } catch (error) {
+        return {authenticated: false, authorizationStatus: error.status || null, networkFailure: Boolean(error.isNetworkError)};
+      }
       const rows = await all();
 
       const pendingRows = rows.filter(

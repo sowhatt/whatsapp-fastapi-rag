@@ -26,3 +26,9 @@ class Shop(Base):
     )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    business_timezone: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    # Si vrai, aucune vente sans caisse ouverte (réglable par le propriétaire).
+    cash_open_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    # Envoi automatique du résumé de clôture au propriétaire (opt-in, réglable par le propriétaire).
+    closing_whatsapp_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
