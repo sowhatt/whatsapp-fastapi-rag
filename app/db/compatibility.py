@@ -68,7 +68,7 @@ def inspect_compatibility(connection):
         indexes = inspector.get_indexes(name, schema="public")
         uniques = inspector.get_unique_constraints(name, schema="public")
         required = [tuple(c.name for c in u.columns) for u in expected.constraints if isinstance(u, UniqueConstraint)]
-        required += [tuple(c.name for c in i.columns) for i in expected.indexes if i.unique]
+        required += [tuple(c.name for c in i.columns) for i in expected.indexes if i.unique and len(i.expressions) == len(i.columns)]
         for keys in required:
             matched = any(tuple(u["column_names"]) == keys for u in uniques)
             for index in indexes:
