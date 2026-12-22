@@ -17,11 +17,12 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         "purchase.cancel", "purchase.backdate", "supplier_payment.create",
         "product.price", "product.barcode", "settings.update", "currency.update",
         "expense.create", "cash.open", "cash.close", "stock.count",
+        "tab.use", "tab.manage",
     }),
     "SELLER": frozenset({
         "sale.create", "sale.read", "stock.read", "product.read",
         "customer.read", "customer.create", "payment.create",
-        "cash.open", "cash.close", "stock.count",
+        "cash.open", "cash.close", "stock.count", "tab.use",
     }),
     "STOCK_MANAGER": frozenset({
         "stock.read", "stock.adjust", "product.read", "product.create", "product.update",

@@ -2562,3 +2562,27 @@ a.primary-action{display:block;text-align:center;text-decoration:none;background
 .act-amount.act-out{color:#b42318}
 
 .inv-scan{width:100%;margin:4px 0 10px;min-height:48px;font-size:15px}
+
+/* Whatzabi Bar : salle et notes de table */
+.bar-zone{margin:16px 0 8px;font-size:1rem}
+.bar-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+.bar-table{display:flex;flex-direction:column;gap:2px;align-items:center;justify-content:center;min-height:76px;padding:8px;border:1px solid var(--line,#ddd);border-radius:12px;background:#fff;font:inherit}
+.bar-table.bar-busy{background:#fff4e0;border-color:#e0a030}
+.bar-table.bar-other{opacity:.8}
+.bar-lines,.bar-results{list-style:none;margin:8px 0;padding:0}
+.bar-line{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line,#e5e5e5)}
+.bar-voided{text-decoration:line-through;opacity:.55}
+.bar-pending{font-style:italic;opacity:.8}
+.bar-add-row{display:flex;gap:8px}
+.bar-add-row input:first-child{width:72px}
+.bar-results button{display:flex;justify-content:space-between;width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--line,#ddd);border-radius:10px;background:#fff;font:inherit;margin-bottom:6px}
+.bar-row{display:flex;gap:8px;align-items:center}
+.bar-row>*{flex:1}
+.bar-split{display:flex;gap:8px;margin:6px 0}
+.bar-split select{flex:1.2}.bar-split input{flex:1;min-width:0}
+.bar-line input[type=checkbox]{width:22px;height:22px;flex:none}
+.bar-paid{opacity:.55}
+.bar-short{color:#b45309}
+.bar-ticket{border-left:6px solid #e0a030;margin:8px 0}
+.bar-ticket.bar-late{border-left-color:#c0392b}
+.bar-ready{color:#157347;font-weight:600}

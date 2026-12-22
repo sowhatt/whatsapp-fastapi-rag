@@ -111,7 +111,7 @@ const ROLE_PERMISSIONS = {
     'stock.read',
     'supplier.create',
     'supplier.read',
-    'supplier_payment.create',
+    'supplier_payment.create', 'tab.use', 'tab.manage'
   ],
   SELLER: [
     'cash.close',
@@ -123,7 +123,7 @@ const ROLE_PERMISSIONS = {
     'sale.create',
     'sale.read',
     'stock.count',
-    'stock.read',
+    'stock.read', 'tab.use'
   ],
   STOCK_MANAGER: [
     'product.barcode',

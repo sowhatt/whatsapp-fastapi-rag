@@ -93,3 +93,34 @@ def denial_for_read_family(db: Session, family: str | None) -> str | None:
         # Famille inconnue : on exige le droit de lecture des rapports.
         permission = "report.read"
     return denial_for_permission(db, permission, "de consulter ces chiffres")
+
+
+BAR_MODE_MESSAGE = (
+    "🍺 Cette boutique est en mode bar : les commandes et l'encaissement des tables "
+    "se font dans l'application, pas sur WhatsApp.\n"
+    "Ici, tu peux consulter l'addition d'une table."
+)
+
+
+def bar_mode_denial(db: Session, action_type: str | None) -> str | None:
+    """Refus de l'ajout à une note et de l'encaissement par WhatsApp en mode bar.
+
+    Le mode bar est actif si la boutique courante l'a activé ou, sans boutique
+    courante, si une boutique du commerçant l'a activé. La consultation reste permise.
+    """
+    if action_type not in ("tab_add_item", "tab_close"):
+        return None
+    from app.db.tenant import get_current_merchant
+    from app.models.shop import Shop
+    from app.services.shop_context_service import get_current_shop_id
+
+    query = db.query(Shop.id).filter(Shop.tables_enabled.is_(True))
+    shop_id = get_current_shop_id(db)
+    if shop_id is not None:
+        query = query.filter(Shop.id == shop_id)
+    else:
+        merchant_id = get_current_merchant(db)
+        if merchant_id is None:
+            return None
+        query = query.filter(Shop.merchant_id == merchant_id)
+    return BAR_MODE_MESSAGE if query.first() is not None else None

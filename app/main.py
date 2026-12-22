@@ -18,6 +18,7 @@ from app.routers.pwa_price_requests import router as pwa_price_requests_router
 from app.routers.pwa_push import router as pwa_push_router
 from app.routers.pwa_stock_intelligence import router as pwa_stock_intelligence_router
 from app.routers.pwa_inventory import router as pwa_inventory_router
+from app.routers.pwa_bar import router as pwa_bar_router
 from app.routers.pwa_activity import router as pwa_activity_router
 from app.routers.pwa_expenses import router as pwa_expenses_router
 from app.routers.pwa_cash import router as pwa_cash_router
@@ -127,6 +128,7 @@ for pwa_router in (
     pwa_stock_intelligence_router,
     pwa_inventory_router,
     pwa_activity_router,
+    pwa_bar_router,
     suppliers_router,
     purchases_router,
     supplier_payments_router,

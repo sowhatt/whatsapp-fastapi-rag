@@ -15,7 +15,7 @@ from app.models.category import Category
 from app.models.customer import Customer
 from app.models.financial_entry import FinancialEntry
 from app.models.inventory_count import InventoryLine, InventorySession
-from app.models.open_tab import OpenTab, OpenTabItem
+from app.models.open_tab import DiningTable, OpenTab, OpenTabItem, ServerShift, TabPayment
 from app.models.payment import Payment
 from app.models.product import Product
 from app.models.purchase import Purchase
@@ -41,6 +41,9 @@ TENANT_SCOPED_MODELS = (
     TransactionEvent,
     OpenTab,
     OpenTabItem,
+    DiningTable,
+    ServerShift,
+    TabPayment,
     ShopInventory,
     ShopOperation,
     InventorySession,

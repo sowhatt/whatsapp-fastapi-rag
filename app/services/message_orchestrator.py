@@ -713,6 +713,12 @@ def execute_confirmed_action(action: dict[str, Any], db: Session) -> str:
         return update_product_threshold(action, db)
     if action["type"] == "catalog_update_initial_stock":
         return update_product_initial_stock(action, db)
+    if action["type"] in ("tab_add_item", "tab_close"):
+        from app.services.channel_permissions import bar_mode_denial
+
+        refusal = bar_mode_denial(db, action["type"])
+        if refusal:
+            return refusal
     if action["type"] == "tab_add_item":
         try:
             return add_items_to_tab(action.get("table"), action.get("items") or [], db)
@@ -1381,6 +1387,11 @@ def process_incoming_message(*, channel: str, sender_id: str, message_type: str,
             if table_name:
                 return {"status": "reply", "reply_text": render_tab(table_name, db), "action": None}
         if tab_action and tab_action.get("type") in {"tab_add_item", "tab_close"}:
+            from app.services.channel_permissions import bar_mode_denial
+
+            refusal = bar_mode_denial(db, tab_action.get("type"))
+            if refusal:
+                return {"status": "reply", "reply_text": refusal, "action": None}
             return advance_workflow(sender_id, tab_action, db)
 
     # Annulation d'une vente DÉJÀ ENREGISTRÉE (pas une vente en attente

@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Whatzabi</title>
   <link rel="manifest" href="/auth/manifest.webmanifest">
-  <link rel="stylesheet" href="/auth/styles.css?v=66-scanner-20261220">
+  <link rel="stylesheet" href="/auth/styles.css?v=70-bar-20261222">
   <link rel="stylesheet" href="/auth/express-sale.css?v=7-categories-20261208">
 </head>
 <body>
@@ -69,7 +69,11 @@
           <span class="nav-icon">⌂</span>
           <span>Accueil</span>
         </button>
-        <button data-tab="sales">
+        <button id="navBarBtn" data-tab="bar" hidden>
+          <span class="nav-icon">🍺</span>
+          <span>Salle</span>
+        </button>
+        <button id="navSalesBtn" data-tab="sales">
           <span class="nav-icon">🛒</span>
           <span>Caisse</span>
         </button>
@@ -98,6 +102,12 @@
             <p>Prêt pour une nouvelle vente ?</p>
           </div>
         </article>
+
+        <button id="homeBarCard" type="button" class="home-overdue-alert" data-open-tab="bar" hidden>
+          <span class="home-overdue-icon" aria-hidden="true">🍺</span>
+          <span class="home-overdue-text"><strong>Salle</strong><small>Tables et notes en cours</small></span>
+          <span aria-hidden="true">›</span>
+        </button>
 
         <button id="homeOverdueAlert" type="button" class="home-overdue-alert" data-open-tab="customers" data-scroll-target="receivableList" hidden>
           <span class="home-overdue-icon" aria-hidden="true">⚠</span>
@@ -473,6 +483,15 @@
             <span>
               <strong>Produits & stock</strong>
               <small>Catalogue et gestion des produits</small>
+            </span>
+            <span>›</span>
+          </button>
+
+          <button id="moreBar" data-open-tab="bar" type="button" class="more-menu-item" hidden>
+            <span class="more-menu-icon">🍺</span>
+            <span>
+              <strong>Salle</strong>
+              <small>Tables et notes en cours</small>
             </span>
             <span>›</span>
           </button>
@@ -879,6 +898,98 @@
         </div>
 
         <div id="staffList" class="staff-list"></div>
+      </section>
+
+      <section id="bar" class="panel bar-panel">
+        <div id="barFloor">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">Boutique active</span>
+              <h2>Salle</h2>
+            </div>
+            <button id="barRefresh" type="button" class="ghost">Actualiser</button>
+          </div>
+          <div id="barStationBtns" class="bar-row" hidden>
+            <button type="button" class="ghost" data-bar-station="bar">Écran Bar</button>
+            <button type="button" class="ghost" data-bar-station="kitchen">Écran Cuisine</button>
+          </div>
+          <div id="barShiftCard" class="card stack" hidden>
+            <strong>Mon service</strong>
+            <small id="barShiftInfo" class="muted"></small>
+            <button id="barShiftClose" type="button" class="ghost">Clôturer mon service</button>
+            <ul id="barShiftList" class="bar-lines"></ul>
+          </div>
+          <label id="barSettings" class="card" hidden><input type="checkbox" id="barEnabled"> Activer les notes de table dans cette boutique</label>
+          <p id="barDisabledNote" class="muted" hidden>Les notes de table ne sont pas activées pour cette boutique.</p>
+          <div id="barFloorBody" hidden>
+            <div id="barTables"></div>
+            <form id="barOpenForm" class="card stack">
+              <strong>Ouvrir une autre note</strong>
+              <input id="barOpenName" maxlength="50" placeholder="Nom de la table (ex. Comptoir)" aria-label="Nom de la table">
+              <button type="submit" class="primary">Ouvrir</button>
+            </form>
+            <form id="barTableForm" class="card stack">
+              <strong>Ajouter une table au plan</strong>
+              <input id="barTableName" maxlength="50" placeholder="Nom (ex. Table 4)" aria-label="Nom de la table">
+              <input id="barTableZone" maxlength="50" placeholder="Zone (ex. Terrasse)" aria-label="Zone">
+              <button type="submit" class="ghost">Ajouter au plan</button>
+            </form>
+          </div>
+        </div>
+        <div id="barStation" hidden>
+          <div class="panel-heading">
+            <div>
+              <button id="barStationBack" type="button" class="ghost">‹ Salle</button>
+              <h2 id="barStationTitle"></h2>
+              <small class="muted">Mise à jour automatique toutes les 8 secondes.</small>
+            </div>
+          </div>
+          <div id="barTickets"></div>
+          <form id="barStationForm" class="card stack" hidden>
+            <strong>Classer un produit</strong>
+            <select id="barStationProduct" aria-label="Produit"></select>
+            <select id="barStationPick" aria-label="Poste"><option value="bar">Bar</option><option value="kitchen">Cuisine</option></select>
+            <button type="submit" class="ghost">Enregistrer</button>
+          </form>
+        </div>
+        <div id="barTab" hidden>
+          <div class="panel-heading">
+            <div>
+              <button id="barBack" type="button" class="ghost">‹ Salle</button>
+              <h2 id="barTabTitle"></h2>
+              <small id="barTabMeta" class="muted"></small>
+            </div>
+            <strong id="barTotal"></strong>
+          </div>
+          <button id="barServe" type="button" class="primary" hidden>Marquer les lignes prêtes comme servies</button>
+          <ul id="barLines" class="bar-lines"></ul>
+          <button id="barSync" type="button" class="ghost" hidden>Envoyer les lignes en attente</button>
+          <div id="barAddBox" class="card stack">
+            <input id="barSearch" type="search" placeholder="Chercher un produit" aria-label="Chercher un produit">
+            <div class="bar-add-row">
+              <input id="barQty" type="number" inputmode="numeric" min="1" max="999" value="1" aria-label="Quantité">
+              <input id="barNote" maxlength="120" placeholder="Remarque (sans glace…)" aria-label="Remarque">
+            </div>
+            <ul id="barResults" class="bar-results"></ul>
+          </div>
+          <div id="barPayBox" class="card stack">
+            <div class="bar-row"><button id="barPay" type="button" class="primary">Encaisser</button><button id="barTransfer" type="button" class="ghost">Changer de table</button></div>
+            <small id="barPickHint" class="muted"></small>
+            <small id="barPayHint" class="muted"></small>
+            <button id="barCancel" type="button" class="ghost" hidden>Libérer la table (note vide)</button>
+          </div>
+          <div id="barPayPanel" class="card stack" hidden>
+            <strong id="barDue"></strong>
+            <div class="bar-row"><input id="barParts" type="number" inputmode="numeric" min="2" max="20" placeholder="Parts" aria-label="Nombre de parts"><button id="barPartsGo" type="button" class="ghost">Partager en parts égales</button></div>
+            <div id="barSplits"></div>
+            <button id="barAddSplit" type="button" class="ghost">+ Autre moyen de paiement</button>
+            <div id="barSlate" hidden>
+              <small id="barLeft" class="muted"></small>
+              <select id="barCustomer" aria-label="Client à mettre en ardoise"></select>
+            </div>
+            <div class="bar-row"><button id="barPayGo" type="button" class="primary">Valider l'encaissement</button><button id="barPayClose" type="button" class="ghost">Retour</button></div>
+          </div>
+        </div>
       </section>
 
       <section id="inventory" class="panel inventory-panel">
@@ -2097,6 +2208,7 @@
   <script src="/auth/push.js?v=2-bilan-20261204" defer></script>
   <script src="/auth/cash-register.js?v=4-accueil-20261123" defer></script>
   <script src="/auth/inventory.js?v=5-scanner-20261220" defer></script>
+  <script src="/auth/bar.js?v=3-b2-20261222" defer></script>
   <script src="/auth/activity.js?v=1-journal-20261219" defer></script>
 
 

@@ -1,8 +1,11 @@
-const CACHE = 'whatzabi-pwa-v127-scanner-20261220';
+const CACHE = 'whatzabi-pwa-v132-bar-20261222';
 const ASSETS = [
   '/auth/express-sale.css?v=7-categories-20261208',
   '/auth/app',
-  '/auth/styles.css?v=66-scanner-20261220',
+  '/auth/bar',
+  '/auth/bar-manifest.webmanifest',
+  '/auth/bar-icon.svg',
+  '/auth/styles.css?v=70-bar-20261222',
   '/auth/app.js?v=85-releve-20261216',
   '/auth/categories.js?v=1-categories-20261208',
   '/auth/product-categories.js?v=1-classement-20261215',
@@ -23,6 +26,7 @@ const ASSETS = [
   '/auth/push.js?v=2-bilan-20261204',
   '/auth/cash-register.js?v=4-accueil-20261123',
   '/auth/inventory.js?v=5-scanner-20261220',
+  '/auth/bar.js?v=3-b2-20261222',
   '/auth/activity.js?v=1-journal-20261219',
   '/auth/manifest.webmanifest',
   '/auth/icon.svg',

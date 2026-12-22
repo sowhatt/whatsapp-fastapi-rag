@@ -19,6 +19,7 @@ from app.models.product import Product
 from app.schemas.sale import SaleCreate, SaleItemCreate
 from app.services.payment_channels import guess_channel
 from app.services.sales_service import find_product_candidates
+from app.services.shop_context_service import get_current_shop_id, get_current_user_id
 
 
 class TabError(Exception):
@@ -30,10 +31,20 @@ def _format_currency(value: int) -> str:
 
 
 def _get_open_tab(table_name: str, db: Session) -> OpenTab | None:
+    query = db.query(OpenTab).filter(OpenTab.table_name.ilike(table_name.strip()), OpenTab.status == "open")
+    shop_id = get_current_shop_id(db)
+    if shop_id is not None:
+        query = query.filter((OpenTab.shop_id == shop_id) | (OpenTab.shop_id.is_(None)))
+    return query.order_by(OpenTab.shop_id.is_(None), OpenTab.id).first()
+
+
+def _active_items(tab: OpenTab, db: Session) -> list[OpenTabItem]:
+    """Lignes non annulées, dans l'ordre de la commande."""
     return (
-        db.query(OpenTab)
-        .filter(OpenTab.table_name.ilike(table_name.strip()), OpenTab.status == "open")
-        .first()
+        db.query(OpenTabItem)
+        .filter(OpenTabItem.tab_id == tab.id, OpenTabItem.voided_at.is_(None), OpenTabItem.paid_at.is_(None))
+        .order_by(OpenTabItem.created_at, OpenTabItem.id)
+        .all()
     )
 
 
@@ -61,7 +72,10 @@ def add_items_to_tab(table_name: str, items: list[dict[str, Any]], db: Session) 
 
     tab = _get_open_tab(table_name, db)
     if tab is None:
-        tab = OpenTab(table_name=table_name, status="open", total_amount=0)
+        tab = OpenTab(
+            table_name=table_name, status="open", total_amount=0,
+            shop_id=get_current_shop_id(db), server_user_id=get_current_user_id(db),
+        )
         db.add(tab)
         db.flush()
 
@@ -77,6 +91,7 @@ def add_items_to_tab(table_name: str, items: list[dict[str, Any]], db: Session) 
                 quantity=quantity,
                 unit_price=product.price,
                 line_total=line_total,
+                created_by_user_id=get_current_user_id(db),
             )
         )
         tab.total_amount += line_total
@@ -96,7 +111,7 @@ def render_tab(table_name: str, db: Session) -> str:
     if tab is None:
         return f"Aucune addition ouverte pour {table_name}."
 
-    items = db.query(OpenTabItem).filter(OpenTabItem.tab_id == tab.id).order_by(OpenTabItem.created_at).all()
+    items = _active_items(tab, db)
     lines = [f"🧾 Addition — {table_name}", ""]
     for item in items:
         lines.append(f"• {item.quantity} {item.unit} {item.product_name} — {_format_currency(item.line_total)}")
@@ -116,7 +131,7 @@ def close_tab(
     if tab is None:
         raise TabError(f"Aucune addition ouverte pour {table_name}.")
 
-    items = db.query(OpenTabItem).filter(OpenTabItem.tab_id == tab.id).all()
+    items = _active_items(tab, db)
     if not items:
         raise TabError(f"L'addition de {table_name} est vide, rien à encaisser.")
 
@@ -141,7 +156,11 @@ def close_tab(
         # Texte libre du bot ("unknown", "credit"…) -> canal canonique (défaut cash).
         payment_channel=guess_channel(payment_channel),
     )
-    sale = create_sale_func(payload, db)
+    db.info["tab_prices"] = frozenset((i.product_id, i.unit_price) for i in items)
+    try:
+        sale = create_sale_func(payload, db)
+    finally:
+        db.info.pop("tab_prices", None)
 
     tab.status = "closed"
     from datetime import datetime

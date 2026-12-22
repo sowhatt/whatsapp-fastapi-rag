@@ -1,0 +1,1 @@
+{"name":"Whatzabi Bar","short_name":"Whatzabi Bar","description":"Caisse, salle et contrôle pour bars et restaurants","lang":"fr","id":"/auth/bar","start_url":"/auth/bar","scope":"/auth/","display":"standalone","background_color":"#fff7ec","theme_color":"#b45309","icons":[{"src":"/auth/bar-icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}

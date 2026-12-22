@@ -21,6 +21,8 @@ class Product(Base):
     variant: Mapped[str | None] = mapped_column(String(100), nullable=True)
     packaging: Mapped[str | None] = mapped_column(String(100), nullable=True)
     unit: Mapped[str] = mapped_column(String(30))
+    # Migration 022 (Whatzabi Bar) : poste de préparation, 'bar' / 'kitchen' ; vide = bar.
+    station: Mapped[str | None] = mapped_column(String(10), nullable=True)
     stock: Mapped[int] = mapped_column(Integer, default=0)
     initial_stock: Mapped[int] = mapped_column(Integer, default=0)
     purchase_price: Mapped[int] = mapped_column(Integer, default=0)

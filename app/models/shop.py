@@ -31,4 +31,6 @@ class Shop(Base):
     # Si vrai, aucune vente sans caisse ouverte (réglable par le propriétaire).
     cash_open_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     # Envoi automatique du résumé de clôture au propriétaire (opt-in, réglable par le propriétaire).
+    # Salle et notes de table (Whatzabi Bar), activées par le propriétaire.
+    tables_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     closing_whatsapp_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")

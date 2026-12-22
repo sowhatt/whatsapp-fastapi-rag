@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -77,6 +77,29 @@ class SelectShopResponse(BaseModel):
 @router.get("/app", include_in_schema=False)
 def pwa_app():
     return FileResponse(PWA_DIR / "index.html", media_type="text/html")
+
+
+@router.get("/bar", include_in_schema=False)
+def pwa_bar_app():
+    """Whatzabi Bar : la même application, présentée comme un produit à part (nom, icône, menu)."""
+    html = (PWA_DIR / "index.html").read_text(encoding="utf-8")
+    html = (
+        html.replace("<title>Whatzabi</title>", "<title>Whatzabi Bar</title>", 1)
+        .replace('href="/auth/manifest.webmanifest"', 'href="/auth/bar-manifest.webmanifest"', 1)
+        .replace('<meta name="theme-color" content="#0f766e">', '<meta name="theme-color" content="#b45309">', 1)
+        .replace("<body>", '<body data-app="bar">', 1)
+    )
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/bar-manifest.webmanifest", include_in_schema=False)
+def pwa_bar_manifest():
+    return FileResponse(PWA_DIR / "bar-manifest.webmanifest", media_type="application/manifest+json")
+
+
+@router.get("/bar-icon.svg", include_in_schema=False)
+def pwa_bar_icon():
+    return FileResponse(PWA_DIR / "bar-icon.svg", media_type="image/svg+xml")
 
 
 @router.get("/styles.css", include_in_schema=False)
@@ -219,6 +242,14 @@ def pwa_cash_register_script():
 def pwa_inventory_script():
     return FileResponse(
         PWA_DIR / "inventory.js",
+        media_type="application/javascript",
+    )
+
+
+@router.get("/bar.js", include_in_schema=False)
+def pwa_bar_script():
+    return FileResponse(
+        PWA_DIR / "bar.js",
         media_type="application/javascript",
     )
 

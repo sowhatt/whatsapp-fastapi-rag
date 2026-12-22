@@ -300,6 +300,9 @@ def create_sale(
 
     merchant_id = get_current_merchant(db)
 
+    from app.services.bar_service import ensure_direct_sale_allowed
+    ensure_direct_sale_allowed(db)
+
     from app.services.cash_register import ensure_cash_open_for_sale
     ensure_cash_open_for_sale(db, get_current_shop_id(db))
 
@@ -413,7 +416,9 @@ def create_sale(
             )
         catalog_price = int(product.price or 0)
         approved_request = None
-        if unit_price != catalog_price:
+        # Note de table : le prix annoncé à la commande est honoré, même si le catalogue a changé.
+        ordered_price = (product.id, unit_price) in db.info.get("tab_prices", frozenset())
+        if unit_price != catalog_price and not ordered_price:
             if not current_has_permission(db, "sale.price_override"):
                 if item.price_request_id is None:
                     raise HTTPException(
@@ -474,6 +479,8 @@ def create_sale(
         raise HTTPException(status_code=400, detail="Le montant payé ne peut pas être négatif")
     if paid_amount > total_amount:
         raise HTTPException(status_code=400, detail="Le montant payé ne peut pas dépasser le montant total")
+    if payload.payment_splits and sum(s.amount for s in payload.payment_splits) != paid_amount:
+        raise HTTPException(status_code=400, detail="La somme des paiements doit égaler le montant payé")
 
     remaining_amount = total_amount - paid_amount
 
@@ -644,26 +651,32 @@ def create_sale(
     _stage_started = time.monotonic()
 
     if paid_amount > 0:
-        payment = Payment(
-            sale_id=sale.id,
-            customer_id=customer.id if customer is not None else None,
-            amount=paid_amount,
-            channel=payload.payment_channel,
-            reference=(payload.payment_reference or '').strip() or None,
-            effective_at=payload.occurred_at or (None if db.info.get('offline_sync') else datetime.now(timezone.utc)),
-        )
-        db.add(payment)
-        db.flush()
-
-        for sale_item in created_sale_items:
-            if sale_item.paid_amount > 0:
-                db.add(
-                    PaymentAllocation(
-                        payment_id=payment.id,
-                        sale_item_id=sale_item.id,
-                        allocated_amount=sale_item.paid_amount,
-                    )
-                )
+        effective_at = payload.occurred_at or (None if db.info.get('offline_sync') else datetime.now(timezone.utc))
+        if payload.payment_splits:
+            parts = [(s.channel, s.amount, (s.reference or '').strip() or None) for s in payload.payment_splits]
+        else:
+            parts = [(payload.payment_channel, paid_amount, (payload.payment_reference or '').strip() or None)]
+        capacity = {si.id: si.paid_amount for si in created_sale_items if si.paid_amount > 0}
+        for channel, part_amount, part_reference in parts:
+            payment = Payment(
+                sale_id=sale.id,
+                customer_id=customer.id if customer is not None else None,
+                amount=part_amount,
+                channel=channel,
+                reference=part_reference,
+                effective_at=effective_at,
+            )
+            db.add(payment)
+            db.flush()
+            left = part_amount
+            for sale_item in created_sale_items:
+                take = min(left, capacity.get(sale_item.id, 0))
+                if take > 0:
+                    db.add(PaymentAllocation(payment_id=payment.id, sale_item_id=sale_item.id, allocated_amount=take))
+                    capacity[sale_item.id] -= take
+                    left -= take
+                if left == 0:
+                    break
 
     _sale_audit["payment_stage_s"] = round(time.monotonic() - _stage_started, 3)
     if customer is not None and remaining_amount:
