@@ -6,8 +6,10 @@ from html import escape
 from typing import Any
 from urllib.parse import quote
 
+from app.domains.online.public import seo_content
+
 # Change à chaque évolution du CSS/JS de la vitrine : contourne le cache navigateur (1 h).
-ASSET_VERSION = "20261130"
+ASSET_VERSION = "20261228"
 _HEX_COLOR = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
 
@@ -108,9 +110,14 @@ def _rayons(products: list[dict[str, Any]]) -> str:
     return f'<nav class="rayons" aria-label="Rayons">{chips}</nav>'
 
 
+def _json_for_script(data: dict) -> str:
+    """JSON sûr dans une balise <script> : un texte de commerçant ne peut pas la refermer."""
+    return json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
+
+
 def _head(title: str, description: str, canonical: str, image_url: str | None, json_ld: dict, theme: str = "") -> str:
     image_meta = f'<meta property="og:image" content="{escape(image_url, quote=True)}">' if image_url else ""
-    structured = '<script type="application/ld+json">' + json.dumps(json_ld, ensure_ascii=False) + '</script>'
+    structured = '<script type="application/ld+json">' + _json_for_script(json_ld) + '</script>'
     return f'''
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -151,7 +158,7 @@ _CART_BAR = (
 _FOOTER = '<footer class="store-footer">Boutique propulsée par <strong>Whatzabi</strong></footer>'
 
 
-def render_store_page(*, store: dict[str, Any], products: list[dict[str, Any]], base_url: str) -> str:
+def render_store_page(*, store: dict[str, Any], products: list[dict[str, Any]], base_url: str, enriched: bool = False) -> str:
     slug = str(store["slug"])
     canonical = (store.get("canonical_domain") or f"{base_url}/shop/{slug}").rstrip("/")
     title = store.get("seo_title") or store.get("display_name") or "Boutique Whatzabi"
@@ -163,13 +170,18 @@ def render_store_page(*, store: dict[str, Any], products: list[dict[str, Any]], 
         "url": canonical,
         "description": description,
     }
+    if enriched:
+        title = seo_content.store_title(store)
+        description = seo_content.store_description(store, products)
+        json_ld = seo_content.store_json_ld(store, url=canonical, base_url=base_url, description=description)
     cards = []
     for product in products:
         product_slug = product.get("seo_slug") or f"produit-{product['id']}"
         product_url = f"/shop/{escape(slug)}/p/{escape(str(product_slug))}"
         image = product.get("image_url")
         if image:
-            image_html = f'<img src="{escape(image, quote=True)}" alt="{escape(str(product["name"]), quote=True)}" loading="lazy">'
+            alt = seo_content.image_alt(store, product) if enriched else str(product["name"])
+            image_html = f'<img src="{escape(image, quote=True)}" alt="{escape(alt, quote=True)}" loading="lazy">'
         else:
             initial = escape(str(product["name"]).strip()[:1].upper() or "·")
             image_html = f'<div class="product-placeholder" role="img" aria-label="Photo bientôt disponible"><span>{initial}</span></div>'
@@ -212,7 +224,34 @@ def render_store_page(*, store: dict[str, Any], products: list[dict[str, Any]], 
 </body></html>'''
 
 
-def render_product_page(*, store: dict[str, Any], product: dict[str, Any], base_url: str) -> str:
+def _product_details(store: dict[str, Any], product: dict[str, Any]) -> str:
+    """Bloc « Infos pratiques » : uniquement ce que la boutique a renseigné."""
+    rows = [("Rayon", product.get("category")), ("Vendu par", product.get("unit"))]
+    rows.append(("Boutique", store.get("display_name")))
+    rows.append(("Adresse", ", ".join(str(x) for x in (store.get("address"), store.get("city")) if x)))
+    rows.append(("Comment l'obtenir", seo_content.fulfilment(store)))
+    rows.append(("Paiement", "À la livraison ou au retrait"))
+    items = "".join(f"<div><dt>{escape(label)}</dt><dd>{escape(str(value))}</dd></div>" for label, value in rows if value)
+    return f'<section class="product-facts"><h2>Infos pratiques</h2><dl>{items}</dl></section>'
+
+
+def _related(store: dict[str, Any], product: dict[str, Any], others: list[dict[str, Any]]) -> str:
+    others = [other for other in others if other["id"] != product["id"]]
+    # Même rayon d'abord, sans changer l'ordre choisi par le commerçant.
+    others.sort(key=lambda other: other.get("category") != product.get("category"))
+    links = "".join(
+        f'<li><a href="/shop/{escape(str(store["slug"]))}/p/{escape(str(other.get("seo_slug") or ""))}">'
+        f'<span>{escape(str(other["name"]))}</span>'
+        f'<strong>{escape(_money(other.get("price"), store.get("currency") or "XOF"))}</strong></a></li>'
+        for other in others[:4] if other.get("seo_slug")
+    )
+    if not links:
+        return ""
+    return f'<section class="related"><h2>Aussi chez {escape(str(store.get("display_name") or "ce commerçant"))}</h2><ul>{links}</ul></section>'
+
+
+def render_product_page(*, store: dict[str, Any], product: dict[str, Any], base_url: str, enriched: bool = False,
+                        others: list[dict[str, Any]] | None = None) -> str:
     slug = str(store["slug"])
     product_slug = product.get("seo_slug") or f"produit-{product['id']}"
     canonical = f"{base_url}/shop/{slug}/p/{product_slug}"
@@ -222,8 +261,19 @@ def render_product_page(*, store: dict[str, Any], product: dict[str, Any], base_
     currency = product.get("currency") or store.get("currency") or "XOF"
     price = product.get("price")
     json_ld = {"@context": "https://schema.org", "@type": "Product", "name": product.get("name"), "image": [image] if image else [], "description": description, "offers": {"@type": "Offer", "url": canonical, "priceCurrency": currency, "price": str(price) if price is not None else None, "availability": "https://schema.org/InStock" if product.get("available") else "https://schema.org/OutOfStock"}}
+    alt = str(product["name"])
+    trail = extra = ""
+    if enriched:
+        store_url = (store.get("canonical_domain") or f"{base_url}/shop/{slug}").rstrip("/")
+        title = seo_content.product_title(store, product)
+        description = seo_content.product_description(store, product)
+        json_ld = seo_content.product_json_ld(store, product, url=canonical, store_url=store_url, base_url=base_url)
+        alt = seo_content.image_alt(store, product)
+        trail = (f'<nav class="trail" aria-label="Fil d\'Ariane"><a href="/shop/{escape(slug)}">{escape(str(store.get("display_name") or "Boutique"))}</a>'
+                 f' › <span aria-current="page">{escape(str(product["name"]))}</span></nav>')
+        extra = _product_details(store, product) + _related(store, product, others or [])
     initial = escape(str(product.get("name") or "").strip()[:1].upper() or "·")
-    image_html = f'<img class="detail-image" src="{escape(image, quote=True)}" alt="{escape(str(product["name"]), quote=True)}">' if image else f'<div class="detail-placeholder" role="img" aria-label="Photo bientôt disponible"><span>{initial}</span></div>'
+    image_html = f'<img class="detail-image" src="{escape(image, quote=True)}" alt="{escape(alt, quote=True)}">' if image else f'<div class="detail-placeholder" role="img" aria-label="Photo bientôt disponible"><span>{initial}</span></div>'
     disabled = "" if product.get("available") and price is not None else "disabled"
     ask_url = _whatsapp_url(store, f"Bonjour, je suis intéressé(e) par « {product.get('name') or ''} » ({canonical}).")
     ask = f'<a class="ask-whatsapp" href="{escape(ask_url, quote=True)}" rel="noopener" target="_blank">💬 Poser une question sur WhatsApp</a>' if ask_url else ""
@@ -232,7 +282,7 @@ def render_product_page(*, store: dict[str, Any], product: dict[str, Any], base_
 <head>{_head(title, description, canonical, image, json_ld, _theme_style(store))}</head>
 <body data-store-slug="{escape(slug, quote=True)}">
 <header class="store-header"><div class="header-inner"><a class="back-link" href="/shop/{escape(slug)}">← Boutique</a><div class="store-name">{escape(str(store.get("display_name") or ""))}</div><button id="cart-button" class="cart-button">Panier <span id="cart-count">0</span></button></div></header>
-<main class="product-detail"><div class="detail-media">{image_html}</div><div class="detail-content"><h1>{escape(str(product.get("name") or ""))}</h1><div class="detail-price">{escape(_money(price, currency))}</div><div class="detail-stock">{_badge(product)}{'<p class="stock-note">Quantité limitée : le commerçant confirme votre commande avant préparation.</p>' if _availability_state(product) == "low_stock" else ""}</div><p>{escape(str(product.get("description") or ""))}</p><button class="add-to-cart primary-action" data-product-id="{int(product["id"])}" {disabled}>Ajouter au panier</button>{ask}</div></main>
+<main class="product-detail">{trail}<div class="detail-media">{image_html}</div><div class="detail-content"><h1>{escape(str(product.get("name") or ""))}</h1><div class="detail-price">{escape(_money(price, currency))}</div><div class="detail-stock">{_badge(product)}{'<p class="stock-note">Quantité limitée : le commerçant confirme votre commande avant préparation.</p>' if _availability_state(product) == "low_stock" else ""}</div><p>{escape(str(product.get("description") or ""))}</p><button class="add-to-cart primary-action" data-product-id="{int(product["id"])}" {disabled}>Ajouter au panier</button>{ask}</div>{extra}</main>
 {_FOOTER}
 {_CART_BAR}
 <div id="toast" class="toast" hidden></div>

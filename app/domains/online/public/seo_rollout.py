@@ -1,0 +1,45 @@
+"""Ouverture progressive du référencement, boutique par boutique.
+
+Sans variable d'environnement, rien ne change pour aucune boutique.
+
+    ONLINE_SEO_BASE_URL       adresse publique dédiée, ex. https://boutique.whatzabi.net
+    ONLINE_SEO_SLUGS          boutiques qui reçoivent les pages enrichies (séparées par des virgules)
+    ONLINE_SEO_INDEXED_SLUGS  parmi elles, celles que Google a le droit d'afficher (vide = aucune)
+
+Sur l'adresse dédiée, tout est caché de Google sauf les boutiques de ONLINE_SEO_INDEXED_SLUGS.
+Les pages cachées restent lisibles par les robots : c'est ainsi qu'ils voient la consigne « noindex ».
+"""
+from __future__ import annotations
+
+import os
+from urllib.parse import urlsplit
+
+NOINDEX = {"X-Robots-Tag": "noindex, nofollow"}
+
+
+def _slugs(name: str) -> frozenset[str]:
+    return frozenset(part.strip().lower() for part in (os.getenv(name) or "").split(",") if part.strip())
+
+
+def seo_base_url() -> str | None:
+    return (os.getenv("ONLINE_SEO_BASE_URL") or "").strip().rstrip("/") or None
+
+
+def enriched_slugs() -> frozenset[str]:
+    return _slugs("ONLINE_SEO_SLUGS")
+
+
+def is_enriched(slug: str) -> bool:
+    return slug.lower() in enriched_slugs()
+
+
+def is_indexable(slug: str) -> bool:
+    """Une boutique ne s'ouvre à Google que si elle est enrichie ET explicitement autorisée."""
+    return is_enriched(slug) and slug.lower() in _slugs("ONLINE_SEO_INDEXED_SLUGS")
+
+
+def is_seo_host(host: str | None) -> bool:
+    base = seo_base_url()
+    if base is None or not host:
+        return False
+    return host.split(":")[0].strip().lower() == (urlsplit(base).hostname or "")

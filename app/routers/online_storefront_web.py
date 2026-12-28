@@ -8,11 +8,28 @@ from app.db.session import get_db
 from app.domains.online.public import read_public_catalog, read_public_product_by_slug, read_public_store
 from app.domains.online.public.checkout import read_public_order
 from app.domains.online.public.seo_discovery import list_indexable_paths
+from app.domains.online.public import seo_rollout
 from app.domains.online.public.html_storefront import render_product_page, render_store_page
 from app.domains.online.public.html_order_tracking import render_order_tracking_page
 from app.domains.online.public.storefront_assets import STOREFRONT_CSS, STOREFRONT_JS
 
 router = APIRouter(tags=["online-storefront-web"])
+
+def _page(html: str, *, slug: str, request: Request) -> HTMLResponse:
+    """Boutique ouverte à Google : aucune consigne. Boutique enrichie non ouverte : cachée partout."""
+    if seo_rollout.is_indexable(slug):
+        request.state.online_indexable = True
+    elif seo_rollout.is_enriched(slug):
+        return HTMLResponse(html, headers=seo_rollout.NOINDEX)
+    return HTMLResponse(html)
+
+
+def _store_base_url(slug: str, request: Request) -> str:
+    """Une boutique enrichie a une seule adresse officielle, quel que soit le domaine visité."""
+    if seo_rollout.is_enriched(slug):
+        return seo_rollout.seo_base_url() or _base_url(request)
+    return _base_url(request)
+
 
 def _base_url(request: Request) -> str:
     explicit_base_url = (os.getenv("ONLINE_PUBLIC_BASE_URL") or "").strip().rstrip("/")
@@ -67,7 +84,10 @@ def online_store_page(slug: str, request: Request, q: str | None = Query(default
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if payload is None:
         raise HTTPException(status_code=404, detail="Boutique introuvable")
-    return HTMLResponse(render_store_page(store=payload["store"], products=payload["products"], base_url=_base_url(request)))
+    slug = payload["store"]["slug"]
+    return _page(render_store_page(
+        store=payload["store"], products=payload["products"], base_url=_store_base_url(slug, request),
+        enriched=seo_rollout.is_enriched(slug)), slug=slug, request=request)
 
 @router.get("/shop/{slug}/p/{product_slug}", response_class=HTMLResponse)
 def online_product_page(slug: str, product_slug: str, request: Request, db: Session = Depends(get_db)):
@@ -78,7 +98,12 @@ def online_product_page(slug: str, product_slug: str, request: Request, db: Sess
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if store is None or product is None:
         raise HTTPException(status_code=404, detail="Produit introuvable")
-    return HTMLResponse(render_product_page(store=store, product=product, base_url=_base_url(request)))
+    slug = store["slug"]
+    enriched = seo_rollout.is_enriched(slug)
+    others = read_public_catalog(slug=slug, db=db, limit=12)["products"] if enriched else []
+    return _page(render_product_page(
+        store=store, product=product, base_url=_store_base_url(slug, request),
+        enriched=enriched, others=others), slug=slug, request=request)
 
 @router.get("/shop/assets/storefront.css")
 def online_storefront_css():
@@ -92,9 +117,15 @@ def online_storefront_js():
 @router.get("/sitemap.xml")
 def online_sitemap(request: Request, db: Session = Depends(get_db)):
     base_url = _base_url(request)
+    enriched = seo_rollout.enriched_slugs()
+    if seo_rollout.is_seo_host(request.headers.get("host")):
+        base_url = seo_rollout.seo_base_url()
+        paths = list_indexable_paths(db=db, only=frozenset(s for s in enriched if seo_rollout.is_indexable(s)))
+    else:
+        paths = list_indexable_paths(db=db, without=enriched)
     urls = [
         f"<url><loc>{base_url}{path}</loc></url>"
-        for path in list_indexable_paths(db=db)
+        for path in paths
     ]
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>'
@@ -112,6 +143,8 @@ def online_sitemap(request: Request, db: Session = Depends(get_db)):
 @router.get("/robots.txt")
 def online_robots(request: Request):
     base_url = _base_url(request)
+    if seo_rollout.is_seo_host(request.headers.get("host")):
+        base_url = seo_rollout.seo_base_url()
     content = (
         "User-agent: *\n"
         "Allow: /shop/\n"

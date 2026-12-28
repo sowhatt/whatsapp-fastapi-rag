@@ -47,6 +47,12 @@ STOREFRONT_CSS = r'''
 .back-link,.cart-button{white-space:nowrap}.store-header .back-link{flex:none}
 .on-home .store-name{opacity:0;transition:opacity .2s ease}.past-hero .on-home .store-name{opacity:1}
 @media(prefers-reduced-motion:reduce){.product-card{transition:none}.product-card:hover{transform:none}}
+/* ---- pages enrichies pour la recherche ---- */
+.trail,.product-facts,.related{grid-column:1/-1}.trail{font-size:.88rem;color:#666;margin-bottom:-26px}.trail a{color:#444}
+.product-facts h2,.related h2{font-size:1.15rem;margin:0 0 12px}.product-facts dl{margin:0;background:#fff;border:1px solid #eee;border-radius:16px;padding:4px 18px}.product-facts dl div{display:flex;gap:16px;padding:11px 0;border-bottom:1px solid #f0f0f0}.product-facts dl div:last-child{border-bottom:0}.product-facts dt{flex:0 0 140px;color:#666}.product-facts dd{margin:0;font-weight:600}
+.related ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.related a{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px;padding:10px 16px;background:#fff;border:1px solid #eee;border-radius:14px;color:#171717;text-decoration:none}.related strong{white-space:nowrap}
+@media(max-width:900px){.trail{margin-bottom:0}}
+@media(max-width:700px){.related ul{grid-template-columns:1fr}.product-facts dt{flex-basis:112px}}
 '''
 
 STOREFRONT_JS = r'''

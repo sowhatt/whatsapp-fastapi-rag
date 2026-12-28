@@ -7,6 +7,7 @@ from app.domains.core.internal.stock_schema import install_stock_reservation_sch
 from app.domains.online.internal.cart_schema import install_online_cart_schema
 from app.domains.online.internal.order_schema import install_online_order_schema
 from app.domains.online.internal.schema import install_online_schema
+from app.domains.online.public import seo_rollout
 from app.routers.health import router as health_router
 from app.routers.online_admin import router as online_admin_router
 from app.routers.online_admin_web import router as online_admin_web_router
@@ -39,6 +40,16 @@ async def merchant_private_responses(request, call_next):
     response.headers["Vary"] = "Cookie"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
+
+
+@app.middleware("http")
+async def hide_seo_host_by_default(request, call_next):
+    """Sur l'adresse dédiée au référencement, seules les boutiques ouvertes sont visibles de Google."""
+    response = await call_next(request)
+    if seo_rollout.is_seo_host(request.headers.get("host")) and not getattr(request.state, "online_indexable", False):
+        response.headers.update(seo_rollout.NOINDEX)
+    return response
+
 
 @app.on_event("startup")
 def ensure_online_schema() -> None:

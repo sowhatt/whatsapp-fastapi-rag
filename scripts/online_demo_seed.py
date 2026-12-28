@@ -30,6 +30,14 @@ DEMO_SHOP_NAME = "Boutique démo Online"
 DEMO_SLUG = "demo-whatzabi"
 
 # (nom, catégorie, prix, stock Shop, mode, quantité du jour)
+DESCRIPTIONS = {
+    "Riz parfumé 25 kg": "Riz long grain parfumé en sac de 25 kg, pour la famille ou la revente. Grains légers qui ne collent pas.",
+    "Huile végétale 5 L": "Bidon de 5 litres d'huile végétale pour la friture et la cuisine de tous les jours.",
+    "Jus de bissap 1 L": "Jus de bissap maison en bouteille de 1 litre, préparé le matin. À conserver au frais.",
+    "Pain de mie": "Pain de mie tranché, livré frais chaque matin. Idéal pour le petit déjeuner et les sandwichs.",
+    "Couture sur mesure": "Robe, chemise ou ensemble cousu à vos mesures. Apportez votre tissu ; délai à confirmer avec l'atelier.",
+}
+
 PRODUCTS = [
     ("Riz parfumé 25 kg", "Épicerie", 19500, 12, "tracked", None),
     ("Huile végétale 5 L", "Épicerie", 6500, 2, "tracked", None),          # dernières unités
@@ -93,7 +101,7 @@ def seed_demo(db: Session, *, number: str = DEMO_NUMBER) -> dict:
             db.add(ShopInventory(merchant_id=merchant.id, shop_id=shop.id,
                                  product_id=product.id, stock=stock))
             db.commit()
-        publish_product(merchant_id=merchant.id, product_id=product.id, db=db)
+        publish_product(merchant_id=merchant.id, product_id=product.id, db=db, description=DESCRIPTIONS[name])
         update_product_stock_settings(
             merchant_id=merchant.id, product_id=product.id, db=db,
             stock_mode=mode, daily_quantity=daily)

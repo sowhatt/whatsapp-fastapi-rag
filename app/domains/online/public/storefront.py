@@ -10,6 +10,7 @@ from app.domains.online.internal.store_service import get_public_store, get_stor
 from app.domains.online.internal.catalog_service import list_online_catalog, search_online_catalog
 from app.domains.online.foundation import require_business_type, require_capability
 from app.domains.online.foundation.seo import SeoProfile
+from app.models.category import Category
 from app.models.product import Product
 from app.domains.online.internal.stock_policy import (
     availability, low_stock_threshold, online_available_stock,
@@ -139,6 +140,11 @@ def read_public_product(
         .first()
     )
 
+    category = None
+    if product.category_id:
+        category = db.query(Category).filter(
+            Category.id == product.category_id, Category.merchant_id == store.merchant_id).first()
+
     current_available = online_available_stock(product=product, db=db)
     return {
         "id": product.id,
@@ -152,6 +158,7 @@ def read_public_product(
         ),
         "stock": current_available if publication.show_stock else None,
         "description": publication.description,
+        "category": category.name if category else None,
         "image_url": image.image_url if image else None,
         "currency": store.currency,
         "seo_slug": publication.seo_slug,

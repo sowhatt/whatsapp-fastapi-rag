@@ -6,7 +6,9 @@ from app.domains.online.internal.catalog_models import OnlineProductPublication
 from app.domains.online.internal.models import OnlineStore
 
 
-def list_indexable_paths(*, db: Session) -> list[str]:
+def list_indexable_paths(*, db: Session, only: frozenset[str] | None = None,
+                         without: frozenset[str] = frozenset()) -> list[str]:
+    """Adresses du plan de site ; `only` et `without` filtrent par boutique (slug)."""
     stores = (
         db.query(OnlineStore)
         .filter(
@@ -19,6 +21,8 @@ def list_indexable_paths(*, db: Session) -> list[str]:
 
     paths: list[str] = []
     for store in stores:
+        if store.slug in without or (only is not None and store.slug not in only):
+            continue
         paths.append(f"/shop/{store.slug}")
 
         publications = (
