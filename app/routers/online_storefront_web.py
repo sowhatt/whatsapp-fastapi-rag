@@ -155,7 +155,7 @@ _DEMO_IMAGES = {path.stem: path for path in (Path(__file__).parents[1] / "domain
 
 @router.get("/shop/assets/demo/{name}.jpg")
 def online_demo_image(name: str):
-    """Photos libres de la boutique de démonstration (auteurs dans demo_credits)."""
+    """Photos de la boutique de démonstration (auteurs des photos libres dans demo_credits)."""
     if name not in _DEMO_IMAGES:
         raise HTTPException(404)
     return Response(content=_DEMO_IMAGES[name].read_bytes(), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=3600"})

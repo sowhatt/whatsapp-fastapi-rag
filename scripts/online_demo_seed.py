@@ -14,7 +14,7 @@ import sys
 from sqlalchemy.orm import Session
 
 from app.domains.online.internal.catalog_models import OnlineProductImage
-from app.domains.online.internal.catalog_service import add_product_image, publish_product
+from app.domains.online.internal.catalog_service import add_product_image, publish_product, unpublish_product
 from app.domains.online.internal.stock_settings import (
     update_product_stock_settings,
     update_store_stock_settings,
@@ -30,32 +30,50 @@ from app.models.shop_inventory import ShopInventory
 DEMO_NUMBER = "+22900000099"
 DEMO_SHOP_NAME = "Boutique démo Online"
 
-# (nom, catégorie, prix, stock Shop, mode, quantité du jour)
-DESCRIPTIONS = {
-    "Riz parfumé 25 kg": "Riz long grain parfumé en sac de 25 kg, pour la famille ou la revente. Grains légers qui ne collent pas.",
-    "Huile végétale 5 L": "Bidon de 5 litres d'huile végétale pour la friture et la cuisine de tous les jours.",
-    "Jus de bissap 1 L": "Jus de bissap maison en bouteille de 1 litre, préparé le matin. À conserver au frais.",
-    "Pain de mie": "Pain de mie tranché, livré frais chaque matin. Idéal pour le petit déjeuner et les sandwichs.",
-    "Couture sur mesure": "Robe, chemise ou ensemble cousu à vos mesures. Apportez votre tissu ; délai à confirmer avec l'atelier.",
+# Produit : (nom, rayon, prix, stock Shop, mode, quantité du jour, unité, photos, description).
+# « marques » : vraies photos prises en magasin ; noms et formats lus sur l'emballage, prix et
+# stocks inventés. Les descriptions restent neutres : aucune promesse d'emballage n'est reprise.
+# « libres » : première version, photos CC BY 2.0. Pour y revenir : --catalogue libres.
+CATALOGUES = {
+    "marques": {
+        "description": "Épicerie, boissons chaudes et produits d'hygiène pour toute la maison, au même endroit.",
+        "products": [
+            ("Sucre complet de canne Ethiquable 500 g", "Épicerie", 2500, 14, "tracked", None, "Sachet", ("sucre-canne",),
+             "Sucre de canne complet du Pérou, en sachet de 500 g. Pour les boissons chaudes, les yaourts et la pâtisserie."),
+            ("Huile tournesol et colza Fruit d'Or", "Épicerie", 3200, 2, "tracked", None, "Bouteille",
+             ("huile-tournesol", "huile-tournesol-main"),
+             "Huile de tournesol et de colza en bouteille, pour la friture, la cuisson et l'assaisonnement."),
+            ("Café moulu Équateur Ethiquable", "Boissons chaudes", 3900, 9, "tracked", None, "Paquet", ("cafe-moulu",),
+             "Café arabica moulu d'Équateur, torréfaction moyenne. Pour cafetière à filtre ou à piston."),
+            ("Infusion citron gingembre Clipper, 20 sachets", "Boissons chaudes", 2800, 0, "daily", 10, "Boîte", ("infusion",),
+             "Infusion au citron et au gingembre, en boîte de 20 sachets. À servir chaude ou bien fraîche."),
+            ("Papier toilette Lotus Moltonel, 9 rouleaux", "Hygiène et maison", 4500, 20, "tracked", None, "Paquet",
+             ("papier-toilette",), "Papier toilette en paquet de 9 rouleaux, pour la maison ou le bureau."),
+            ("Crème lavante Cadum 500 ml", "Hygiène et maison", 3400, 0, "unlimited", None, "Flacon", ("creme-lavante",),
+             "Crème lavante pour la douche, en flacon de 500 ml."),
+        ],
+    },
+    "libres": {
+        "description": "Épicerie du quotidien, boissons maison et couture sur mesure, au même endroit.",
+        "products": [
+            ("Riz parfumé 25 kg", "Épicerie", 19500, 12, "tracked", None, "Sac", ("riz", "riz-grains"),
+             "Riz long grain parfumé en sac de 25 kg, pour la famille ou la revente. Grains légers qui ne collent pas."),
+            ("Huile végétale 5 L", "Épicerie", 6500, 2, "tracked", None, "Bidon", ("huile",),  # dernières unités
+             "Bidon de 5 litres d'huile végétale pour la friture et la cuisine de tous les jours."),
+            ("Jus de bissap 1 L", "Boissons", 1500, 0, "daily", 20, "Bouteille", ("bissap", "bissap-2"),
+             "Jus de bissap maison en bouteille de 1 litre, préparé le matin. À conserver au frais."),
+            ("Pain de mie", "Épicerie", 800, 0, "daily", 40, "Paquet", ("pain", "pain-2"),
+             "Pain de mie tranché, livré frais chaque matin. Idéal pour le petit déjeuner et les sandwichs."),
+            ("Couture sur mesure", "Services", 15000, 0, "unlimited", None, "Pièce", ("couture",),
+             "Robe, chemise ou ensemble cousu à vos mesures. Apportez votre tissu ; délai à confirmer avec l'atelier."),
+        ],
+    },
 }
-
-IMAGES = {
-    "Riz parfumé 25 kg": ("riz", "riz-grains"), "Huile végétale 5 L": ("huile",),
-    "Jus de bissap 1 L": ("bissap", "bissap-2"), "Pain de mie": ("pain", "pain-2"), "Couture sur mesure": ("couture",),
-}
-
-UNITS = {"Riz parfumé 25 kg": "Sac", "Huile végétale 5 L": "Bidon", "Jus de bissap 1 L": "Bouteille", "Pain de mie": "Paquet"}
-
-PRODUCTS = [
-    ("Riz parfumé 25 kg", "Épicerie", 19500, 12, "tracked", None),
-    ("Huile végétale 5 L", "Épicerie", 6500, 2, "tracked", None),          # dernières unités
-    ("Jus de bissap 1 L", "Boissons", 1500, 0, "daily", 20),
-    ("Pain de mie", "Épicerie", 800, 0, "daily", 40),
-    ("Couture sur mesure", "Services", 15000, 0, "unlimited", None),
-]
+DEFAULT_CATALOGUE = "marques"
 
 
-def seed_demo(db: Session, *, number: str = DEMO_NUMBER) -> dict:
+def seed_demo(db: Session, *, number: str = DEMO_NUMBER, catalogue: str = DEFAULT_CATALOGUE) -> dict:
+    products = CATALOGUES[catalogue]["products"]
     merchant = db.query(Merchant).filter(Merchant.whatsapp_number == number).first()
     if merchant is not None and merchant.shop_name != DEMO_SHOP_NAME:
         raise ValueError(
@@ -75,7 +93,7 @@ def seed_demo(db: Session, *, number: str = DEMO_NUMBER) -> dict:
         db.refresh(shop)
 
     categories = {}
-    for name in sorted({row[1] for row in PRODUCTS}):
+    for name in sorted({row[1] for row in products}):
         category = db.query(Category).filter(
             Category.merchant_id == merchant.id, Category.name == name).first()
         if category is None:
@@ -88,12 +106,18 @@ def seed_demo(db: Session, *, number: str = DEMO_NUMBER) -> dict:
     store = get_or_create_store(
         merchant_id=merchant.id, db=db, slug=DEMO_SLUG, display_name="Démo Whatzabi")
     update_store(merchant_id=merchant.id, db=db, primary_color="#c2410c",
-                 description="Épicerie du quotidien, boissons maison et couture sur mesure, au même endroit.",
+                 description=CATALOGUES[catalogue]["description"],
                  city="Cotonou", address="Marché Dantokpa")
     update_store_stock_settings(merchant_id=merchant.id, db=db, fulfilment_shop_id=shop.id)
 
+    # Les autres produits de la démonstration sont retirés de la vitrine, jamais supprimés.
+    names = {row[0] for row in products}
+    for product in db.query(Product).filter(Product.merchant_id == merchant.id).all():
+        if product.name not in names:
+            unpublish_product(merchant_id=merchant.id, product_id=product.id, db=db)
+
     published = []
-    for name, category, price, stock, mode, daily in PRODUCTS:
+    for name, category, price, stock, mode, daily, unit, images, description in products:
         product = db.query(Product).filter(
             Product.merchant_id == merchant.id, Product.name == name).first()
         if product is None:
@@ -104,7 +128,7 @@ def seed_demo(db: Session, *, number: str = DEMO_NUMBER) -> dict:
             db.add(product)
             db.commit()
             db.refresh(product)
-        product.unit = UNITS.get(name, "Pièce")
+        product.unit = unit
         db.commit()
         inventory = db.query(ShopInventory).filter(
             ShopInventory.shop_id == shop.id, ShopInventory.product_id == product.id).first()
@@ -113,10 +137,10 @@ def seed_demo(db: Session, *, number: str = DEMO_NUMBER) -> dict:
                                  product_id=product.id, stock=stock))
             db.commit()
         publication = publish_product(
-            merchant_id=merchant.id, product_id=product.id, db=db, description=DESCRIPTIONS[name])
+            merchant_id=merchant.id, product_id=product.id, db=db, description=description)
         publication.display_order = len(published)
         db.commit()
-        wanted = [f"/shop/assets/demo/{image}.jpg" for image in IMAGES[name]]
+        wanted = [f"/shop/assets/demo/{image}.jpg" for image in images]
         current = db.query(OnlineProductImage).filter(
             OnlineProductImage.merchant_id == merchant.id, OnlineProductImage.product_id == product.id,
         ).order_by(OnlineProductImage.position, OnlineProductImage.id).all()
@@ -141,9 +165,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--apply", action="store_true", help="écrit réellement en base")
     parser.add_argument("--number", default=DEMO_NUMBER)
+    parser.add_argument("--catalogue", choices=sorted(CATALOGUES), default=DEFAULT_CATALOGUE)
     args = parser.parse_args(argv)
     print(f"Commerçant de démonstration : {args.number} ({DEMO_SHOP_NAME}), vitrine /shop/{DEMO_SLUG}")
-    for name, category, price, stock, mode, daily in PRODUCTS:
+    for name, category, price, stock, mode, daily, *_ in CATALOGUES[args.catalogue]["products"]:
         extra = f", {daily}/jour" if daily else (f", stock {stock}" if mode == "tracked" else "")
         print(f"  - {name} [{category}] {price} XOF, mode {mode}{extra}")
     if not args.apply:
@@ -152,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
     from app.db.session import SessionLocal
     with SessionLocal() as db:
         try:
-            result = seed_demo(db, number=args.number)
+            result = seed_demo(db, number=args.number, catalogue=args.catalogue)
         except ValueError as exc:
             print(f"Refusé : {exc}", file=sys.stderr)
             return 2

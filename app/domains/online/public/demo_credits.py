@@ -1,6 +1,6 @@
-"""Photos de la boutique de démonstration : source, auteur et licence de chacune.
+"""Photos libres de la boutique de démonstration : source, auteur et licence de chacune.
 
-Toutes viennent de Flickr par le jeu de données Open Images, sous licence CC BY 2.0
+Les photos absentes de cette liste ont été prises pour Whatzabi. Celles-ci viennent de Flickr par le jeu de données Open Images, sous licence CC BY 2.0
 (usage commercial permis, auteur à citer). Elles ont été recadrées.
 """
 

@@ -20,7 +20,7 @@ from app.domains.online.public.demo_credits import CREDITS
 from app.models.merchant import Merchant
 from app.models.product import Product
 from app.online_main import app
-from scripts.online_demo_seed import DEMO_SLUG, IMAGES, seed_demo
+from scripts.online_demo_seed import CATALOGUES, DEMO_SLUG, seed_demo
 
 SEO, OLD = "boutique.example.com", "ancien.example.com"
 REAL = "/shop/chez-awa"
@@ -81,7 +81,7 @@ def test_real_shop_is_byte_identical_with_rollout_on(client, monkeypatch):
 
 
 def test_everything_is_hidden_on_the_new_host_until_opened(client, rollout):
-    for path in (REAL, f"{REAL}/p/savon", DEMO, f"{DEMO}/p/pain-de-mie"):
+    for path in (REAL, f"{REAL}/p/savon", DEMO, f"{DEMO}/p/creme-lavante-cadum-500-ml"):
         assert "noindex" in _get(client, path, SEO).headers["x-robots-tag"]
     assert "noindex" in _get(client, DEMO).headers["x-robots-tag"]  # démo cachée aussi sur l'ancienne adresse
     assert "<loc>" not in _get(client, "/sitemap.xml", SEO).text
@@ -93,11 +93,11 @@ def test_everything_is_hidden_on_the_new_host_until_opened(client, rollout):
 
 def test_opening_one_shop_opens_only_that_one(client, rollout):
     rollout.setenv("ONLINE_SEO_INDEXED_SLUGS", f"{DEMO_SLUG},chez-awa")  # chez-awa n'est pas enrichie
-    for path in (DEMO, f"{DEMO}/p/pain-de-mie"):
+    for path in (DEMO, f"{DEMO}/p/creme-lavante-cadum-500-ml"):
         assert "x-robots-tag" not in _get(client, path, SEO).headers
     assert "noindex" in _get(client, REAL, SEO).headers["x-robots-tag"]
     sitemap = _get(client, "/sitemap.xml", SEO).text
-    assert f"https://{SEO}{DEMO}/p/pain-de-mie" in sitemap and REAL not in sitemap
+    assert f"https://{SEO}{DEMO}/p/creme-lavante-cadum-500-ml" in sitemap and REAL not in sitemap
 
 
 def test_enriched_store_names_the_city(client, rollout):
@@ -110,17 +110,17 @@ def test_enriched_store_names_the_city(client, rollout):
 
 
 def test_enriched_product_page(client, rollout):
-    html = _get(client, f"{DEMO}/p/riz-parfume-25-kg").text  # ancienne adresse, officielle = nouvelle
-    assert f'<link rel="canonical" href="https://{SEO}{DEMO}/p/riz-parfume-25-kg">' in html
-    assert "<title>Riz parfumé 25 kg à Cotonou | Démo Whatzabi</title>" in html
-    assert "19\u00a0500\u00a0FCFA" in html and "XOF</" not in html
+    html = _get(client, f"{DEMO}/p/huile-tournesol-et-colza-fruit-d-or").text  # ancienne adresse, officielle = nouvelle
+    assert f'<link rel="canonical" href="https://{SEO}{DEMO}/p/huile-tournesol-et-colza-fruit-d-or">' in html
+    assert "<title>Huile tournesol et colza Fruit d&#x27;Or à Cotonou | Démo Whatzabi</title>" in html
+    assert "3\u00a0200\u00a0FCFA" in html and "XOF</" not in html
     product, trail = _json_ld(html)["@graph"]
-    assert product["offers"]["price"] == "19500" and product["category"] == "Épicerie"
+    assert product["offers"]["price"] == "3200" and product["category"] == "Épicerie"
     assert product["offers"]["seller"]["address"]["addressLocality"] == "Cotonou"
-    assert product["image"] == [f"https://{SEO}/shop/assets/demo/{n}.jpg" for n in ("riz", "riz-grains")]
-    assert "Voir la photo 2" in html and "Prix pour 1 sac" in html and "Acheter maintenant" in html
+    assert product["image"] == [f"https://{SEO}/shop/assets/demo/{n}.jpg" for n in ("huile-tournesol", "huile-tournesol-main")]
+    assert "Voir la photo 2" in html and "Prix pour 1 bouteille" in html and "Acheter maintenant" in html
     assert trail["itemListElement"][0]["item"] == f"https://{SEO}{DEMO}"
-    assert "À la livraison ou au retrait" in html and f'{DEMO}/p/pain-de-mie' in html
+    assert "À la livraison ou au retrait" in html and f'{DEMO}/p/cafe-moulu-equateur-ethiquable' in html
     assert html.count("<h1>") == 1
 
 
@@ -155,7 +155,7 @@ def test_merchant_text_cannot_close_the_script_tag():
 
 def test_category_page_exists_only_for_enriched_shops(client, rollout):
     html = _get(client, f"{DEMO}/rayon/epicerie", SEO).text
-    assert "<h1>Épicerie à Cotonou</h1>" in html and "Pain de mie" in html and "Couture sur mesure" not in html
+    assert "<h1>Épicerie à Cotonou</h1>" in html and "Sucre complet" in html and "Cadum" not in html
     assert f'<link rel="canonical" href="https://{SEO}{DEMO}/rayon/epicerie">' in html
     assert "noindex" in _get(client, f"{DEMO}/rayon/epicerie").headers["x-robots-tag"]
     assert client.get(f"{DEMO}/rayon/inconnu").status_code == 404
@@ -165,15 +165,29 @@ def test_category_page_exists_only_for_enriched_shops(client, rollout):
 
 
 def test_vitrine_search_and_demo_images(client, rollout):
-    html = _get(client, f"{DEMO}?q=riz").text
-    assert "1 produit pour « riz »" in html and "Pain de mie" not in html
-    assert "/rayon/boissons" in html  # les rayons restent accessibles
-    for name, (author, url) in CREDITS.items():  # chaque photo existe et son auteur est cité
-        assert _get(client, f"/shop/assets/demo/{name}.jpg").headers["content-type"] == "image/jpeg"
-        assert escape(author, quote=True) in html and url in html
-    used = {name for names in IMAGES.values() for name in names}
-    assert used == set(CREDITS)
+    html = _get(client, f"{DEMO}?q=sucre").text
+    assert "1 produit pour « sucre »" in html and "Cadum" not in html
+    assert "/rayon/boissons-chaudes" in html  # les rayons restent accessibles
+    for catalogue in CATALOGUES.values():
+        for name in {name for row in catalogue["products"] for name in row[7]}:
+            assert _get(client, f"/shop/assets/demo/{name}.jpg").headers["content-type"] == "image/jpeg"
     assert client.get("/shop/assets/demo/autre.jpg").status_code == 404
+
+
+def test_demo_with_brands_says_so_and_copies_no_pack_claim(client, rollout):
+    html = _get(client, DEMO).text
+    assert "prix et stocks fictifs" in html and "sans partenariat" in html and "Crédits photos" not in html
+    for row in CATALOGUES["marques"]["products"]:
+        assert not re.search(r"om[ée]ga|nutri|\bbio\b|équitable|absorbant|hydrat|sensible", f"{row[0]} {row[8]}", re.I)
+
+
+def test_free_photos_credit_every_author(client, rollout):
+    seed_demo(app.dependency_overrides[get_db](), catalogue="libres")
+    html = _get(client, DEMO).text + _get(client, f"{DEMO}/p/riz-parfume-25-kg").text
+    html += _get(client, f"{DEMO}/p/jus-de-bissap-1-l").text + _get(client, f"{DEMO}/p/pain-de-mie").text
+    for author, url in CREDITS.values():
+        assert escape(author, quote=True) in html and url in html
+    assert {name for row in CATALOGUES["libres"]["products"] for name in row[7]} == set(CREDITS)
 
 
 def test_vitrine_without_photo_or_number_stays_clean():
