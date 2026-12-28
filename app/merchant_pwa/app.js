@@ -1,7 +1,7 @@
 import {api} from './api.js';
-import {state, clearState} from './store.js';
+import {state, clearState, isHeld, releaseAll} from './store.js';
 import {startRouter, activeModule} from './router.js';
-import {shell} from './components/app-shell.js';
+import {shell, showNetwork} from './components/app-shell.js';
 import {el, errorState} from './components/ui.js';
 import {home} from './views/home.js';
 import {orders} from './views/orders.js';
@@ -12,6 +12,7 @@ import {moduleView} from './views/module-placeholder.js';
 let revision = 0;
 async function render() {
   const current = ++revision;
+  releaseAll();
   let content = shell(null);
   content.replaceChildren(el('p', {role:'status'}, 'Chargement de votre boutique…'), el('div', {class:'skeleton'}));
   try {
@@ -45,17 +46,27 @@ async function render() {
     content.removeAttribute('aria-busy'); content.replaceChildren(errorState(error, render));
   }
 }
+// Retour sur l'application pendant un travail en cours : on revérifie l'identité sans effacer la saisie.
+// Une session terminée passe par « merchant-session-ended » ; une autre boutique recharge tout.
+async function resume() {
+  if (!isHeld()) { render(); return; }
+  const current = revision; const before = state.bootstrap?.merchant;
+  try {
+    const {merchant} = await api('/bootstrap');
+    if (current === revision && (merchant.display_name !== before?.display_name || merchant.business_type !== before?.business_type)) render();
+  } catch { /* réseau absent : la saisie reste affichée */ }
+}
 window.addEventListener('merchant-session-ended', () => {
-  ++revision;
+  ++revision; releaseAll();
   clearState();
   shell(null).replaceChildren(errorState({status:401}, render));
 });
 window.addEventListener('merchant-refresh', render);
-window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); state.installPrompt = event; render(); });
-window.addEventListener('appinstalled', () => { state.installPrompt = null; render(); });
-window.addEventListener('offline', () => { clearState(); render(); });
-window.addEventListener('online', render);
-window.addEventListener('pageshow', event => { if (event.persisted) { clearState(); render(); } });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { ++revision; clearState(); shell(null); } else render(); });
+window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); state.installPrompt = event; if (!isHeld()) render(); });
+window.addEventListener('appinstalled', () => { state.installPrompt = null; if (!isHeld()) render(); });
+window.addEventListener('offline', () => { showNetwork(); if (!isHeld()) { clearState(); render(); } });
+window.addEventListener('online', () => { showNetwork(); resume(); });
+window.addEventListener('pageshow', event => { if (event.persisted) { if (isHeld()) resume(); else { clearState(); render(); } } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); else if (!isHeld()) { ++revision; clearState(); shell(null); } });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/merchant/service-worker.js', {scope:'/merchant', updateViaCache:'none'}).catch(() => {});
 startRouter(render); render();

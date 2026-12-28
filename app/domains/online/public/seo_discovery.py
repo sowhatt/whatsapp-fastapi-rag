@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -11,8 +13,8 @@ from app.models.product import Product
 
 
 def list_indexable_paths(*, db: Session, only: frozenset[str] | None = None,
-                         without: frozenset[str] = frozenset()) -> list[str]:
-    """Adresses du plan de site ; `only` et `without` filtrent par boutique (slug)."""
+                         without: frozenset[str] = frozenset(), before: date | None = None) -> list[str]:
+    """Adresses du plan de site ; `only` et `without` filtrent par boutique (slug), `before` par date d'ouverture."""
     stores = (
         db.query(OnlineStore)
         .filter(
@@ -26,6 +28,8 @@ def list_indexable_paths(*, db: Session, only: frozenset[str] | None = None,
     paths: list[str] = []
     for store in stores:
         if store.slug in without or (only is not None and store.slug not in only):
+            continue
+        if before is not None and store.created_at is not None and store.created_at.date() >= before:
             continue
         paths.append(f"/shop/{store.slug}")
 

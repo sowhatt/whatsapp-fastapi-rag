@@ -18,6 +18,7 @@ from app.domains.online.internal.store_settings import store_profile_view, updat
 from app.domains.online.internal.stock_settings import (
     _UNSET, read_stock_settings, update_product_stock_settings,
 )
+from app.domains.online.internal.stock_policy import stock_left_by_product
 from app.models.product import Product
 from app.shared.tenancy.rls import apply_rls_context
 from app.shared.notifications.model import OnlineNotification
@@ -92,6 +93,7 @@ def notification_body(body):
 def order_projection(row):
     return {"id": row["id"], "reference": row["reference"], "status_label": STATUS.get(row["status"], "À vérifier"),
             "payment_label": PAYMENT.get(row["payment_status"], "À vérifier"),
+            "customer_name": row["customer_name"],
             "total": row["total"], "currency": row["currency"], "created_at": row["created_at"],
             "items": [{"name": i["name"], "quantity": i["quantity"]} for i in row["items"]],
             "href": f'/merchant/orders?order_id={row["id"]}'}
@@ -158,7 +160,7 @@ def orders(limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0),
                              if not (needs_revalidation and s == "confirmed")]
         detail["payment_actions"] = ([{"status": "paid", "label": "Marquer comme payée"}]
                                       if row["payment_status"] in PAYABLE and payment_action_due(row["status"], row["payment_status"]) else [])
-        # Coordonnées de l'acheteur : seulement sur la fiche d'une commande, jamais dans les listes.
+        # Téléphone, adresse et note : seulement sur la fiche d'une commande, jamais dans les listes.
         detail["customer"] = {"name": row["customer_name"], "phone": row["customer_phone"]}
         detail["delivery"] = {"label": "Livraison" if row["delivery_mode"] == "delivery" else "Retrait en boutique",
                               "address": row["delivery_address"] if row["delivery_mode"] == "delivery" else None}
@@ -293,11 +295,13 @@ def catalog_view(ctx):
     merchant_id = ctx.identity.merchant_id
     settings = read_stock_settings(merchant_id=merchant_id, db=ctx.db)["products"]
     prices = dict(ctx.db.query(Product.id, Product.price).filter(Product.merchant_id == merchant_id).all())
+    left = stock_left_by_product(merchant_id=merchant_id, db=ctx.db)
     images = media_service.product_images(merchant_id=merchant_id, db=ctx.db)
     items = [{"product_id": p["product_id"], "name": p["name"], "price": prices.get(p["product_id"], 0),
               "image_url": images.get(p["product_id"]),
               "currency": ctx.store.currency, "is_published": p["is_published"], "stock_mode": p["stock_mode"],
-              "stock_mode_label": STOCK_MODE_LABELS[p["stock_mode"]], "daily_quantity": p["daily_quantity"]}
+              "stock_mode_label": STOCK_MODE_LABELS[p["stock_mode"]], "daily_quantity": p["daily_quantity"],
+              "stock_left": left.get(p["product_id"])}
              for p in settings]
     return {"items": items, "total_count": len(items), "media_enabled": media_storage.get_storage() is not None,
             "published_count": sum(1 for i in items if i["is_published"])}

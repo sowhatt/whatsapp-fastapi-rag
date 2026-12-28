@@ -170,6 +170,21 @@ def reserved_quantity(
     return int(query.scalar() or 0)
 
 
+def reserved_quantities(*, merchant_id: int, db: Session, since: datetime | None = None) -> dict[int, int]:
+    """Comme `reserved_quantity`, pour tous les produits d'un commerçant en une seule lecture.
+
+    Avec `since` : quantités prises depuis cette date, ventes terminées comprises (quantité du jour).
+    """
+    done = ["consumed", "settled"] if since is not None else ["consumed"]
+    query = db.query(StockReservation.product_id, func.sum(StockReservation.quantity)).filter(
+        StockReservation.merchant_id == merchant_id,
+        or_(StockReservation.status.in_(done),
+            and_(StockReservation.status == "active", StockReservation.expires_at > datetime.utcnow())))
+    if since is not None:
+        query = query.filter(StockReservation.created_at >= since)
+    return {pid: int(total) for pid, total in query.group_by(StockReservation.product_id)}
+
+
 def available_stock(
     *,
     product: Product,

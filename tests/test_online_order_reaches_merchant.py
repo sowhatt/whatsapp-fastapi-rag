@@ -33,7 +33,7 @@ def test_livraison_des_alertes_desactivee_par_defaut(monkeypatch, valeur, attend
     assert background.interval_seconds() == attendu
 
 
-def test_fiche_commande_montre_le_client_mais_pas_les_listes(env):  # noqa: F811
+def test_listes_montrent_le_nom_mais_jamais_le_telephone(env):  # noqa: F811
     db, client = env
     row, order = _make_order(db, suffix="fiche", customer_name="Alice", customer_phone="+22911111111")
     login(row)
@@ -41,7 +41,8 @@ def test_fiche_commande_montre_le_client_mais_pas_les_listes(env):  # noqa: F811
     assert detail["customer"] == {"name": "Alice", "phone": "+22911111111"}
     assert detail["delivery"]["label"] in {"Livraison", "Retrait en boutique"}
     for path in ("/merchant-api/orders", "/merchant-api/dashboard"):
-        assert "Alice" not in client.get(path).text
+        text = client.get(path).text
+        assert "Alice" in text and "+22911111111" not in text
 
 
 @pytest.mark.parametrize("age,etape,sonneries", [

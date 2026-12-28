@@ -307,6 +307,9 @@ def read_public_order(
     )
     if order is None:
         return None
+    items = db.query(OnlineOrderItem).filter(
+        OnlineOrderItem.merchant_id == order.merchant_id, OnlineOrderItem.order_id == order.id,
+    ).order_by(OnlineOrderItem.id).all()
 
     return {
         "reference": order.reference,
@@ -321,5 +324,7 @@ def read_public_order(
         "delivery_amount": order.delivery_amount,
         "total": order.total_amount,
         "delivery_mode": order.delivery_mode,
+        "delivery_address": order.delivery_address if order.delivery_mode == "delivery" else None,
+        "items": [{"name": i.product_name_snapshot, "quantity": i.quantity, "line_total": i.line_total} for i in items],
         "created_at": order.created_at.isoformat(),
     }

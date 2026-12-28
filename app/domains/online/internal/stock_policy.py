@@ -11,11 +11,12 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from app.domains.core.public.stock import StockPolicy, available_stock
+from app.domains.core.public.stock import StockPolicy, available_stock, business_day_start, reserved_quantities
 from app.domains.online.internal.catalog_models import OnlineProductPublication
 from app.domains.online.internal.models import OnlineStore
 from app.models.product import Product
 from app.models.shop import Shop
+from app.models.shop_inventory import ShopInventory
 
 DEFAULT_LOW_STOCK_THRESHOLD = 2
 STOCK_MODES = ("tracked", "daily", "unlimited")
@@ -84,6 +85,37 @@ def online_available_stock(*, product: Product, db: Session, **kwargs) -> int:
     policy = resolve_stock_policy(merchant_id=product.merchant_id, product_id=product.id, db=db) \
         if product.merchant_id is not None else None
     return available_stock(product=product, db=db, policy=policy, **kwargs)
+
+
+def stock_left_by_product(*, merchant_id: int, db: Session) -> dict[int, int | None]:
+    """Quantité encore vendable de chaque produit (None = sur commande), en un nombre fixe de requêtes.
+
+    Même règle que `online_available_stock`, qui reste la référence pour vendre.
+    """
+    policy = resolve_stock_policy(merchant_id=merchant_id, product_id=None, db=db)
+    store = _store_for(merchant_id, db)
+    store_buffer = max(0, int(store.stock_buffer or 0)) if store is not None else 0
+    pubs = {p.product_id: p for p in db.query(OnlineProductPublication).filter(
+        OnlineProductPublication.merchant_id == merchant_id)}
+    held = reserved_quantities(merchant_id=merchant_id, db=db)
+    today = reserved_quantities(merchant_id=merchant_id, db=db, since=business_day_start())
+    shelf = dict(db.query(ShopInventory.product_id, ShopInventory.stock).filter(
+        ShopInventory.merchant_id == merchant_id, ShopInventory.shop_id == policy.shop_id)) if policy.shop_id else None
+    result: dict[int, int | None] = {}
+    for product_id, stock in db.query(Product.id, Product.stock).filter(Product.merchant_id == merchant_id):
+        pub = pubs.get(product_id)
+        if pub is not None and pub.stock_mode == "unlimited":
+            result[product_id] = None
+        elif pub is not None and pub.stock_mode == "daily":
+            result[product_id] = max(0, int(pub.daily_quantity or 0) - today.get(product_id, 0) - store_buffer)
+        elif policy.fail_closed:
+            result[product_id] = 0
+        else:
+            override = pub.stock_buffer_override if pub is not None else None
+            buffer = store_buffer if override is None else max(0, int(override))
+            physical = stock if shelf is None else shelf.get(product_id)
+            result[product_id] = max(0, int(physical or 0) - held.get(product_id, 0) - buffer)
+    return result
 
 
 def low_stock_threshold(*, merchant_id: int, db: Session) -> int:

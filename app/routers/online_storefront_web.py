@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.domains.online.public import read_public_catalog, read_public_product_by_slug, read_public_store
+from app.domains.online.public.storefront import store_has_new_look
 from app.domains.online.public.checkout import read_public_order
 from app.domains.online.public.seo_discovery import list_indexable_paths
 from app.domains.online.public import seo_rollout
@@ -19,11 +20,11 @@ from app.domains.online.public.storefront_assets import STOREFRONT_CSS, STOREFRO
 
 router = APIRouter(tags=["online-storefront-web"])
 
-def _page(html: str, *, slug: str, request: Request) -> HTMLResponse:
-    """Boutique ouverte à Google : aucune consigne. Boutique enrichie non ouverte : cachée partout."""
+def _page(html: str, *, slug: str, request: Request, new_look: bool = False) -> HTMLResponse:
+    """Boutique ouverte à Google : aucune consigne. Nouvelle présentation non ouverte : cachée partout."""
     if seo_rollout.is_indexable(slug):
         request.state.online_indexable = True
-    elif seo_rollout.is_enriched(slug):
+    elif new_look:
         return HTMLResponse(html, headers=seo_rollout.NOINDEX)
     return HTMLResponse(html)
 
@@ -89,12 +90,12 @@ def online_store_page(slug: str, request: Request, q: str | None = Query(default
     if payload is None:
         raise HTTPException(status_code=404, detail="Boutique introuvable")
     slug = payload["store"]["slug"]
-    if seo_rollout.is_enriched(slug):
+    if store_has_new_look(slug=slug, db=db):
         products = payload["products"]
         everything = read_public_catalog(slug=slug, db=db, limit=200)["products"] if q else products
         return _page(render_vitrine(
             store=payload["store"], products=products, categories=_categories(everything),
-            base_url=_store_base_url(slug, request), query=q), slug=slug, request=request)
+            base_url=_store_base_url(slug, request), query=q), slug=slug, request=request, new_look=True)
     return _page(render_store_page(
         store=payload["store"], products=payload["products"], base_url=_base_url(request)), slug=slug, request=request)
 
@@ -105,8 +106,10 @@ def _categories(products: list[dict]) -> list[str]:
 
 @router.get("/shop/{slug}/rayon/{name}", response_class=HTMLResponse)
 def online_category_page(slug: str, name: str, request: Request, db: Session = Depends(get_db)):
-    """Page d'un rayon : réservée aux boutiques enrichies."""
-    if not seo_rollout.is_enriched(slug):
+    """Page d'un rayon : réservée aux boutiques à la nouvelle présentation."""
+    if read_public_store(slug=slug, db=db) is None:
+        raise HTTPException(status_code=404, detail="Boutique introuvable")
+    if not store_has_new_look(slug=slug, db=db):
         raise HTTPException(status_code=404, detail="Rayon introuvable")
     try:
         payload = read_public_catalog(slug=slug, db=db, limit=200)
@@ -118,22 +121,24 @@ def online_category_page(slug: str, name: str, request: Request, db: Session = D
         raise HTTPException(status_code=404, detail="Rayon introuvable")
     return _page(render_vitrine(
         store=payload["store"], products=[p for p in payload["products"] if p.get("category") == category],
-        categories=categories, category=category, base_url=_store_base_url(slug, request)), slug=slug, request=request)
+        categories=categories, category=category, base_url=_store_base_url(slug, request)), slug=slug, request=request, new_look=True)
 
 @router.get("/shop/{slug}/p/{product_slug}", response_class=HTMLResponse)
 def online_product_page(slug: str, product_slug: str, request: Request, db: Session = Depends(get_db)):
     store = read_public_store(slug=slug, db=db)
+    if store is None:
+        raise HTTPException(status_code=404, detail="Boutique introuvable")
     try:
         product = read_public_product_by_slug(slug=slug, product_slug=product_slug, db=db)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    if store is None or product is None:
+    if product is None:
         raise HTTPException(status_code=404, detail="Produit introuvable")
     slug = store["slug"]
-    if seo_rollout.is_enriched(slug):
+    if store_has_new_look(slug=slug, db=db):
         others = read_public_catalog(slug=slug, db=db, limit=12)["products"]
         return _page(render_vitrine_product(
-            store=store, product=product, others=others, base_url=_store_base_url(slug, request)), slug=slug, request=request)
+            store=store, product=product, others=others, base_url=_store_base_url(slug, request)), slug=slug, request=request, new_look=True)
     return _page(render_product_page(store=store, product=product, base_url=_base_url(request)), slug=slug, request=request)
 
 @router.get("/shop/assets/storefront.css")
@@ -174,7 +179,7 @@ def online_sitemap(request: Request, db: Session = Depends(get_db)):
         base_url = seo_rollout.seo_base_url()
         paths = list_indexable_paths(db=db, only=frozenset(s for s in enriched if seo_rollout.is_indexable(s)))
     else:
-        paths = list_indexable_paths(db=db, without=enriched)
+        paths = list_indexable_paths(db=db, without=enriched, before=seo_rollout.new_look_since())
     urls = [
         f"<url><loc>{base_url}{path}</loc></url>"
         for path in paths
@@ -236,8 +241,7 @@ def online_order_tracking_page(
     return HTMLResponse(
         render_order_tracking_page(
             store=store,
-            order={**order, "customer_phone": phone, **(
-                {"currency": currency_label(str(order["currency"]))} if seo_rollout.is_enriched(store["slug"]) else {})},
+            order={**order, "customer_phone": phone, "currency": currency_label(str(order["currency"]))},
         ),
         headers={
             "Cache-Control": "private, no-store",

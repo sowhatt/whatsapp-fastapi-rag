@@ -8,6 +8,7 @@ from app.domains.online.internal.catalog_models import OnlineProductImage, Onlin
 
 from app.domains.online.internal.store_service import get_public_store, get_store_capabilities
 from app.domains.online.internal.catalog_service import list_online_catalog, search_online_catalog
+from app.domains.online.public import seo_rollout
 from app.domains.online.foundation import require_business_type, require_capability
 from app.domains.online.foundation.seo import SeoProfile
 from app.models.category import Category
@@ -57,6 +58,11 @@ def read_public_store(*, slug: str, db: Session) -> dict[str, Any] | None:
     if store is None:
         return None
     return _store_payload(store)
+
+
+def store_has_new_look(*, slug: str, db: Session) -> bool:
+    store = get_public_store(slug=slug, db=db)
+    return store is not None and seo_rollout.has_new_look(store.slug, store.created_at)
 
 
 def read_public_catalog(

@@ -2,7 +2,10 @@ import asyncio
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.db.session import engine
 from app.domains.core.internal.stock_schema import install_stock_reservation_schema
@@ -10,6 +13,7 @@ from app.domains.online.internal.cart_schema import install_online_cart_schema
 from app.domains.online.internal.order_schema import install_online_order_schema
 from app.domains.online.internal.schema import install_online_schema
 from app.domains.online.public import seo_rollout
+from app.domains.online.public.html_errors import is_shop_page, render_shop_error
 from app.routers.health import router as health_router
 from app.routers.online_admin import router as online_admin_router
 from app.routers.online_admin_web import router as online_admin_web_router
@@ -43,6 +47,25 @@ async def merchant_private_responses(request, call_next):
     response.headers["Vary"] = "Cookie"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
+
+
+def _shop_error(request, status: int, detail=None) -> HTMLResponse:
+    page = render_shop_error(path=request.url.path, status=status, detail=detail)
+    return HTMLResponse(page, status_code=status, headers={**seo_rollout.NOINDEX, "Cache-Control": "no-store"})
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request, exc):
+    if is_shop_page(request.url.path) and exc.status_code != 405:
+        return _shop_error(request, exc.status_code, exc.detail)
+    return await http_exception_handler(request, exc)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, exc):
+    if is_shop_page(request.url.path):
+        return _shop_error(request, 422)
+    return await request_validation_exception_handler(request, exc)
 
 
 @app.middleware("http")

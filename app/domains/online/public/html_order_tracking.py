@@ -4,6 +4,8 @@ from datetime import datetime, timedelta
 from html import escape
 from typing import Any
 
+from app.domains.online.public.html_storefront import ASSET_VERSION, _theme_style, _whatsapp_url
+
 
 def _money(value: int, currency: str) -> str:
     return f"{int(value):,}".replace(",", " ") + f" {currency}"
@@ -18,6 +20,21 @@ def _local_date(value: Any) -> str:
     return moment.strftime("%d/%m/%Y à %H:%M")
 
 
+def _next_step(store: dict[str, Any], order: dict[str, Any]) -> str:
+    if order.get("status") != "cancelled":
+        return str(order.get("next_step") or "")
+    text = "Cette commande a été annulée : elle ne sera pas préparée."
+    if order.get("payment_status") == "paid":
+        return f"{text} Vous l'aviez payée : voyez le remboursement avec la boutique."
+    return f"{text} Vous n'avez rien à payer. Pour en savoir plus, contactez la boutique."
+
+
+def _payment(order: dict[str, Any]) -> str:
+    if order.get("status") == "cancelled" and order.get("payment_status") not in {"paid", "refunded"}:
+        return "Rien à payer"
+    return str(order.get("payment_status_label") or order.get("payment_status"))
+
+
 def render_order_tracking_page(
     *,
     store: dict[str, Any],
@@ -25,18 +42,22 @@ def render_order_tracking_page(
 ) -> str:
     slug = escape(str(store["slug"]), quote=True)
     title = escape(str(store.get("display_name") or "Boutique"))
-    phone = escape(str(order.get("customer_phone") or ""), quote=True)
     reference = escape(str(order["reference"]))
     status_label = escape(str(order.get("status_label") or order.get("status")))
-    next_step = escape(str(order.get("next_step") or ""))
-    payment_label = escape(
-        str(order.get("payment_status_label") or order.get("payment_status"))
-    )
-    delivery_label = (
-        "Livraison"
-        if order.get("delivery_mode") == "delivery"
-        else "Retrait"
-    )
+    currency = str(order["currency"])
+    delivery = order.get("delivery_mode") == "delivery"
+    place = order.get("delivery_address") if delivery else ", ".join(
+        str(x) for x in (store.get("address"), store.get("city")) if x)
+    lines = "".join(
+        f'<li><span>{int(i["quantity"])} × {escape(str(i["name"]))}</span><span>{_money(i["line_total"], currency)}</span></li>'
+        for i in order.get("items") or [])
+    items = f'<h2>Vos articles</h2><ul class="tracking-items">{lines}</ul>' if lines else ""
+    fees = ""
+    if delivery and order.get("status") != "cancelled":
+        amount = int(order.get("delivery_amount") or 0)
+        fees = f"<p>Dont livraison : {_money(amount, currency)}</p>" if amount else "<p>Frais de livraison non compris : la boutique vous les confirme.</p>"
+    chat = _whatsapp_url(store, f"Bonjour, à propos de ma commande {order['reference']}.")
+    contact = f'<a class="tracking-chat" href="{escape(chat, quote=True)}" target="_blank" rel="noopener">Écrire à la boutique sur WhatsApp</a>' if chat else ""
 
     return f"""<!doctype html>
 <html lang="fr">
@@ -46,55 +67,28 @@ def render_order_tracking_page(
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <title>Suivi {reference} — {title}</title>
-<link rel="stylesheet" href="/shop/assets/storefront.css">
-<style>
-.tracking-shell{{max-width:680px;margin:40px auto;padding:0 20px}}
-.tracking-card{{background:#fff;border:1px solid #eee;border-radius:20px;padding:22px;box-shadow:0 10px 30px rgba(0,0,0,.05)}}
-.tracking-ref{{font-size:.9rem;color:#666;margin-bottom:6px}}
-.tracking-status{{font-size:1.7rem;font-weight:850;margin-bottom:8px}}
-.tracking-next{{color:#555;line-height:1.5;margin-bottom:18px}}
-.tracking-grid{{display:grid;grid-template-columns:1fr 1fr;gap:12px}}
-.tracking-box{{background:#fafafa;border-radius:12px;padding:14px}}
-.tracking-box small{{display:block;color:#777;margin-bottom:4px}}
-.tracking-total{{font-size:1.3rem;font-weight:850}}
-.tracking-actions{{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}}
-.tracking-actions a{{text-decoration:none;border-radius:10px;padding:11px 14px;font-weight:750}}
-.tracking-primary{{background:#171717;color:#fff}}
-.tracking-secondary{{background:#eee;color:#171717}}
-@media(max-width:520px){{.tracking-grid{{grid-template-columns:1fr}}}}
-</style>
+<link rel="stylesheet" href="/shop/assets/storefront.css?v={ASSET_VERSION}">
+{_theme_style(store)}
 </head>
 <body>
-<div class="tracking-shell">
-  <div class="tracking-card">
-    <div class="tracking-ref">Commande {reference}</div>
-    <div class="tracking-status">{status_label}</div>
-    <div class="tracking-next">{next_step}</div>
-
-    <div class="tracking-grid">
-      <div class="tracking-box">
-        <small>Paiement</small>
-        {payment_label}
-      </div>
-      <div class="tracking-box">
-        <small>Remise</small>
-        {delivery_label}
-      </div>
-      <div class="tracking-box">
-        <small>Total</small>
-        <span class="tracking-total">{_money(int(order["total"]), str(order["currency"]))}</span>
-      </div>
-      <div class="tracking-box">
-        <small>Créée le</small>
-        {_local_date(order.get("created_at"))}
-      </div>
-    </div>
-
-    <div class="tracking-actions">
-      <a class="tracking-primary" href="/shop/{slug}">Retour à la boutique</a>
-      <button class="tracking-secondary" type="button" onclick="window.location.reload()" style="border:0">Actualiser</button>
-    </div>
+<main class="tracking">
+  <p class="tracking-shop">{title}</p>
+  <h1>{status_label}</h1>
+  <p>{escape(_next_step(store, order))}</p>
+  {items}
+  <p class="tracking-total"><span>Total</span><strong>{_money(int(order["total"]), currency)}</strong></p>
+  {fees}
+  <dl>
+    <div><dt>Commande</dt><dd>{reference}</dd></div>
+    <div><dt>Passée le</dt><dd>{_local_date(order.get("created_at"))}</dd></div>
+    <div><dt>Paiement</dt><dd>{escape(_payment(order))}</dd></div>
+    <div><dt>{"Livraison" if delivery else "Retrait"}</dt><dd>{escape(str(place or ("Adresse à confirmer" if delivery else "En boutique")))}</dd></div>
+  </dl>
+  <div class="tracking-actions">
+    {contact}
+    <button type="button" onclick="window.location.reload()">Actualiser</button>
+    <a href="/shop/{slug}">Retour à la boutique</a>
   </div>
-</div>
+</main>
 </body>
 </html>"""

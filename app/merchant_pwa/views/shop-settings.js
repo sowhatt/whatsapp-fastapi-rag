@@ -1,5 +1,6 @@
 import {el} from '../components/ui.js';
 import {api} from '../api.js';
+import {state, hold} from '../store.js';
 import {photoPicker, removePhoto} from '../components/image.js';
 
 const FIELDS = ['display_name', 'description', 'contact_whatsapp', 'address', 'city'];
@@ -16,13 +17,13 @@ export function shopSettingsView(initial) {
   function field(key, label, {multiline = false, hint = '', type = 'text', max = 150, mode} = {}) {
     const input = el(multiline ? 'textarea' : 'input', {id:`f-${key}`, maxlength:String(max), ...(multiline ? {rows:'3'} : {type}), ...(mode ? {inputmode:mode} : {})});
     input.value = form[key];
-    input.addEventListener('input', () => { form[key] = input.value; paint(); });
+    input.addEventListener('input', () => { form[key] = input.value; hold('form', true); paint(); });
     return el('div', {class:'field'}, el('label', {for:`f-${key}`}, label), input, hint ? el('p', {class:'muted'}, hint) : null);
   }
   async function save(event) {
     event.preventDefault(); if (saving) return;
     saving = true; message = ''; draw();
-    try { data = await api('/store', {method:'PUT', body:JSON.stringify(form)}); ok = true; message = 'Vos réglages sont enregistrés. Votre vitrine est à jour.'; }
+    try { data = await api('/store', {method:'PUT', body:JSON.stringify(form)}); ok = true; hold('form', false); if (state.bootstrap) state.bootstrap.merchant.display_name = data.display_name; message = 'Vos réglages sont enregistrés. Votre vitrine est à jour.'; }
     catch (error) { ok = false; message = error.message; }
     saving = false; draw();
   }
@@ -36,9 +37,12 @@ export function shopSettingsView(initial) {
         url ? el('button', {type:'button', class:'link-danger', onclick:async () => { try { await removePhoto(kind); set(null); } catch (e) { ok = false; message = e.message; draw(); } }}, 'Retirer') : null));
   }
   function draw() {
-    const swatches = el('div', {class:'swatches', role:'radiogroup', 'aria-label':'Couleur de la boutique'}, data.palette.map(c =>
-      el('button', {type:'button', class:`swatch${form.primary_color === c.value ? ' on' : ''}`, role:'radio', 'aria-checked':String(form.primary_color === c.value),
-        'aria-label':c.label, style:`background:${c.value}`, onclick:() => { form.primary_color = c.value; draw(); }})));
+    const swatches = el('div', {class:'swatches', role:'radiogroup', 'aria-label':'Couleur de la boutique'}, data.palette.map(c => {
+      const swatch = el('button', {type:'button', class:`swatch${form.primary_color === c.value ? ' on' : ''}`, role:'radio', 'aria-checked':String(form.primary_color === c.value),
+        'aria-label':c.label, onclick:() => { form.primary_color = c.value; hold('form', true); draw(); }});
+      swatch.style.background = c.value; // un attribut style serait bloqué par la politique de sécurité
+      return swatch;
+    }));
     root.replaceChildren(el('p', {class:'eyebrow'}, 'VOTRE VITRINE'), el('h1', {}, 'Ma boutique'),
       el('p', {class:'intro'}, 'Ce que vos clients voient en ouvrant votre lien.'), preview,
       el('form', {class:'panel shop-form', onsubmit:save},

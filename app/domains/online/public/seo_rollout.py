@@ -4,6 +4,8 @@ Sans variable d'environnement, rien ne change pour aucune boutique.
 
     ONLINE_SEO_BASE_URL       adresse publique dédiée, ex. https://boutique.whatzabi.net
     ONLINE_SEO_SLUGS          boutiques qui reçoivent les pages enrichies (séparées par des virgules)
+    ONLINE_NEW_LOOK_SINCE     date (AAAA-MM-JJ) : les boutiques ouvertes à partir de ce jour ont aussi ces pages,
+                              à l'adresse visitée et cachées de Google
     ONLINE_SEO_INDEXED_SLUGS  parmi elles, celles que Google a le droit d'afficher (vide = aucune)
 
 Sur l'adresse dédiée, tout est caché de Google sauf les boutiques de ONLINE_SEO_INDEXED_SLUGS.
@@ -12,6 +14,7 @@ Les pages cachées restent lisibles par les robots : c'est ainsi qu'ils voient l
 from __future__ import annotations
 
 import os
+from datetime import date, datetime
 from urllib.parse import urlsplit
 
 DEMO_SLUG = "demo-whatzabi"
@@ -32,6 +35,19 @@ def enriched_slugs() -> frozenset[str]:
 
 def is_enriched(slug: str) -> bool:
     return slug.lower() in enriched_slugs()
+
+
+def new_look_since() -> date | None:
+    try:
+        return date.fromisoformat((os.getenv("ONLINE_NEW_LOOK_SINCE") or "").strip())
+    except ValueError:
+        return None
+
+
+def has_new_look(slug: str, created_at: datetime | None) -> bool:
+    """Nouvelle présentation : boutiques choisies une à une, et toutes celles ouvertes depuis la date fixée."""
+    since = new_look_since()
+    return is_enriched(slug) or (since is not None and created_at is not None and created_at.date() >= since)
 
 
 def is_indexable(slug: str) -> bool:

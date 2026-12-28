@@ -97,10 +97,10 @@ def _document(*, store: dict[str, Any], head: str, main: str, chat: str | None, 
 <body class="vitrine" data-store-slug="{slug}" data-currency-label="{label}">
 {demo}<header class="store-header"><div class="header-inner">{logo}<a class="store-name" href="/shop/{slug}">{_e(store.get("display_name") or "Boutique")}</a>
 <form class="search" method="get" action="/shop/{slug}" role="search"><input type="search" name="q" value="{_e(query)}" placeholder="Chercher un produit" aria-label="Chercher un produit"><button type="submit">Chercher</button></form>
-<button id="cart-button" class="cart-button">Panier <span id="cart-count">0</span></button></div></header>
+<button id="cart-button" class="cart-button">Panier <span id="cart-count">0</span></button>{bubble}</div></header>
 <main class="wrap">{main}</main>
 <footer class="store-footer">Boutique propulsée par <strong>Whatzabi</strong>{_credits(main) if demo else ""}</footer>
-{bubble}{_CART_BAR}<div id="toast" class="toast" role="status" hidden></div>
+{_CART_BAR}<div id="toast" class="toast" role="status" hidden></div>
 <script src="/shop/assets/storefront.js?v={ASSET_VERSION}" defer></script><script src="/shop/assets/vitrine.js?v={VITRINE_VERSION}" defer></script>
 </body></html>'''
 

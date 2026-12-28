@@ -25,6 +25,7 @@ _PAYMENT_LABELS = {
     "paid": "Payé",
     "failed": "Paiement échoué",
     "unpaid": "Non payé",
+    "refunded": "Remboursé",
 }
 
 

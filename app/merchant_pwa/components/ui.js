@@ -4,7 +4,7 @@ export function el(tag, attrs = {}, ...children) {
     if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
     else if (value !== undefined && value !== null) node.setAttribute(key, value);
   }
-  node.append(...children.flat().filter(x => x !== null && x !== undefined));
+  node.append(...children.flat(Infinity).filter(x => x !== null && x !== undefined));
   return node;
 }
 const paths = {
@@ -40,11 +40,18 @@ export function orderDate(value) {
   if (Number.isNaN(date.getTime())) return '';
   return new Intl.DateTimeFormat('fr-FR', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}).format(date);
 }
+// « FCFA » partout, comme sur la boutique (le navigateur écrirait « F CFA »).
+export function money(value, currency) {
+  if (['XOF', 'XAF'].includes(currency)) return `${new Intl.NumberFormat('fr-FR', {maximumFractionDigits:0}).format(value)}\u00a0FCFA`;
+  return new Intl.NumberFormat('fr-FR', {style:'currency', currency}).format(value);
+}
+const articles = items => items.slice(0, 2).map(i => `${i.quantity} × ${i.name}`).join(', ') + (items.length > 2 ? ` et ${items.length - 2} autre${items.length > 3 ? 's' : ''}` : '');
 export function orderCards(rows) {
   if (!rows.length) return empty('Aucune commande pour le moment', 'Vos prochaines commandes apparaîtront ici.');
   return el('div', {class:'order-list'}, rows.map(row => el('a', {class:'order-card', href:row.href},
-    el('div', {}, el('strong', {}, row.reference), el('p', {}, row.payment_label),
+    el('div', {}, el('strong', {}, row.customer_name || row.reference), row.items.length ? el('p', {}, articles(row.items)) : null,
+      el('p', {class:'muted'}, row.customer_name ? `${row.reference} · ${row.payment_label}` : row.payment_label),
       row.created_at ? el('p', {class:'muted'}, `Reçue le ${orderDate(row.created_at)}`) : null),
     el('div', {class:'order-total'}, el('span', {class:'pill'}, row.status_label),
-      el('strong', {}, new Intl.NumberFormat('fr-FR', {style:'currency', currency:row.currency}).format(row.total))))));
+      el('strong', {}, money(row.total, row.currency))))));
 }

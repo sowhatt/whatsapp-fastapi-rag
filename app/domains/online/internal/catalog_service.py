@@ -1,7 +1,7 @@
+import unicodedata
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.domains.online.internal.stock_policy import (
@@ -209,6 +209,11 @@ def list_online_catalog(
     ]
 
 
+def _plain(text: str | None) -> str:
+    decomposed = unicodedata.normalize("NFKD", (text or "").replace("œ", "oe").replace("Œ", "oe"))
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
+
+
 def search_online_catalog(
     *,
     merchant_id: int,
@@ -216,13 +221,14 @@ def search_online_catalog(
     db: Session,
     limit: int = 24,
 ) -> list[dict[str, Any]]:
-    normalized = " ".join(query.split()).strip()
-    if not normalized:
+    words = _plain(query).split()
+    if not words:
         return []
 
-    rows = _catalog_query(merchant_id=merchant_id, db=db).filter(
-        func.lower(Product.name).contains(normalized.lower())
-    ).order_by(Product.name).limit(limit).all()
+    # Comparaison sans accents ni majuscules, faite ici : Postgres n'a pas toujours l'extension « unaccent ».
+    names = _catalog_query(merchant_id=merchant_id, db=db).order_by(Product.name).with_entities(Product.id, Product.name)
+    found = [pid for pid, name in names if all(word in _plain(name) for word in words)][:limit]
+    rows = _catalog_query(merchant_id=merchant_id, db=db).filter(Product.id.in_(found)).order_by(Product.name).all()
 
     return [
         _serialize_product(

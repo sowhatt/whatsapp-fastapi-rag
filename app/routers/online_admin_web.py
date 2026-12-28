@@ -66,8 +66,8 @@ button{border:0;border-radius:10px;padding:10px 14px;background:#181818;color:wh
         <button id="notifications-toggle" class="notif-btn" type="button">Notifications <span id="notifications-count" class="notif-count">0</span></button>
         <button id="push-enable" class="secondary" type="button">Activer notifications</button>
       </div>
-      <input id="merchant-id" type="number" min="1" placeholder="Merchant ID">
-      <input id="admin-token" type="password" placeholder="Admin token">
+      <input id="merchant-id" type="number" min="1" placeholder="Numéro du commerçant" aria-label="Numéro du commerçant">
+      <input id="admin-token" type="password" placeholder="Code d’administration" aria-label="Code d’administration">
       <button id="connect">Charger</button>
     </div>
   </div>
@@ -122,7 +122,7 @@ button{border:0;border-radius:10px;padding:10px 14px;background:#181818;color:wh
   }
   function headers(){return {"X-Admin-Token":cfg().token};}
   function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
-  function money(v){return new Intl.NumberFormat("fr-FR").format(Number(v||0))+" XOF";}
+  function money(v){return new Intl.NumberFormat("fr-FR").format(Number(v||0))+" FCFA";}
   async function api(path,opts={}){
     const res=await fetch(path,{...opts,headers:{...(opts.headers||{}),...headers()}});
     if(!res.ok){let d={};try{d=await res.json()}catch{};throw new Error(d.detail||("Erreur "+res.status));}
@@ -236,7 +236,7 @@ button{border:0;border-radius:10px;padding:10px 14px;background:#181818;color:wh
   }
   async function load(){
     const {merchant,token}=cfg();
-    if(!merchant||!token){ordersEl.innerHTML='<div class="empty">Renseignez Merchant ID et Admin token.</div>';return;}
+    if(!merchant||!token){ordersEl.innerHTML='<div class="empty">Renseignez le numéro du commerçant et le code d’administration.</div>';return;}
     localStorage.setItem("wz_online_merchant",merchant);
     const params=new URLSearchParams();
     if(searchInput.value.trim())params.set("q",searchInput.value.trim());
@@ -329,8 +329,8 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 8px
     <h1>Réglages du stock en ligne</h1>
     <div class="auth">
       <a href="/online-admin-ui" style="align-self:center;color:#181818">← Commandes</a>
-      <input id="merchant-id" type="number" min="1" placeholder="Merchant ID">
-      <input id="admin-token" type="password" placeholder="Admin token">
+      <input id="merchant-id" type="number" min="1" placeholder="Numéro du commerçant" aria-label="Numéro du commerçant">
+      <input id="admin-token" type="password" placeholder="Code d’administration" aria-label="Code d’administration">
       <button id="connect" type="button">Charger</button>
     </div>
   </div>
@@ -397,7 +397,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 8px
   }
   function num(id){var v=document.getElementById(id).value.trim();return v===""?null:Number(v);}
   async function load(){
-    var c=cfg();if(!c.merchant||!c.token){say("Renseignez Merchant ID et Admin token.");return;}
+    var c=cfg();if(!c.merchant||!c.token){say("Renseignez le numéro du commerçant et le code d’administration.");return;}
     localStorage.setItem("wz_online_merchant",c.merchant);
     try{settings=await api("/stock-settings");say("");render();}catch(e){say(e.message,"err");}
   }

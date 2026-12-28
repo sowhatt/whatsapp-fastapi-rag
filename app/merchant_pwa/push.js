@@ -15,3 +15,10 @@ export async function enablePush() {
     throw error;
   }
 }
+// Déconnexion : ce téléphone ne doit plus recevoir les commandes de la boutique.
+export async function dropPush() {
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration('/merchant/');
+    await (await registration?.pushManager?.getSubscription())?.unsubscribe();
+  } catch { /* la session est déjà fermée */ }
+}
