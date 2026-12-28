@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS online_notifications (
 """
 
 ONLINE_NOTIFICATIONS_INDEX_SQL = (
+    "ALTER TABLE online_notifications ADD COLUMN IF NOT EXISTS whatsapp_sent_at TIMESTAMP NULL",
+    "ALTER TABLE online_notifications ADD COLUMN IF NOT EXISTS whatsapp_message_id VARCHAR(200) NULL",
     """
     CREATE INDEX IF NOT EXISTS ix_online_notifications_merchant_status_created_at
     ON online_notifications (merchant_id, status, created_at)

@@ -25,18 +25,18 @@ def interval_seconds() -> float | None:
     return max(2.0, value) if value > 0 else None
 
 
-def deliver_once(session_factory=SessionLocal) -> dict:
+def deliver_once(session_factory=SessionLocal, on_new_order=None) -> dict:
     db = session_factory()
     try:
-        return materialize_notification_batch(db=db, limit=50)
+        return materialize_notification_batch(db=db, limit=50, on_new_order=on_new_order)
     finally:
         db.close()
 
 
-async def run_forever(interval: float) -> None:
+async def run_forever(interval: float, on_new_order=None) -> None:
     while True:
         try:
-            await asyncio.to_thread(deliver_once)
+            await asyncio.to_thread(deliver_once, on_new_order=on_new_order)
         except Exception:  # une panne passagère de la base ne doit pas arrêter la boucle
             logger.exception("Livraison des notifications Online interrompue, nouvel essai.")
         await asyncio.sleep(interval)

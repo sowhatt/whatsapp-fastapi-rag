@@ -32,3 +32,5 @@ class OnlineNotification(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="unread")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
     read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    whatsapp_sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    whatsapp_message_id: Mapped[str | None] = mapped_column(String(200), nullable=True)

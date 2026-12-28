@@ -19,6 +19,7 @@ from app.domains.online.internal.stock_settings import (
     _UNSET, read_stock_settings, update_product_stock_settings,
 )
 from app.domains.online.internal.stock_policy import stock_left_by_product
+from app.domains.online.internal.whatsapp_alert import alert_settings, alerts_enabled, update_alert_settings
 from app.models.product import Product
 from app.shared.tenancy.rls import apply_rls_context
 from app.shared.notifications.model import OnlineNotification
@@ -116,7 +117,7 @@ def bootstrap(request: Request, response: Response, ctx: MerchantContext = Depen
                          "currency": ctx.store.currency, "country_code": ctx.store.country_code},
             "capabilities": config["capabilities"], "navigation": config["navigation"],
             "configuration_required": config["configuration_required"],
-            "notifications": {"unread_count": unread_count(ctx)},
+            "notifications": {"unread_count": unread_count(ctx), "whatsapp_available": alerts_enabled()},
             # A browser subscription can only be established on this device by PushManager.
             "pwa": {"push_enabled": web_push_enabled() and "notifications" in config["capabilities"],
                     "push_subscribed": None}}
@@ -279,6 +280,31 @@ async def subscribe(request: Request, ctx: MerchantContext = Depends(merchant_co
     except SubscriptionError as exc:
         raise HTTPException(exc.status_code, exc.message) from None
     return {"active": True}
+
+
+class WhatsappAlertPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    active: bool
+    phone: str | None = None
+
+
+@router.get("/whatsapp-alert")
+def whatsapp_alert(ctx: MerchantContext = Depends(merchant_context)):
+    require_module(ctx, "notifications")
+    return alert_settings(ctx.store)
+
+
+@router.put("/whatsapp-alert")
+def change_whatsapp_alert(payload: WhatsappAlertPayload, ctx: MerchantContext = Depends(merchant_context)):
+    """Le commerçant demande ou arrête lui-même les messages WhatsApp ; arrêter reste toujours possible."""
+    require_module(ctx, "notifications")
+    if payload.active and not alerts_enabled():
+        raise HTTPException(409, "Les messages WhatsApp ne sont pas encore disponibles.")
+    try:
+        return update_alert_settings(store=ctx.store, active=payload.active, phone=payload.phone, db=ctx.db)
+    except ValueError as exc:
+        ctx.db.rollback()
+        raise HTTPException(400, str(exc)) from None
 
 
 STOCK_MODE_LABELS = {"tracked": "Je suis mon stock", "daily": "Quantité du jour", "unlimited": "Sur commande"}

@@ -762,3 +762,5 @@ main:focus {
 .order-detail .panel button { margin:0 10px 10px 0; }
 [hidden] { display:none !important; }
 .network:before { background:#a62b1f; }
+.whatsapp-alert { margin-bottom:26px; }
+.whatsapp-alert > .form-ok, .whatsapp-alert > .form-error { margin-top:14px; }

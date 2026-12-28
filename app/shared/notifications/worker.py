@@ -84,8 +84,12 @@ def materialize_notification_batch(
     limit: int = 20,
     merchant_id: int | None = None,
     event_id: int | None = None,
+    on_new_order=None,
 ) -> dict:
-    """Persist PWA/handoff notifications, then attempt optional Push (never Meta)."""
+    """Persist PWA/handoff notifications, then attempt optional Push.
+
+    `on_new_order(db=, notification=, context=)` : autre canal d'alerte, essayé après le Push.
+    """
     apply_rls_bypass(db, enabled=True)
     now = datetime.utcnow()
 
@@ -117,7 +121,8 @@ def materialize_notification_batch(
             apply_rls_bypass(db, enabled=True)
             payload = _materialized_payload(row)
             # Seule une nouvelle commande sonne : les autres étapes sont des gestes du commerçant lui-même.
-            stage = (((row.payload or {}).get("data") or {}).get("context") or {}).get("stage")
+            context = ((row.payload or {}).get("data") or {}).get("context") or {}
+            stage = context.get("stage")
             rings = stage in (None, "created") and (row.created_at or now) >= now - PUSH_MAX_AGE
             existing = (
                 db.query(OnlineNotification)
@@ -146,7 +151,14 @@ def materialize_notification_batch(
                     .first()
                 )
                 if persisted is not None and rings:
-                    dispatch_web_push_for_notification(db=db, notification=persisted)
+                    try:
+                        dispatch_web_push_for_notification(db=db, notification=persisted)
+                    except Exception:
+                        db.rollback()
+                    if on_new_order is not None:
+                        apply_rls_bypass(db, enabled=True)
+                        on_new_order(db=db, notification=persisted, context=context)
+                        db.commit()  # rend les verrous pris par ce canal
             except Exception:
                 db.rollback()
         except IntegrityError:

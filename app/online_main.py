@@ -12,6 +12,7 @@ from app.domains.core.internal.stock_schema import install_stock_reservation_sch
 from app.domains.online.internal.cart_schema import install_online_cart_schema
 from app.domains.online.internal.order_schema import install_online_order_schema
 from app.domains.online.internal.schema import install_online_schema
+from app.domains.online.internal.whatsapp_alert import send_new_order_alert
 from app.domains.online.public import seo_rollout
 from app.domains.online.public.html_errors import is_shop_page, render_shop_error
 from app.routers.health import router as health_router
@@ -97,7 +98,8 @@ def ensure_online_schema() -> None:
 async def start_notification_delivery() -> None:
     interval = notification_background.interval_seconds()
     if interval is not None:
-        app.state.notification_task = asyncio.create_task(notification_background.run_forever(interval))
+        app.state.notification_task = asyncio.create_task(
+            notification_background.run_forever(interval, on_new_order=send_new_order_alert))
 
 
 @app.on_event("shutdown")

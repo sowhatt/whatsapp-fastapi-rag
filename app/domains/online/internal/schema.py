@@ -74,6 +74,8 @@ ONLINE_SCHEMA_SQL = (
     "ALTER TABLE online_stores ADD COLUMN IF NOT EXISTS latitude VARCHAR(40) NULL",
     "ALTER TABLE online_stores ADD COLUMN IF NOT EXISTS longitude VARCHAR(40) NULL",
     "ALTER TABLE online_stores ADD COLUMN IF NOT EXISTS contact_whatsapp VARCHAR(20) NULL",
+    "ALTER TABLE online_stores ADD COLUMN IF NOT EXISTS alert_whatsapp VARCHAR(20) NULL",
+    "ALTER TABLE online_stores ADD COLUMN IF NOT EXISTS alert_whatsapp_since TIMESTAMP NULL",
     "ALTER TABLE online_stores ADD COLUMN IF NOT EXISTS business_type VARCHAR(30) NOT NULL DEFAULT 'commerce'",
     "ALTER TABLE online_stores ADD COLUMN IF NOT EXISTS capabilities_json TEXT NULL",
     "ALTER TABLE online_stores ADD COLUMN IF NOT EXISTS fulfilment_shop_id INTEGER NULL REFERENCES shops(id)",

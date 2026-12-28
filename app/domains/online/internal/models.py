@@ -46,6 +46,9 @@ class OnlineStore(Base):
 
     # Numéro WhatsApp publié sur la vitrine : opt-in du commerçant, jamais déduit du compte.
     contact_whatsapp: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Numéro privé qui reçoit les commandes sur WhatsApp : rempli seulement avec l'accord du commerçant, daté.
+    alert_whatsapp: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    alert_whatsapp_since: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     # Pont stock Shop -> Online : boutique de préparation, tampon et seuil "dernières unités".
     fulfilment_shop_id: Mapped[int | None] = mapped_column(ForeignKey("shops.id"), nullable=True)
