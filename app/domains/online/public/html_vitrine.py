@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 from app.domains.online.internal.store_service import normalize_store_slug
 from app.domains.online.public import seo_content, seo_rollout
+from app.domains.online.public.demo_credits import CREDITS, LICENSE
 from app.domains.online.public.html_storefront import (
     _CART_BAR, ASSET_VERSION, _availability_state, _badge, _head, _theme_style, _whatsapp_url,
 )
@@ -73,9 +74,17 @@ def _card(store: dict[str, Any], product: dict[str, Any]) -> str:
 <div class="qty-stepper" hidden><button type="button" class="qty-minus" aria-label="Retirer une unité">−</button><span class="qty-value">0</span><button type="button" class="qty-plus" aria-label="Ajouter une unité">+</button></div></div></div></article>'''
 
 
+def _credits() -> str:
+    """La licence des photos de démonstration demande de citer leurs auteurs."""
+    rows = "".join(f'<li><a href="{_e(url)}" rel="noopener nofollow" target="_blank">{_e(name)}</a> : {_e(author)}</li>'
+                   for name, (author, url) in CREDITS.items())
+    return (f'<details class="credits"><summary>Crédits photos</summary><p>Photos recadrées, sous licence '
+            f'<a href="{LICENSE[1]}" rel="noopener nofollow" target="_blank">{LICENSE[0]}</a>.</p><ul>{rows}</ul></details>')
+
+
 def _document(*, store: dict[str, Any], head: str, main: str, chat: str | None, query: str = "") -> str:
     slug = _e(store["slug"])
-    demo = '<p class="demo-strip">Boutique de démonstration : produits, prix et images sont fictifs.</p>' if seo_rollout.is_demo(str(store["slug"])) else ""
+    demo = '<p class="demo-strip">Boutique de démonstration : produits et prix fictifs, photos d’illustration.</p>' if seo_rollout.is_demo(str(store["slug"])) else ""
     bubble = f'<a class="wa-float" href="{_e(chat)}" rel="noopener" target="_blank" aria-label="Écrire à la boutique sur WhatsApp">{_WHATSAPP_ICON.format(30)}</a>' if chat else ""
     label = _e(seo_content.currency_label(store.get("currency") or "XOF"))
     logo = f'<img class="store-logo" src="{_e(store["logo_url"])}" alt="">' if store.get("logo_url") else ""
@@ -87,7 +96,7 @@ def _document(*, store: dict[str, Any], head: str, main: str, chat: str | None, 
 <form class="search" method="get" action="/shop/{slug}" role="search"><input type="search" name="q" value="{_e(query)}" placeholder="Chercher un produit" aria-label="Chercher un produit"><button type="submit">Chercher</button></form>
 <button id="cart-button" class="cart-button">Panier <span id="cart-count">0</span></button></div></header>
 <main class="wrap">{main}</main>
-<footer class="store-footer">Boutique propulsée par <strong>Whatzabi</strong></footer>
+<footer class="store-footer">Boutique propulsée par <strong>Whatzabi</strong>{_credits() if demo else ""}</footer>
 {bubble}{_CART_BAR}<div id="toast" class="toast" role="status" hidden></div>
 <script src="/shop/assets/storefront.js?v={ASSET_VERSION}" defer></script><script src="/shop/assets/vitrine.js?v={VITRINE_VERSION}" defer></script>
 </body></html>'''

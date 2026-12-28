@@ -1,5 +1,6 @@
 """Référencement progressif : la boutique pilote change, les autres restent identiques."""
 import json
+from html import escape
 import re
 
 import pytest
@@ -15,10 +16,11 @@ from app.domains.online.internal.store_service import get_or_create_store, updat
 from app.domains.online.public import seo_content
 from app.domains.online.public.html_storefront import render_store_page
 from app.domains.online.public.html_vitrine import render_vitrine, render_vitrine_product
+from app.domains.online.public.demo_credits import CREDITS
 from app.models.merchant import Merchant
 from app.models.product import Product
 from app.online_main import app
-from scripts.online_demo_seed import DEMO_SLUG, seed_demo
+from scripts.online_demo_seed import DEMO_SLUG, IMAGES, seed_demo
 
 SEO, OLD = "boutique.example.com", "ancien.example.com"
 REAL = "/shop/chez-awa"
@@ -115,8 +117,8 @@ def test_enriched_product_page(client, rollout):
     product, trail = _json_ld(html)["@graph"]
     assert product["offers"]["price"] == "19500" and product["category"] == "Épicerie"
     assert product["offers"]["seller"]["address"]["addressLocality"] == "Cotonou"
-    assert product["image"] == [f"https://{SEO}/shop/assets/demo/{n}.svg" for n in ("riz", "riz-2", "riz-3")]
-    assert "Voir la photo 3" in html and "Prix pour 1 sac" in html and "Acheter maintenant" in html
+    assert product["image"] == [f"https://{SEO}/shop/assets/demo/{n}.jpg" for n in ("riz", "riz-grains")]
+    assert "Voir la photo 2" in html and "Prix pour 1 sac" in html and "Acheter maintenant" in html
     assert trail["itemListElement"][0]["item"] == f"https://{SEO}{DEMO}"
     assert "À la livraison ou au retrait" in html and f'{DEMO}/p/pain-de-mie' in html
     assert html.count("<h1>") == 1
@@ -166,9 +168,12 @@ def test_vitrine_search_and_demo_images(client, rollout):
     html = _get(client, f"{DEMO}?q=riz").text
     assert "1 produit pour « riz »" in html and "Pain de mie" not in html
     assert "/rayon/boissons" in html  # les rayons restent accessibles
-    for name in ("riz", "huile", "bissap", "pain", "couture"):
-        assert _get(client, f"/shop/assets/demo/{name}.svg").headers["content-type"].startswith("image/svg+xml")
-    assert client.get("/shop/assets/demo/autre.svg").status_code == 404
+    for name, (author, url) in CREDITS.items():  # chaque photo existe et son auteur est cité
+        assert _get(client, f"/shop/assets/demo/{name}.jpg").headers["content-type"] == "image/jpeg"
+        assert escape(author, quote=True) in html and url in html
+    used = {name for names in IMAGES.values() for name in names}
+    assert used == set(CREDITS)
+    assert client.get("/shop/assets/demo/autre.jpg").status_code == 404
 
 
 def test_vitrine_without_photo_or_number_stays_clean():

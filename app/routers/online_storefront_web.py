@@ -150,15 +150,15 @@ def online_vitrine_js():
     return Response(content=VITRINE_JS, media_type="application/javascript", headers={"Cache-Control": "public, max-age=3600"})
 
 
-_DEMO_IMAGES = {path.stem: path for path in (Path(__file__).parents[1] / "domains/online/public/demo_images").glob("*.svg")}
+_DEMO_IMAGES = {path.stem: path for path in (Path(__file__).parents[1] / "domains/online/public/demo_images").glob("*.jpg")}
 
 
-@router.get("/shop/assets/demo/{name}.svg")
+@router.get("/shop/assets/demo/{name}.jpg")
 def online_demo_image(name: str):
-    """Illustrations de la boutique de démonstration (dessinées pour elle, aucune marque)."""
+    """Photos libres de la boutique de démonstration (auteurs dans demo_credits)."""
     if name not in _DEMO_IMAGES:
         raise HTTPException(404)
-    return Response(content=_DEMO_IMAGES[name].read_bytes(), media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=3600"})
+    return Response(content=_DEMO_IMAGES[name].read_bytes(), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
 
 
 @router.get("/shop/assets/storefront.js")

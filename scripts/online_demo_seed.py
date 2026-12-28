@@ -40,8 +40,8 @@ DESCRIPTIONS = {
 }
 
 IMAGES = {
-    "Riz parfumé 25 kg": ("riz", "riz-2", "riz-3"), "Huile végétale 5 L": ("huile",),
-    "Jus de bissap 1 L": ("bissap",), "Pain de mie": ("pain",), "Couture sur mesure": ("couture",),
+    "Riz parfumé 25 kg": ("riz", "riz-grains"), "Huile végétale 5 L": ("huile",),
+    "Jus de bissap 1 L": ("bissap", "bissap-2"), "Pain de mie": ("pain", "pain-2"), "Couture sur mesure": ("couture",),
 }
 
 UNITS = {"Riz parfumé 25 kg": "Sac", "Huile végétale 5 L": "Bidon", "Jus de bissap 1 L": "Bouteille", "Pain de mie": "Paquet"}
@@ -116,11 +116,19 @@ def seed_demo(db: Session, *, number: str = DEMO_NUMBER) -> dict:
             merchant_id=merchant.id, product_id=product.id, db=db, description=DESCRIPTIONS[name])
         publication.display_order = len(published)
         db.commit()
-        if not db.query(OnlineProductImage).filter(OnlineProductImage.merchant_id == merchant.id,
-                                                   OnlineProductImage.product_id == product.id).first():
-            for position, image in enumerate(IMAGES[name]):
+        wanted = [f"/shop/assets/demo/{image}.jpg" for image in IMAGES[name]]
+        current = db.query(OnlineProductImage).filter(
+            OnlineProductImage.merchant_id == merchant.id, OnlineProductImage.product_id == product.id,
+        ).order_by(OnlineProductImage.position, OnlineProductImage.id).all()
+        # Une photo envoyée à la main n'est jamais remplacée.
+        if all(row.image_url.startswith("/shop/assets/demo/") for row in current) and {
+                row.image_url for row in current} != set(wanted):
+            for row in current:
+                db.delete(row)
+            db.commit()
+            for position, image in enumerate(wanted):
                 add_product_image(merchant_id=merchant.id, product_id=product.id, db=db, is_primary=position == 0,
-                                  image_url=f"/shop/assets/demo/{image}.svg")
+                                  image_url=image)
         update_product_stock_settings(
             merchant_id=merchant.id, product_id=product.id, db=db,
             stock_mode=mode, daily_quantity=daily)

@@ -1,6 +1,6 @@
 """Habillage des boutiques enrichies, chargé après storefront.css (jamais par les autres boutiques)."""
 
-VITRINE_VERSION = "20261228"
+VITRINE_VERSION = "20261228c"
 
 VITRINE_CSS = r'''
 body.vitrine{--ink:#1d1a17;--soft:#6a635b;--line:#e6e1da;--deep:color-mix(in srgb,var(--brand) 58%,#160f0a);background:#fff;color:var(--ink);line-height:1.5}
@@ -45,6 +45,7 @@ body.vitrine{--ink:#1d1a17;--soft:#6a635b;--line:#e6e1da;--deep:color-mix(in srg
 .more h2{font-size:1.5rem;margin:0 0 18px}
 .wa-float{position:fixed;right:20px;bottom:20px;z-index:19;display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:#15703a;color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 .vitrine .store-footer{color:var(--soft);border-top:1px solid var(--line)}
+.credits{margin:14px auto 0;max-width:520px}.credits summary{cursor:pointer;min-height:32px}.credits ul{list-style:none;padding:0;margin:0;line-height:1.9}.credits a{color:inherit}
 @media(max-width:900px){.front{grid-template-columns:1fr}.front-photos{order:-1;min-height:0;height:min(62vw,380px)}.front-text{padding:28px 24px 30px}.product{grid-template-columns:1fr;gap:22px}.buy{align-self:start}}
 @media(max-width:640px){.vitrine .header-inner{flex-wrap:wrap;gap:10px;padding:10px 16px}.vitrine .cart-button{margin-left:auto}.search{order:3;flex:1 0 100%;width:100%;min-width:0;max-width:none}.wrap{padding:0 16px 40px}.front{margin:14px 0 20px;border-radius:16px}.actions .btn{flex:1 1 auto}.shelf nav{flex-basis:100%;margin:0 -16px;padding:3px 16px}.tools{width:100%;justify-content:space-between}.vitrine .catalog-grid{gap:26px 12px}.vitrine .product-meta{flex-direction:column;align-items:flex-start;gap:6px}.wa-float{right:14px;bottom:86px}}
 @media(prefers-reduced-motion:reduce){.vitrine .product-image img{transition:none}.vitrine .product-card:hover .product-image img{transform:none}}

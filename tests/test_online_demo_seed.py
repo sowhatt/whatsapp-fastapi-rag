@@ -51,3 +51,17 @@ def test_apercu_sans_apply_n_ecrit_rien(capsys):
     from scripts.online_demo_seed import main
     assert main([]) == 0
     assert "Aperçu seulement" in capsys.readouterr().out
+
+
+def test_seed_remplace_les_anciennes_images_mais_pas_une_vraie_photo(db):
+    from app.domains.online.internal.catalog_models import OnlineProductImage
+    seed_demo(db)
+    riz, pain = (db.query(Product).filter(Product.name == name).one() for name in ("Riz parfumé 25 kg", "Pain de mie"))
+    db.query(OnlineProductImage).delete()
+    db.add(OnlineProductImage(merchant_id=riz.merchant_id, product_id=riz.id, image_url="/shop/assets/demo/riz.svg", is_primary=True))
+    db.add(OnlineProductImage(merchant_id=pain.merchant_id, product_id=pain.id, image_url="/shop/media/vraie.jpg", is_primary=True))
+    db.commit()
+    seed_demo(db)
+    urls = lambda product: [row.image_url for row in db.query(OnlineProductImage).filter_by(product_id=product.id).order_by(OnlineProductImage.id)]
+    assert urls(riz) == ["/shop/assets/demo/riz.jpg", "/shop/assets/demo/riz-grains.jpg"]
+    assert urls(pain) == ["/shop/media/vraie.jpg"]
