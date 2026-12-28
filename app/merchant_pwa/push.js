@@ -9,5 +9,9 @@ export async function enablePush() {
   const key = config.public_key.replace(/-/g, '+').replace(/_/g, '/');
   const applicationServerKey = Uint8Array.from(atob(key + '='.repeat((4-key.length%4)%4)), c => c.charCodeAt(0));
   const subscription = await registration.pushManager.getSubscription() || await registration.pushManager.subscribe({userVisibleOnly:true, applicationServerKey});
-  await api('/push-subscriptions', {method:'POST', body:JSON.stringify({endpoint:subscription.endpoint, keys:subscription.toJSON().keys})});
+  try { await api('/push-subscriptions', {method:'POST', body:JSON.stringify({endpoint:subscription.endpoint, keys:subscription.toJSON().keys})}); }
+  catch (error) {
+    if (error.status === 422) throw new Error('Les notifications de ce téléphone n’ont pas pu être enregistrées. Prévenez Whatzabi.');
+    throw error;
+  }
 }

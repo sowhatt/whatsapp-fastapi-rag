@@ -3,6 +3,10 @@
 The caller must supply a verified backend tenant. SSRF policy remains owned by
 push_endpoint; this module neither changes its rules nor sends a notification.
 """
+import logging
+import re
+from urllib.parse import urlsplit
+
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -14,6 +18,17 @@ from app.shared.notifications.push_endpoint import (
 )
 from app.shared.notifications.push_model import WebPushSubscription
 from app.shared.tenancy.rls import apply_rls_context
+
+logger = logging.getLogger("uvicorn.error")
+
+
+def endpoint_host(endpoint: str) -> str:
+    """Nom du service de notifications seulement : jamais l'adresse complète, qui est un secret."""
+    try:
+        host = urlsplit(endpoint).hostname or ""
+    except ValueError:
+        host = ""
+    return host if re.fullmatch(r"[a-z0-9.-]{1,253}", host) else "illisible"
 
 
 class SubscriptionError(Exception):
@@ -59,6 +74,7 @@ def save_subscription(
             "policy_unavailable", 503, "Configuration Web Push indisponible."
         ) from None
     except InvalidPushEndpoint:
+        logger.warning("Notifications refusées pour le service %s", endpoint_host(payload.endpoint))
         raise SubscriptionError(
             "invalid_endpoint", 422, "Souscription Web Push invalide."
         ) from None

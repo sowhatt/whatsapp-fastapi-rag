@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from typing import Any
 
@@ -17,6 +18,12 @@ from .push_endpoint import (
     allowed_host_suffixes,
     validate_push_endpoint,
 )
+
+from .subscription_service import endpoint_host
+
+logger = logging.getLogger("uvicorn.error")
+# Un téléphone éteint ou sans réseau reçoit l'alerte s'il revient dans l'heure.
+PUSH_TTL_SECONDS = 3600
 
 
 def web_push_enabled() -> bool:
@@ -55,6 +62,8 @@ def _send(subscription_info: dict, payload: dict) -> Any:
             },
             requests_session=session,
             timeout=10,
+            ttl=PUSH_TTL_SECONDS,
+            headers={"Urgency": "high"},
         )
 
 
@@ -105,6 +114,7 @@ def dispatch_web_push_for_notification(
             )
             attempted += 1
             sent += 1
+            logger.info("Notification remise à %s", endpoint_host(subscription.endpoint))
         except PushPolicyUnavailable:
             # Also handle policy loss during revalidation/transport preflight.
             # This is neither a delivery attempt nor an invalid subscription.
@@ -113,7 +123,10 @@ def dispatch_web_push_for_notification(
             subscription.is_active = False
             disabled = True
             failed += 1
-        except Exception:
+        except Exception as exc:
+            response = getattr(exc, "response", None)
+            logger.warning("Notification non remise par %s : %s %s", endpoint_host(subscription.endpoint),
+                           type(exc).__name__, getattr(response, "status_code", ""))
             attempted += 1
             failed += 1
 
