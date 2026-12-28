@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -18,6 +20,7 @@ from app.routers.merchant_api import router as merchant_api_router
 from app.routers.merchant_login import router as merchant_login_router
 from app.merchant.session_models import install_merchant_session_schema
 from app.security import require_admin_token
+from app.shared.notifications import background as notification_background
 from app.shared.notifications.schema import install_online_notifications_schema
 from app.shared.notifications.push_schema import install_web_push_schema
 from app.shared.outbox.schema import install_outbox_schema
@@ -65,6 +68,21 @@ def ensure_online_schema() -> None:
         install_online_order_schema(connection)
         install_stock_reservation_schema(connection)
         install_merchant_session_schema(connection)
+
+
+@app.on_event("startup")
+async def start_notification_delivery() -> None:
+    interval = notification_background.interval_seconds()
+    if interval is not None:
+        app.state.notification_task = asyncio.create_task(notification_background.run_forever(interval))
+
+
+@app.on_event("shutdown")
+async def stop_notification_delivery() -> None:
+    task = getattr(app.state, "notification_task", None)
+    if task is not None:
+        task.cancel()
+
 
 app.add_middleware(
     CORSMiddleware,

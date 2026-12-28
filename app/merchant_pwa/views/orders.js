@@ -25,6 +25,11 @@ export function orders(data, page, detail) {
     const order = data.items[0];
     return el('section', {}, el('a', {href:'/merchant/orders', class:'back'}, '← Toutes les commandes'),
       el('h1', {}, order.reference), orderCards([order]),
+      order.customer ? el('section', {class:'panel'}, el('h2', {}, 'Client et remise'),
+        el('p', {}, el('strong', {}, order.customer.name)),
+        el('p', {}, el('a', {href:`tel:${order.customer.phone.replace(/[^+0-9]/g, '')}`}, order.customer.phone)),
+        el('p', {}, order.delivery.address ? `${order.delivery.label} : ${order.delivery.address}` : order.delivery.label),
+        order.notes ? el('p', {}, `Note du client : ${order.notes}`) : null) : null,
       el('section', {class:'panel'}, el('h2', {}, 'Articles de la commande'),
         order.items.length ? el('ul', {}, order.items.map(i => el('li', {}, `${i.quantity} × ${i.name}`))) : empty('Aucun article', 'Le détail des articles n’est pas disponible.')),
       order.whatsapp_url ? el('a', {href:order.whatsapp_url, class:'primary', target:'_blank', rel:'noopener noreferrer'}, 'Contacter le client sur WhatsApp') : null,

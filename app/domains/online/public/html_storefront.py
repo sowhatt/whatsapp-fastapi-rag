@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import quote
 
 # Change à chaque évolution du CSS/JS de la vitrine : contourne le cache navigateur (1 h).
-ASSET_VERSION = "20261228b"
+ASSET_VERSION = "20261228c"
 _HEX_COLOR = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
 

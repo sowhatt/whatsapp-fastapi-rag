@@ -1,11 +1,21 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from html import escape
 from typing import Any
 
 
 def _money(value: int, currency: str) -> str:
     return f"{int(value):,}".replace(",", " ") + f" {currency}"
+
+
+def _local_date(value: Any) -> str:
+    """Date enregistrée en UTC, affichée à l'heure du Bénin (UTC+1, sans heure d'été)."""
+    try:
+        moment = datetime.fromisoformat(str(value)).replace(tzinfo=None) + timedelta(hours=1)
+    except ValueError:
+        return ""
+    return moment.strftime("%d/%m/%Y à %H:%M")
 
 
 def render_order_tracking_page(
@@ -76,7 +86,7 @@ def render_order_tracking_page(
       </div>
       <div class="tracking-box">
         <small>Créée le</small>
-        {escape(str(order.get("created_at") or ""))}
+        {_local_date(order.get("created_at"))}
       </div>
     </div>
 

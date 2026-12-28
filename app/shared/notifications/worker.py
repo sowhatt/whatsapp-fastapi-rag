@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import quote
 
 from sqlalchemy import or_
@@ -14,9 +14,18 @@ from app.shared.tenancy.rls import apply_rls_bypass
 from .model import OnlineNotification
 from .web_push import dispatch_web_push_for_notification
 
+# Au-delà, l'événement reste visible dans l'espace commerçant mais ne fait plus sonner le téléphone.
+PUSH_MAX_AGE = timedelta(hours=1)
+
 
 def whatsapp_handoff_url(*, recipient: str, message: str) -> str:
-    digits = "".join(ch for ch in str(recipient) if ch.isdigit())
+    raw = str(recipient).strip()
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    if raw.startswith("00"):
+        digits = digits[2:]
+    elif not raw.startswith("+") and len(digits) == 10 and digits.startswith("01"):
+        # Numéro béninois saisi sans indicatif : wa.me exige le format international.
+        digits = "229" + digits
     if len(digits) < 8:
         raise ValueError("Destinataire WhatsApp invalide pour handoff.")
     return f"https://wa.me/{digits}?text={quote(str(message), safe='')}"
@@ -106,6 +115,9 @@ def materialize_notification_batch(
         try:
             apply_rls_bypass(db, enabled=True)
             payload = _materialized_payload(row)
+            # Seule une nouvelle commande sonne : les autres étapes sont des gestes du commerçant lui-même.
+            stage = (((row.payload or {}).get("data") or {}).get("context") or {}).get("stage")
+            rings = stage in (None, "created") and (row.created_at or now) >= now - PUSH_MAX_AGE
             existing = (
                 db.query(OnlineNotification)
                 .filter(OnlineNotification.source_event_id == row.event_id)
@@ -132,7 +144,7 @@ def materialize_notification_batch(
                     .filter(OnlineNotification.source_event_id == row.event_id)
                     .first()
                 )
-                if persisted is not None:
+                if persisted is not None and rings:
                     dispatch_web_push_for_notification(db=db, notification=persisted)
             except Exception:
                 db.rollback()

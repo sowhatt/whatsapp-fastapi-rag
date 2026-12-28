@@ -42,12 +42,12 @@ export function catalogView(initial) {
         el('strong', {}, item.name), el('span', {class:'muted'}, `${money(item.price, item.currency)} · ${item.stock_mode_label}`)), toggle), detail);
   }
   function draw() {
-    root.replaceChildren(el('p', {class:'eyebrow'}, 'VOTRE BOUTIQUE EN LIGNE'), el('h1', {}, 'Mes produits'),
+    root.replaceChildren(...[el('p', {class:'eyebrow'}, 'VOTRE BOUTIQUE EN LIGNE'), el('h1', {}, 'Mes produits'),
       el('p', {class:'intro'}, `${data.published_count} produit(s) en ligne sur ${data.total_count}.`),
       el('div', {class:'catalog-actions'}, el('button', {type:'button', class:'primary',
         onclick:() => act(async () => { const res = await api('/catalog/publish-all', {method:'POST', body:'{}'}); return res; })}, 'Tout publier')),
       message ? el('p', {role:'alert', class:'form-error'}, message) : null,
-      data.items.length ? el('ul', {class:'catalog-list'}, data.items.map(row)) : empty('Aucun produit', 'Ajoutez vos produits dans Whatzabi Shop, ils apparaîtront ici.'));
+      data.items.length ? el('ul', {class:'catalog-list'}, data.items.map(row)) : empty('Aucun produit', 'Ajoutez vos produits dans Whatzabi Shop, ils apparaîtront ici.')].filter(Boolean));
   }
   draw();
   return root;

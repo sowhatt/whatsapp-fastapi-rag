@@ -42,6 +42,7 @@ def render_order_notification(
     tracking_url_path: str | None = None,
 ) -> str:
     amount = f"{int(total_amount):,}".replace(",", " ")
+    currency = "FCFA" if currency == "XOF" else currency
     delivery = "livraison" if delivery_mode == "delivery" else "retrait"
 
     if recipient_role == "merchant":
@@ -60,7 +61,7 @@ def render_order_notification(
             ),
             "completed": (
                 f"Commande {reference} terminée. "
-                f"Paiement : {payment_status}."
+                f"{'Payée' if payment_status == 'paid' else 'Reste à encaisser'}."
             ),
         }
     else:

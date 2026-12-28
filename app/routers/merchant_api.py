@@ -133,6 +133,11 @@ def orders(limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0),
                              if not (needs_revalidation and s == "confirmed")]
         detail["payment_actions"] = ([{"status": "paid", "label": "Marquer comme payée"}]
                                       if row["payment_status"] in PAYABLE and payment_action_due(row["status"], row["payment_status"]) else [])
+        # Coordonnées de l'acheteur : seulement sur la fiche d'une commande, jamais dans les listes.
+        detail["customer"] = {"name": row["customer_name"], "phone": row["customer_phone"]}
+        detail["delivery"] = {"label": "Livraison" if row["delivery_mode"] == "delivery" else "Retrait en boutique",
+                              "address": row["delivery_address"] if row["delivery_mode"] == "delivery" else None}
+        detail["notes"] = row["notes"]
         try:
             detail["whatsapp_url"] = whatsapp_handoff_url(
                 recipient=row["customer_phone"], message=f'Bonjour, à propos de votre commande {row["reference"]}.')

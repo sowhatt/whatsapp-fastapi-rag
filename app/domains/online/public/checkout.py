@@ -19,6 +19,7 @@ from app.domains.online.internal.store_service import get_public_store, get_stor
 from app.domains.online.public.order_tracking import order_next_step, order_status_label, payment_status_label
 from app.models.product import Product
 from app.shared.events import CommerceEvents, DomainEvent
+from app.shared.notifications.worker import whatsapp_handoff_url
 from app.shared.outbox import enqueue_domain_event
 from app.shared.tenancy.rls import apply_rls_context
 from app.domains.core.public.stock import reserve_stock
@@ -45,6 +46,23 @@ def _checkout_result(order: OnlineOrder, *, replay: bool = False) -> dict[str, A
         "reservation_minutes": order_reservation_minutes(),
         "idempotent_replay": replay,
     }
+
+
+def _merchant_whatsapp_url(store, order: OnlineOrder) -> str | None:
+    """Lien qui ouvre WhatsApp chez l'acheteur avec sa commande déjà rédigée pour le commerçant."""
+    if not store.contact_whatsapp:
+        return None
+    total = f"{order.total_amount:,}".replace(",", " ")
+    remise = "livraison" if order.delivery_mode == "delivery" else "retrait en boutique"
+    try:
+        return whatsapp_handoff_url(
+            recipient=store.contact_whatsapp,
+            message=(f"Bonjour {store.display_name}, je viens de passer la commande {order.reference} "
+                     f"({total} {'FCFA' if order.currency == 'XOF' else order.currency}, {remise}). "
+                     f"Je suis {order.customer_name}."),
+        )
+    except ValueError:
+        return None
 
 
 def checkout_cart(
@@ -101,7 +119,7 @@ def checkout_cart(
             .first()
         )
         if existing is not None:
-            return _checkout_result(existing, replay=True)
+            return {**_checkout_result(existing, replay=True), "merchant_whatsapp_url": _merchant_whatsapp_url(store, existing)}
         raise ValueError("Panier converti sans commande associée.")
 
     if cart.status != "active":
@@ -255,7 +273,7 @@ def checkout_cart(
     db.commit()
     db.refresh(order)
 
-    return _checkout_result(order)
+    return {**_checkout_result(order), "merchant_whatsapp_url": _merchant_whatsapp_url(store, order)}
 
 
 def read_public_order(
