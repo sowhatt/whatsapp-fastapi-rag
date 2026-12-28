@@ -1,10 +1,11 @@
 """Session-bound BFF: minimal projections, explicit tenant filters and RLS."""
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict
 
-from app.merchant.identity import MerchantContext, merchant_context
+from app.merchant.identity import MerchantContext, is_secure, merchant_context
+from app.merchant.session_service import COOKIE_NAME, extend_session
 from app.merchant.verticals import configuration
 from app.domains.online.internal.order_service import get_order, list_orders, order_summary, revalidate_order_reservations, update_order_status
 from app.domains.online.internal.payment_service import update_payment_status
@@ -16,6 +17,7 @@ from app.domains.online.internal.stock_settings import (
     _UNSET, read_stock_settings, update_product_stock_settings,
 )
 from app.models.product import Product
+from app.shared.tenancy.rls import apply_rls_context
 from app.shared.notifications.model import OnlineNotification
 from app.shared.notifications.web_push import web_push_enabled, web_push_public_key
 from app.shared.notifications.worker import whatsapp_handoff_url
@@ -80,7 +82,14 @@ def order_projection(row):
 
 
 @router.get("/bootstrap")
-def bootstrap(ctx: MerchantContext = Depends(merchant_context)):
+def bootstrap(request: Request, response: Response, ctx: MerchantContext = Depends(merchant_context)):
+    secret = request.cookies.get(COOKIE_NAME)
+    remaining = extend_session(secret=secret, db=ctx.db)
+    if remaining is not None:
+        response.set_cookie(COOKIE_NAME, secret, max_age=int(remaining.total_seconds()), httponly=True,
+                            secure=is_secure(request), samesite="lax", path="/")
+        # Le commit de la prolongation a clos la transaction : on rétablit l'isolation du commerçant.
+        apply_rls_context(ctx.db, merchant_id=ctx.identity.merchant_id)
     config = configuration(ctx.store)
     name = ctx.store.display_name
     return {"merchant": {"display_name": name, "logo_url": None,

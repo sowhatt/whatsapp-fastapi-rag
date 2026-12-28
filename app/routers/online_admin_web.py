@@ -59,6 +59,7 @@ button{border:0;border-radius:10px;padding:10px 14px;background:#181818;color:wh
 <div class="shell">
   <div class="top">
     <h1>Whatzabi Online — Commandes</h1>
+    <a href="/online-admin-boutiques" style="color:#181818">Boutiques</a>
     <a href="/online-admin-settings" style="color:#181818">Réglages du stock</a>
     <div class="auth">
       <div class="notif-wrap">
@@ -433,3 +434,126 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 8px
 @router.get("/online-admin-settings", response_class=HTMLResponse)
 def online_admin_settings_ui():
     return HTMLResponse(SETTINGS_PAGE)
+
+
+SHOPS_PAGE = r"""
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Whatzabi Online — Boutiques</title>
+<style>
+:root{font-family:Inter,system-ui,sans-serif;color:#123f35;background:#f4f6f1}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0}.shell{max-width:680px;margin:auto;padding:24px 16px 60px}
+h1{font-size:1.5rem;margin:0 0 6px}h2{font-size:1.15rem;margin:0}.hint{color:#55675f;margin:0 0 18px;line-height:1.5}
+nav{display:flex;gap:16px;margin-bottom:18px}a{color:#123f35}
+.panel{background:#fff;border:1px solid #dce3dc;border-radius:16px;padding:18px;margin:14px 0}
+label{display:block;font-weight:700;margin-bottom:6px}label+input{margin-bottom:14px}
+input{width:100%;min-height:48px;padding:10px 12px;border:1px solid #c5d0c7;border-radius:10px;background:#fff;font:inherit}
+button,.button{display:inline-flex;align-items:center;justify-content:center;min-height:48px;border:0;border-radius:10px;padding:10px 16px;background:#123f35;color:#fff;font:inherit;font-weight:700;cursor:pointer;text-decoration:none}
+button.secondary,.button.secondary{background:#e8eee6;color:#123f35}button.danger{background:#fff;color:#a62b1f;border:1px solid #dfb4ae}button:disabled{opacity:.5}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}.head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.pill{border-radius:999px;padding:4px 10px;font-size:.85rem;font-weight:700;background:#eceeea;color:#4a5a53;white-space:nowrap}.pill.on{background:#dff1e4;color:#176337}
+.meta{color:#55675f;margin:6px 0 0;line-height:1.5}.note{border-radius:12px;padding:12px;margin:14px 0 0;line-height:1.5;background:#fff4d6;color:#6b4800}
+.note.ok{background:#e8f5ec;color:#176337}.note.err{background:#fdecea;color:#a62b1f}.link{margin-top:14px}
+</style>
+</head>
+<body>
+<main class="shell">
+  <nav><a href="/online-admin-ui">Commandes</a><a href="/online-admin-settings">Réglages du stock</a></nav>
+  <h1>Boutiques en ligne</h1>
+  <p class="hint">Ouvrez la boutique d’un commerçant, puis envoyez-lui son lien de connexion. Le commerçant doit déjà utiliser Whatzabi Shop.</p>
+  <form id="search" class="panel">
+    <label for="code">Code d’administration</label>
+    <input id="code" type="password" autocomplete="current-password" required>
+    <label for="q">Nom du commerce ou numéro WhatsApp</label>
+    <input id="q" type="search" minlength="2" maxlength="60" required>
+    <button type="submit">Chercher</button>
+  </form>
+  <div id="message" role="status"></div>
+  <div id="results"></div>
+</main>
+<script>
+(function(){
+  var results=document.getElementById("results"),message=document.getElementById("message");
+  function el(tag,attrs,children){
+    var node=document.createElement(tag);
+    Object.keys(attrs||{}).forEach(function(k){if(k==="onclick")node.addEventListener("click",attrs[k]);else node.setAttribute(k,attrs[k]);});
+    [].concat(children||[]).forEach(function(c){if(c)node.append(c);});
+    return node;
+  }
+  function note(text,kind){return el("p",{"class":"note "+(kind||"")},text);}
+  function say(text,kind){message.replaceChildren.apply(message,text?[note(text,kind)]:[]);}
+  async function api(path,method,body){
+    var response=await fetch("/online-admin"+path,{method:method||"GET",headers:{"X-Admin-Token":document.getElementById("code").value.trim(),"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
+    var data=null;try{data=await response.json();}catch(_){}
+    if(response.status===403)throw new Error("Code d’administration incorrect.");
+    if(!response.ok)throw new Error(data&&typeof data.detail==="string"?data.detail:"Erreur "+response.status+". Réessayez.");
+    return data;
+  }
+  function action(label,kind,task,feedback){
+    return el("button",{type:"button","class":kind,onclick:async function(event){
+      var button=event.currentTarget;button.disabled=true;
+      try{await task();}catch(error){feedback.replaceChildren(note(error.message,"err"));}
+      finally{button.disabled=false;}
+    }},label);
+  }
+  function card(m){
+    var box=el("section",{"class":"panel"}),feedback=el("div",{"aria-live":"polite"}),store=m.online_store;
+    var name=m.shop_name||"Commerce sans nom",base="/merchants/"+m.merchant_id;
+    function redraw(){box.replaceWith(card(m));}
+    box.append(el("div",{"class":"head"},[el("h2",{},store?store.display_name:name),
+      el("span",{"class":"pill"+(store&&store.is_active?" on":"")},!store?"Pas de boutique en ligne":store.is_active?"En ligne":"Hors ligne")]));
+    box.append(el("p",{"class":"meta"},"Numéro : "+m.phone_hint));
+    if(!m.access_allowed)box.append(note("L’abonnement de ce commerçant n’est pas actif : son lien de connexion ne fonctionnera pas."));
+    if(!store){
+      var input=el("input",{id:"name-"+m.merchant_id,maxlength:"150"});input.value=name==="Commerce sans nom"?"":name;
+      box.append(el("div",{"class":"link"},[el("label",{"for":input.id},"Nom affiché aux clients"),input]));
+      box.append(el("div",{"class":"row"},[action("Ouvrir la boutique","",async function(){
+        var value=input.value.trim();if(value.length<3)throw new Error("Écrivez un nom d’au moins 3 caractères.");
+        m.online_store=await api(base+"/store","POST",{display_name:value,slug:value});redraw();
+      },feedback)]));
+    }else{
+      box.append(el("p",{"class":"meta"},[store.is_active?el("a",{href:"/shop/"+encodeURIComponent(store.slug),target:"_blank",rel:"noopener"},"Voir la boutique"):"Les clients ne peuvent plus voir cette boutique."]));
+      if(m.shops.filter(function(s){return s.active;}).length>1)box.append(el("p",{"class":"note"},["Ce commerçant a plusieurs points de vente. Vérifiez dans les ",el("a",{href:"/online-admin-settings",onclick:function(){localStorage.setItem("wz_online_merchant",m.merchant_id);}},"réglages du stock")," celui qui prépare les commandes."]));
+      box.append(el("div",{"class":"row"},[
+        action("Créer son lien de connexion","",async function(){
+          var link=await api(base+"/login-link","POST"),field=el("input",{readonly:"","aria-label":"Lien de connexion"});field.value=link.url;
+          feedback.replaceChildren(el("div",{"class":"link"},[field,note("Ce lien marche une seule fois, pendant 24 heures. Envoyez-le seulement à ce commerçant.","ok"),
+            el("div",{"class":"row"},[link.whatsapp_url?el("a",{"class":"button",href:link.whatsapp_url,target:"_blank",rel:"noopener noreferrer"},"Envoyer sur WhatsApp"):null,
+              el("button",{type:"button","class":"secondary",onclick:async function(event){var b=event.currentTarget;try{await navigator.clipboard.writeText(link.url);b.textContent="Lien copié";}catch(_){field.select();}}},"Copier le lien")])]));
+        },feedback),
+        action(store.is_active?"Mettre hors ligne":"Remettre en ligne",store.is_active?"danger":"secondary",async function(){
+          if(store.is_active&&!window.confirm("Mettre cette boutique hors ligne ? Les clients ne pourront plus la voir ni commander."))return;
+          m.online_store=await api(base+"/store","PATCH",{is_active:!store.is_active});redraw();
+        },feedback),
+        action("Déconnecter ses appareils","secondary",async function(){
+          if(!window.confirm("Déconnecter tous les appareils de ce commerçant ? Il lui faudra un nouveau lien."))return;
+          var done=await api(base+"/sessions/revoke","POST");feedback.replaceChildren(note(done.revoked?"Appareils déconnectés.":"Aucun appareil n’était connecté.","ok"));
+        },feedback)]));
+    }
+    box.append(feedback);return box;
+  }
+  document.getElementById("search").addEventListener("submit",async function(event){
+    event.preventDefault();var button=event.target.querySelector("button");button.disabled=true;say("");results.replaceChildren();
+    try{
+      var rows=await api("/merchants?q="+encodeURIComponent(document.getElementById("q").value.trim()));
+      if(!rows.length)say("Aucun commerçant trouvé. Vérifiez le nom, ou créez d’abord son compte dans Whatzabi Shop.");
+      results.replaceChildren.apply(results,rows.map(card));
+    }catch(error){say(error.message,"err");}finally{button.disabled=false;}
+  });
+})();
+</script>
+</body>
+</html>
+"""
+
+
+@router.get("/online-admin-boutiques", response_class=HTMLResponse)
+def online_admin_shops_ui():
+    """Page sans aucune donnée : tout passe par l'API, protégée par le code d'administration."""
+    return HTMLResponse(SHOPS_PAGE, headers={
+        "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "same-origin",
+        "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"})

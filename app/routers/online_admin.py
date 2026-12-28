@@ -2,6 +2,7 @@ import os
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, HttpUrl
+from sqlalchemy import false
 from sqlalchemy.orm import Session
 
 from app.domains.online.internal.catalog_models import OnlineProductImage, OnlineProductPublication
@@ -34,6 +35,8 @@ from app.shared.notifications.subscription_service import (
 )
 from app.shared.notifications.web_push import web_push_enabled, web_push_public_key
 from app.shared.tenancy.rls import apply_rls_context
+from app.services.subscription_access_service import evaluate_subscription_access
+from app.shared.notifications.worker import whatsapp_handoff_url
 
 
 router = APIRouter(prefix="/online-admin", tags=["online-admin"])
@@ -168,21 +171,29 @@ def create_online_store(
 
 @router.get("/merchants")
 def find_merchants(q: str = Query(min_length=2, max_length=60), db: Session = Depends(get_db)):
-    """Retrouve un commerçant par le nom de son commerce ou de l'une de ses boutiques (lecture seule)."""
+    """Retrouve un commerçant par son nom, celui de l'une de ses boutiques ou son numéro (lecture seule)."""
     like = f"%{q.strip()}%"
     shops = db.query(Shop).filter(Shop.name.ilike(like)).all()
+    digits = "".join(ch for ch in q if ch.isdigit())
+    by_phone = Merchant.whatsapp_number.contains(digits) if len(digits) >= 6 else false()
     merchants = (
         db.query(Merchant)
-        .filter((Merchant.shop_name.ilike(like)) | (Merchant.id.in_({s.merchant_id for s in shops} or {-1})))
+        .filter((Merchant.shop_name.ilike(like)) | by_phone | (Merchant.id.in_({s.merchant_id for s in shops} or {-1})))
         .order_by(Merchant.id).limit(20).all()
     )
     result = []
     for m in merchants:
+        store = db.query(OnlineStore).filter(OnlineStore.merchant_id == m.id).first()
         own_shops = db.query(Shop).filter(Shop.merchant_id == m.id).order_by(Shop.id).all()
         result.append({
             "merchant_id": m.id, "shop_name": m.shop_name,
             "shops": [{"shop_id": s.id, "name": s.name, "active": bool(s.is_active)} for s in own_shops],
-            "has_online_store": db.query(OnlineStore).filter(OnlineStore.merchant_id == m.id).first() is not None,
+            "has_online_store": store is not None,
+            # Seulement la fin du numéro : assez pour reconnaître le commerçant, sans exposer son contact.
+            "phone_hint": "•••• " + str(m.whatsapp_number)[-4:],
+            "access_allowed": evaluate_subscription_access(m).allowed,
+            "online_store": None if store is None else {
+                "display_name": store.display_name, "slug": store.slug, "is_active": bool(store.is_active)},
         })
     return result
 
@@ -191,13 +202,21 @@ def find_merchants(q: str = Query(min_length=2, max_length=60), db: Session = De
 def create_merchant_login_link(merchant_id: int, request: Request, response: Response, db: Session = Depends(get_db)):
     """Lien de connexion à usage unique (24 h) à transmettre au commerçant, par exemple sur WhatsApp."""
     response.headers["Cache-Control"] = "no-store"
-    if db.query(Merchant).filter(Merchant.id == merchant_id).first() is None:
+    merchant = db.query(Merchant).filter(Merchant.id == merchant_id).first()
+    if merchant is None:
         raise HTTPException(404, "Commerçant introuvable.")
     if db.query(OnlineStore).filter(OnlineStore.merchant_id == merchant_id).first() is None:
         raise HTTPException(409, "Créez d'abord la boutique Online de ce commerçant.")
     secret, expires = issue_login_link(merchant_id=merchant_id, db=db)
     base = (os.getenv("ONLINE_PUBLIC_BASE_URL") or str(request.base_url)).strip().rstrip("/")
-    return {"url": f"{base}/merchant/connexion?t={secret}", "expires_at": expires.isoformat() + "Z"}
+    url = f"{base}/merchant/connexion?t={secret}"
+    try:
+        whatsapp_url = whatsapp_handoff_url(recipient=merchant.whatsapp_number, message=(
+            f"Bonjour, voici votre lien pour ouvrir votre boutique Whatzabi : {url}\n"
+            "Il fonctionne une seule fois, pendant 24 heures. Ne le transmettez à personne."))
+    except ValueError:
+        whatsapp_url = None
+    return {"url": url, "expires_at": expires.isoformat() + "Z", "whatsapp_url": whatsapp_url}
 
 
 @router.post("/merchants/{merchant_id}/sessions/revoke")

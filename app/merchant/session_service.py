@@ -12,6 +12,7 @@ from app.services.subscription_access_service import evaluate_subscription_acces
 COOKIE_NAME = "wz_merchant"
 LINK_TTL = timedelta(hours=24)
 SESSION_TTL = timedelta(days=14)
+SESSION_MAX_AGE = timedelta(days=90)  # au-delà, un nouveau lien est demandé même à un commerçant actif
 
 
 def _hash(secret: str) -> str:
@@ -64,6 +65,20 @@ def resolve_session(*, secret: str | None, db: Session) -> MerchantSession | Non
     if merchant is None or not evaluate_subscription_access(merchant).allowed:
         return None
     return row
+
+
+def extend_session(*, secret: str | None, db: Session) -> timedelta | None:
+    """Prolonge la session d'un commerçant actif ; renvoie sa nouvelle durée, ou None si rien ne change."""
+    row = resolve_session(secret=secret, db=db)
+    if row is None:
+        return None
+    now = datetime.utcnow()
+    target = min(now + SESSION_TTL, row.created_at + SESSION_MAX_AGE)
+    if row.expires_at - now > SESSION_TTL / 2 or target <= row.expires_at:
+        return None
+    row.expires_at = target
+    db.commit()
+    return target - now
 
 
 def revoke_session(*, secret: str | None, db: Session) -> None:

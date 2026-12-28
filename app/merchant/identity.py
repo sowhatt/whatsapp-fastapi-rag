@@ -21,6 +21,10 @@ def expected_origin(request: Request) -> str:
     return str(request.base_url).rstrip("/")
 
 
+def is_secure(request: Request) -> bool:
+    return expected_origin(request).startswith("https://") or request.headers.get("x-forwarded-proto") == "https"
+
+
 @dataclass(frozen=True)
 class MerchantIdentity:
     merchant_id: int
