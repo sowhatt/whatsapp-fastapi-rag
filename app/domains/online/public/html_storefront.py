@@ -226,7 +226,7 @@ def render_store_page(*, store: dict[str, Any], products: list[dict[str, Any]], 
 
 def _product_details(store: dict[str, Any], product: dict[str, Any]) -> str:
     """Bloc « Infos pratiques » : uniquement ce que la boutique a renseigné."""
-    rows = [("Rayon", product.get("category")), ("Vendu par", product.get("unit"))]
+    rows = [("Rayon", product.get("category")), ("Unité de vente", product.get("unit"))]
     rows.append(("Boutique", store.get("display_name")))
     rows.append(("Adresse", ", ".join(str(x) for x in (store.get("address"), store.get("city")) if x)))
     rows.append(("Comment l'obtenir", seo_content.fulfilment(store)))
