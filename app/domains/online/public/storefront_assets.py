@@ -161,7 +161,7 @@ STOREFRONT_JS = r'''
       var image=item.image_url?'<img class="cart-thumb" src="'+esc(item.image_url)+'" alt="">':'<div class="cart-thumb"></div>';
       return '<div class="cart-item">'+image+'<div><div class="cart-item-name">'+esc(item.name)+'</div><div class="cart-item-price">'+money(item.unit_price,currentCart.currency)+'</div><div class="qty-controls"><button data-cart-action="dec" data-product-id="'+item.product_id+'">−</button><strong>'+item.quantity+'</strong><button data-cart-action="inc" data-product-id="'+item.product_id+'">+</button></div></div><button class="remove-item" data-cart-action="remove" data-product-id="'+item.product_id+'">Suppr.</button></div>';
     }).join("");
-    footer.innerHTML='<div class="cart-total"><span>Total</span><span>'+money(currentCart.subtotal,currentCart.currency)+'</span></div><div class="checkout-panel"><h3>Finaliser la commande</h3><form id="checkout-form" class="checkout-grid"><input name="customer_name" placeholder="Nom et prénom" required maxlength="150"><input name="customer_phone" placeholder="Téléphone" required maxlength="40"><select id="delivery-mode" name="delivery_mode"><option value="pickup">Retrait</option><option value="delivery">Livraison</option></select><select name="payment_method"><option value="cash_on_delivery">Paiement à la livraison / au retrait</option><option value="mobile_money">Mobile Money (à confirmer)</option></select><div id="delivery-address-wrap" hidden><input name="delivery_address" placeholder="Adresse de livraison" maxlength="500"><small>Frais de livraison non compris : le commerçant vous les confirme avant l\'envoi.</small></div><textarea name="notes" placeholder="Note pour le commerçant" maxlength="500"></textarea><button class="checkout-submit" type="submit">Commander</button></form></div>';
+    footer.innerHTML='<div class="cart-total"><span>Total</span><span>'+money(currentCart.subtotal,currentCart.currency)+'</span></div><div class="checkout-panel"><h3>Finaliser la commande</h3><form id="checkout-form" class="checkout-grid"><input name="customer_name" placeholder="Nom et prénom" required maxlength="150"><input name="customer_phone" type="tel" autocomplete="tel" placeholder="Téléphone, ex. 01 97 00 00 00" required maxlength="40"><select id="delivery-mode" name="delivery_mode"><option value="pickup">Retrait</option><option value="delivery">Livraison</option></select><select name="payment_method"><option value="cash_on_delivery">Paiement à la livraison / au retrait</option><option value="mobile_money">Mobile Money (à confirmer)</option></select><div id="delivery-address-wrap" hidden><input name="delivery_address" placeholder="Adresse de livraison" maxlength="500"><small>Frais de livraison non compris : le commerçant vous les confirme avant l\'envoi.</small></div><textarea name="notes" placeholder="Note pour le commerçant" maxlength="500"></textarea><p id="checkout-error" role="alert" hidden style="margin:0;color:#b42318;font-weight:600"></p><button class="checkout-submit" type="submit">Commander</button></form></div>';
   }
   async function submitCheckout(event){
     if(event.target.id!=="checkout-form")return;
@@ -178,6 +178,7 @@ STOREFRONT_JS = r'''
       delivery_address:data.get("delivery_address")||null,
       notes:data.get("notes")||null
     };
+    var problemBox=document.getElementById("checkout-error");problemBox.hidden=true;
     button.disabled=true;
     try{
       var response=await fetch("/online/"+encodeURIComponent(slug)+"/cart/"+encodeURIComponent(token)+"/checkout",{
@@ -190,7 +191,7 @@ STOREFRONT_JS = r'''
       var trackingUrl="/shop/"+encodeURIComponent(slug)+"/order/"+encodeURIComponent(order.reference)+"?phone="+encodeURIComponent(payload.customer_phone);
       document.getElementById("cart-body").innerHTML='<div class="order-success"><strong>Commande enregistrée</strong><div class="order-reference">'+esc(order.reference)+'</div><div>Total : '+money(order.total,order.currency)+'</div><div>Statut : '+esc(order.status_label||order.status)+'</div><div>Paiement : '+esc(order.payment_status_label||order.payment_status)+'</div>'+(order.merchant_whatsapp_url?'<p><a class="ask-whatsapp" href="'+esc(order.merchant_whatsapp_url)+'" target="_blank" rel="noopener">Prévenir le commerçant sur WhatsApp</a></p>':'')+'<p><a href="'+esc(trackingUrl)+'">Suivre ma commande</a></p></div>';
       document.getElementById("cart-footer").innerHTML="";
-    }catch(error){show(error.message);}finally{button.disabled=false;}
+    }catch(error){problemBox.textContent=error.message;problemBox.hidden=false;}finally{button.disabled=false;}
   }
 
 

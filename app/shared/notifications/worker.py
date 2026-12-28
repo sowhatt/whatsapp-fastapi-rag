@@ -74,6 +74,7 @@ def _materialized_payload(row: OutboxEvent) -> dict:
         "title": title,
         "body": message,
         "action_url": str(action_url) if action_url else None,
+        "created_at": row.created_at or datetime.utcnow(),  # heure de la commande, pas de la remise
     }
 
 

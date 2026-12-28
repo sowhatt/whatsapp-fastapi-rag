@@ -1,8 +1,10 @@
 """Session-bound BFF: minimal projections, explicit tenant filters and RLS."""
+import re
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy import String, cast, exists
 
 from app.merchant.identity import MerchantContext, is_secure, merchant_context
 from app.merchant.session_service import COOKIE_NAME, extend_session
@@ -70,7 +72,21 @@ def notifications_query(ctx):
 def unread_count(ctx):
     if "notifications" not in configuration(ctx.store)["capabilities"]:
         return 0
-    return notifications_query(ctx).filter(OnlineNotification.status == "unread").count()
+    return notifications_query(ctx).filter(OnlineNotification.status == "unread", ~order_handled()).count()
+
+
+def order_handled():
+    """Vrai si la notification parle d'une commande déjà traitée : elle n'est plus « nouvelle »."""
+    return exists().where(
+        OnlineNotification.aggregate_type == "online_order",
+        OnlineOrder.merchant_id == OnlineNotification.merchant_id,
+        cast(OnlineOrder.id, String) == OnlineNotification.aggregate_id,
+        OnlineOrder.status != "pending").correlate(OnlineNotification)
+
+
+def notification_body(body):
+    """Les anciennes notifications ont été enregistrées avec le code technique du paiement."""
+    return re.sub(r"Paiement : ([a-z_]+)\.", lambda m: f"{PAYMENT[m[1]]}." if m[1] in PAYMENT else m[0], body)
 
 
 def order_projection(row):
@@ -220,12 +236,12 @@ def update_store(payload: StoreProfilePayload, ctx: MerchantContext = Depends(me
 @router.get("/notifications")
 def notifications(ctx: MerchantContext = Depends(merchant_context)):
     require_module(ctx, "notifications")
-    rows = notifications_query(ctx).order_by(OnlineNotification.created_at.desc(), OnlineNotification.id.desc()).limit(100).all()
+    rows = notifications_query(ctx).add_columns(order_handled()).order_by(OnlineNotification.created_at.desc(), OnlineNotification.id.desc()).limit(100).all()
     return {"unread_count": unread_count(ctx), "items": [
-        {"id": row.id, "title": row.title, "body": row.body, "read": row.status == "read", "created_at": row.created_at,
+        {"id": row.id, "title": row.title, "body": notification_body(row.body), "read": row.status == "read" or handled, "created_at": row.created_at,
          "href": f"/merchant/orders?order_id={int(row.aggregate_id)}" if row.aggregate_type == "online_order" and row.aggregate_id.isdigit()
          and any(n["key"] == "orders" and n["enabled"] for n in configuration(ctx.store)["navigation"]) else None}
-        for row in rows]}
+        for row, handled in rows]}
 
 
 @router.patch("/notifications/{notification_id}/read")

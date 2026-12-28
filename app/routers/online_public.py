@@ -14,6 +14,7 @@ from app.domains.online.public import (
     checkout_cart,
     read_public_order,
 )
+from app.domains.online.public.phone import normalize_customer_phone
 
 
 router = APIRouter(prefix="/online", tags=["online-public"])
@@ -164,11 +165,15 @@ def storefront_checkout(
     db: Session = Depends(get_db),
 ):
     try:
+        store = read_public_store(slug=slug, db=db)
+        if store is None:
+            raise HTTPException(status_code=404, detail="Panier ou boutique introuvable")
+        customer_phone = normalize_customer_phone(payload.customer_phone, country_code=store.get("country_code") or "BJ")
         result = checkout_cart(
             slug=slug,
             token=token,
             customer_name=payload.customer_name,
-            customer_phone=payload.customer_phone,
+            customer_phone=customer_phone,
             delivery_mode=payload.delivery_mode,
             delivery_address=payload.delivery_address,
             notes=payload.notes,

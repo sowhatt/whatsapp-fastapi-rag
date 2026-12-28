@@ -17,6 +17,7 @@ from app.domains.online.internal.payment_policy import initial_payment_status, n
 from app.domains.online.internal.reservation_policy import order_reservation_minutes
 from app.domains.online.internal.store_service import get_public_store, get_store_capabilities
 from app.domains.online.public.order_tracking import order_next_step, order_status_label, payment_status_label
+from app.domains.online.public.phone import normalize_customer_phone
 from app.models.product import Product
 from app.shared.events import CommerceEvents, DomainEvent
 from app.shared.notifications.worker import whatsapp_handoff_url
@@ -288,13 +289,19 @@ def read_public_order(
         return None
     require_business_type(store.business_type, "commerce")
 
+    # Le numéro est enregistré avec son indicatif : l'acheteur peut suivre sa commande avec ce qu'il a tapé.
+    phones = {phone.strip()[:40]}
+    try:
+        phones.add(normalize_customer_phone(phone, country_code=store.country_code or "BJ"))
+    except ValueError:
+        pass
     order = (
         db.query(OnlineOrder)
         .filter(
             OnlineOrder.store_id == store.id,
             OnlineOrder.merchant_id == store.merchant_id,
             OnlineOrder.reference == reference.upper(),
-            OnlineOrder.customer_phone == phone.strip()[:40],
+            OnlineOrder.customer_phone.in_(phones),
         )
         .first()
     )

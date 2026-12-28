@@ -23,7 +23,7 @@ function actions(order) {
 export function orders(data, page, detail) {
   if (detail) {
     const order = data.items[0];
-    return el('section', {}, el('a', {href:'/merchant/orders', class:'back'}, '← Toutes les commandes'),
+    return el('section', {class:'order-detail'}, el('a', {href:'/merchant/orders', class:'back'}, '← Toutes les commandes'),
       el('h1', {}, order.reference), orderCards([order]),
       order.customer ? el('section', {class:'panel'}, el('h2', {}, 'Client et remise'),
         el('p', {}, el('strong', {}, order.customer.name)),

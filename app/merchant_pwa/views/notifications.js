@@ -13,6 +13,6 @@ export function notifications(data, refresh) {
       return el('article', {class:`panel notification ${item.read ? '' : 'unread'}`},
         el('span', {class:'eyebrow'}, item.read ? 'LUE' : 'NOUVELLE'), el('h2', {}, item.title), el('p', {}, item.body),
         el('time', {datetime:item.created_at}, new Date(item.created_at.endsWith('Z') ? item.created_at : `${item.created_at}Z`).toLocaleString('fr-FR')),
-        el('div', {class:'notification-actions'}, item.href ? el('a', {href:item.href, class:'primary'}, 'Voir la commande') : null, button), feedback);
+        el('div', {class:'notification-actions'}, item.href ? el('a', {href:item.href, class:'primary', onclick:() => { if (!item.read) api(`/notifications/${item.id}/read`, {method:'PATCH', body:'{}'}).catch(() => {}); }}, 'Voir la commande') : null, button), feedback);
     })) : empty('Vous êtes à jour', 'Les prochaines notifications de votre boutique apparaîtront ici.'));
 }
