@@ -22,10 +22,10 @@ def db():
 
 def test_seed_publie_une_vitrine_avec_les_trois_modes(db):
     result = seed_demo(db)
-    assert result["slug"] == DEMO_SLUG and len(result["products"]) == 6
+    assert result["slug"] == DEMO_SLUG and len(result["products"]) == 7
     catalog = read_public_catalog(slug=DEMO_SLUG, db=db)
     states = {p["name"]: p["availability"] for p in catalog["products"]}
-    assert states["Sucre complet de canne Ethiquable 500 g"] == "in_stock"
+    assert states["Riz long parfumé Lotus 5 kg"] == "in_stock"
     assert states["Huile tournesol et colza Fruit d'Or"] == "low_stock"        # 2 unités, seuil 2
     assert states["Infusion citron gingembre Clipper, 20 sachets"] == "in_stock"  # quantité du jour
     assert states["Crème lavante Cadum 500 ml"] == "in_stock"  # sur commande
@@ -36,7 +36,7 @@ def test_seed_est_idempotent(db):
     first = seed_demo(db)
     second = seed_demo(db)
     assert first == second
-    assert db.query(Product).count() == 6 and db.query(Merchant).count() == 1
+    assert db.query(Product).count() == 7 and db.query(Merchant).count() == 1
 
 
 def test_seed_refuse_un_commercant_reel(db):

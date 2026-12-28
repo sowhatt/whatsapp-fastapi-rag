@@ -38,6 +38,8 @@ CATALOGUES = {
     "marques": {
         "description": "Épicerie, boissons chaudes et produits d'hygiène pour toute la maison, au même endroit.",
         "products": [
+            ("Riz long parfumé Lotus 5 kg", "Épicerie", 7500, 11, "tracked", None, "Sac", ("riz-lotus",),
+             "Riz long parfumé de Thaïlande, en sac de 5 kg avec poignée, pour les repas de la famille."),
             ("Sucre complet de canne Ethiquable 500 g", "Épicerie", 2500, 14, "tracked", None, "Sachet", ("sucre-canne",),
              "Sucre de canne complet du Pérou, en sachet de 500 g. Pour les boissons chaudes, les yaourts et la pâtisserie."),
             ("Huile tournesol et colza Fruit d'Or", "Épicerie", 3200, 2, "tracked", None, "Bouteille",
