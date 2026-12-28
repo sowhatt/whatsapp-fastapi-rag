@@ -126,7 +126,7 @@ def read_public_product(
         return None
 
     product, publication = row
-    image = (
+    images = (
         db.query(OnlineProductImage)
         .filter(
             OnlineProductImage.merchant_id == store.merchant_id,
@@ -137,8 +137,10 @@ def read_public_product(
             OnlineProductImage.position,
             OnlineProductImage.id,
         )
-        .first()
+        .limit(6)
+        .all()
     )
+    image = images[0] if images else None
 
     category = None
     if product.category_id:
@@ -160,6 +162,7 @@ def read_public_product(
         "description": publication.description,
         "category": category.name if category else None,
         "image_url": image.image_url if image else None,
+        "images": [item.image_url for item in images],
         "currency": store.currency,
         "seo_slug": publication.seo_slug,
         "seo_title": publication.seo_title or product.name,

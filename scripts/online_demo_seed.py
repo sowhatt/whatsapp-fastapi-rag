@@ -13,12 +13,14 @@ import sys
 
 from sqlalchemy.orm import Session
 
-from app.domains.online.internal.catalog_service import publish_product
+from app.domains.online.internal.catalog_models import OnlineProductImage
+from app.domains.online.internal.catalog_service import add_product_image, publish_product
 from app.domains.online.internal.stock_settings import (
     update_product_stock_settings,
     update_store_stock_settings,
 )
 from app.domains.online.internal.store_service import get_or_create_store, update_store
+from app.domains.online.public.seo_rollout import DEMO_SLUG
 from app.models.category import Category
 from app.models.merchant import Merchant
 from app.models.product import Product
@@ -27,7 +29,6 @@ from app.models.shop_inventory import ShopInventory
 
 DEMO_NUMBER = "+22900000099"
 DEMO_SHOP_NAME = "Boutique démo Online"
-DEMO_SLUG = "demo-whatzabi"
 
 # (nom, catégorie, prix, stock Shop, mode, quantité du jour)
 DESCRIPTIONS = {
@@ -37,6 +38,13 @@ DESCRIPTIONS = {
     "Pain de mie": "Pain de mie tranché, livré frais chaque matin. Idéal pour le petit déjeuner et les sandwichs.",
     "Couture sur mesure": "Robe, chemise ou ensemble cousu à vos mesures. Apportez votre tissu ; délai à confirmer avec l'atelier.",
 }
+
+IMAGES = {
+    "Riz parfumé 25 kg": ("riz", "riz-2", "riz-3"), "Huile végétale 5 L": ("huile",),
+    "Jus de bissap 1 L": ("bissap",), "Pain de mie": ("pain",), "Couture sur mesure": ("couture",),
+}
+
+UNITS = {"Riz parfumé 25 kg": "Sac", "Huile végétale 5 L": "Bidon", "Jus de bissap 1 L": "Bouteille", "Pain de mie": "Paquet"}
 
 PRODUCTS = [
     ("Riz parfumé 25 kg", "Épicerie", 19500, 12, "tracked", None),
@@ -79,7 +87,8 @@ def seed_demo(db: Session, *, number: str = DEMO_NUMBER) -> dict:
 
     store = get_or_create_store(
         merchant_id=merchant.id, db=db, slug=DEMO_SLUG, display_name="Démo Whatzabi")
-    update_store(merchant_id=merchant.id, db=db, description="Boutique de démonstration",
+    update_store(merchant_id=merchant.id, db=db, primary_color="#c2410c",
+                 description="Épicerie du quotidien, boissons maison et couture sur mesure, au même endroit.",
                  city="Cotonou", address="Marché Dantokpa")
     update_store_stock_settings(merchant_id=merchant.id, db=db, fulfilment_shop_id=shop.id)
 
@@ -95,13 +104,23 @@ def seed_demo(db: Session, *, number: str = DEMO_NUMBER) -> dict:
             db.add(product)
             db.commit()
             db.refresh(product)
+        product.unit = UNITS.get(name, "Pièce")
+        db.commit()
         inventory = db.query(ShopInventory).filter(
             ShopInventory.shop_id == shop.id, ShopInventory.product_id == product.id).first()
         if inventory is None:
             db.add(ShopInventory(merchant_id=merchant.id, shop_id=shop.id,
                                  product_id=product.id, stock=stock))
             db.commit()
-        publish_product(merchant_id=merchant.id, product_id=product.id, db=db, description=DESCRIPTIONS[name])
+        publication = publish_product(
+            merchant_id=merchant.id, product_id=product.id, db=db, description=DESCRIPTIONS[name])
+        publication.display_order = len(published)
+        db.commit()
+        if not db.query(OnlineProductImage).filter(OnlineProductImage.merchant_id == merchant.id,
+                                                   OnlineProductImage.product_id == product.id).first():
+            for position, image in enumerate(IMAGES[name]):
+                add_product_image(merchant_id=merchant.id, product_id=product.id, db=db, is_primary=position == 0,
+                                  image_url=f"/shop/assets/demo/{image}.svg")
         update_product_stock_settings(
             merchant_id=merchant.id, product_id=product.id, db=db,
             stock_mode=mode, daily_quantity=daily)

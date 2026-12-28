@@ -13,7 +13,8 @@ from app.db.session import get_db
 from app.domains.online.internal.catalog_service import publish_product
 from app.domains.online.internal.store_service import get_or_create_store, update_store
 from app.domains.online.public import seo_content
-from app.domains.online.public.html_storefront import render_product_page, render_store_page
+from app.domains.online.public.html_storefront import render_store_page
+from app.domains.online.public.html_vitrine import render_vitrine, render_vitrine_product
 from app.models.merchant import Merchant
 from app.models.product import Product
 from app.online_main import app
@@ -110,13 +111,14 @@ def test_enriched_product_page(client, rollout):
     html = _get(client, f"{DEMO}/p/riz-parfume-25-kg").text  # ancienne adresse, officielle = nouvelle
     assert f'<link rel="canonical" href="https://{SEO}{DEMO}/p/riz-parfume-25-kg">' in html
     assert "<title>Riz parfumé 25 kg à Cotonou | Démo Whatzabi</title>" in html
-    assert "19 500 F CFA" in html
+    assert "19\u00a0500\u00a0FCFA" in html and "XOF</" not in html
     product, trail = _json_ld(html)["@graph"]
     assert product["offers"]["price"] == "19500" and product["category"] == "Épicerie"
     assert product["offers"]["seller"]["address"]["addressLocality"] == "Cotonou"
-    assert "image" not in product  # pas de photo : on n'annonce pas d'image
+    assert product["image"] == [f"https://{SEO}/shop/assets/demo/{n}.svg" for n in ("riz", "riz-2", "riz-3")]
+    assert "Voir la photo 3" in html and "Prix pour 1 sac" in html and "Acheter maintenant" in html
     assert trail["itemListElement"][0]["item"] == f"https://{SEO}{DEMO}"
-    assert "Infos pratiques" in html and f'{DEMO}/p/pain-de-mie' in html
+    assert "À la livraison ou au retrait" in html and f'{DEMO}/p/pain-de-mie' in html
     assert html.count("<h1>") == 1
 
 
@@ -137,13 +139,41 @@ def test_missing_information_is_omitted():
     product = {"id": 1, "name": "Riz", "price": None, "available": True}
     graph = seo_content.product_json_ld(bare, product, url="u", store_url="s", base_url="b")["@graph"]
     assert "offers" not in graph[0]
-    html = render_product_page(store=bare, product=product, base_url="https://x.test", enriched=True)
+    html = render_vitrine_product(store=bare, product=product, others=[], base_url="https://x.test")
     assert "None" not in html
 
 
 def test_merchant_text_cannot_close_the_script_tag():
     hostile = {**STORE, "description": "</script><script>alert(1)</script>"}
-    for enriched in (False, True):
-        html = render_store_page(store=hostile, products=[], base_url="https://x.test", enriched=enriched)
+    for html in (render_store_page(store=hostile, products=[], base_url="https://x.test"),
+                 render_vitrine(store=hostile, products=[], categories=[], base_url="https://x.test")):
         assert "<script>alert(1)" not in html
         assert "alert(1)" in _json_ld(html)["description"]
+
+
+def test_category_page_exists_only_for_enriched_shops(client, rollout):
+    html = _get(client, f"{DEMO}/rayon/epicerie", SEO).text
+    assert "<h1>Épicerie à Cotonou</h1>" in html and "Pain de mie" in html and "Couture sur mesure" not in html
+    assert f'<link rel="canonical" href="https://{SEO}{DEMO}/rayon/epicerie">' in html
+    assert "noindex" in _get(client, f"{DEMO}/rayon/epicerie").headers["x-robots-tag"]
+    assert client.get(f"{DEMO}/rayon/inconnu").status_code == 404
+    assert client.get(f"{REAL}/rayon/epicerie").status_code == 404
+    rollout.setenv("ONLINE_SEO_INDEXED_SLUGS", DEMO_SLUG)
+    assert f"https://{SEO}{DEMO}/rayon/epicerie" in _get(client, "/sitemap.xml", SEO).text
+
+
+def test_vitrine_search_and_demo_images(client, rollout):
+    html = _get(client, f"{DEMO}?q=riz").text
+    assert "1 produit pour « riz »" in html and "Pain de mie" not in html
+    assert "/rayon/boissons" in html  # les rayons restent accessibles
+    for name in ("riz", "huile", "bissap", "pain", "couture"):
+        assert _get(client, f"/shop/assets/demo/{name}.svg").headers["content-type"].startswith("image/svg+xml")
+    assert client.get("/shop/assets/demo/autre.svg").status_code == 404
+
+
+def test_vitrine_without_photo_or_number_stays_clean():
+    html = render_vitrine(store=STORE, products=[{"id": 1, "name": "Riz", "price": 100, "available": True, "seo_slug": "riz"}],
+                          categories=[], base_url="https://x.test")
+    assert "front no-photo" in html and "wa.me" not in html and "démonstration" not in html
+    with_number = render_vitrine(store={**STORE, "contact_whatsapp": "+2290197000000"}, products=[], categories=[], base_url="https://x.test")
+    assert "wa.me/2290197000000" in with_number and "wa-float" in with_number

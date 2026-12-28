@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 from urllib.parse import urlsplit
 
+DEMO_SLUG = "demo-whatzabi"
 NOINDEX = {"X-Robots-Tag": "noindex, nofollow"}
 
 
@@ -36,6 +37,10 @@ def is_enriched(slug: str) -> bool:
 def is_indexable(slug: str) -> bool:
     """Une boutique ne s'ouvre à Google que si elle est enrichie ET explicitement autorisée."""
     return is_enriched(slug) and slug.lower() in _slugs("ONLINE_SEO_INDEXED_SLUGS")
+
+
+def is_demo(slug: str) -> bool:
+    return slug == DEMO_SLUG
 
 
 def is_seo_host(host: str | None) -> bool:

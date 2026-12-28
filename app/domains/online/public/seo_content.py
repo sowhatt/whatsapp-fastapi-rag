@@ -26,8 +26,32 @@ def _sentence(text: str) -> str:
 
 
 def money(value: int, currency: str) -> str:
-    amount = f"{int(value):,}".replace(",", " ")
-    return f"{amount} {'F CFA' if currency == 'XOF' else currency}"
+    """Prix lisible : « 19 500 FCFA », avec des espaces insécables."""
+    amount = f"{int(value):,}".replace(",", "\u00a0")
+    return f"{amount}\u00a0{currency_label(currency)}"
+
+
+def currency_label(currency: str) -> str:
+    return "FCFA" if currency == "XOF" else currency
+
+
+def category_title(store: dict[str, Any], category: str) -> str:
+    return f"{_with_city(_clean(category), _clean(store.get('city')))} | {_clean(store.get('display_name'))}"
+
+
+def category_text(store: dict[str, Any], products: list[dict[str, Any]]) -> str:
+    """Phrase d'introduction d'un rayon, écrite à partir de ses produits : rien à saisir."""
+    names = [_clean(p.get("name")) for p in products[:3]]
+    text = _sentence(", ".join(names))
+    prices = [p["price"] for p in products if p.get("price") is not None]
+    if prices:
+        currency = store.get("currency") or "XOF"
+        low, high = min(prices), max(prices)
+        text += (f" Prix de {money(low, currency)} à {money(high, currency)}." if low != high
+                 else f" Prix : {money(low, currency)}.")
+    if fulfilment(store):
+        text += " " + _sentence(fulfilment(store))
+    return text.strip()
 
 
 def fulfilment(store: dict[str, Any]) -> str:
@@ -139,9 +163,9 @@ def product_json_ld(store: dict[str, Any], product: dict[str, Any], *, url: str,
         "sku": str(product["id"]),
         "url": url,
     }
-    image = _absolute(product.get("image_url"), base_url)
-    if image:
-        item["image"] = [image]
+    images = [_absolute(url, base_url) for url in product.get("images") or [product.get("image_url")]]
+    if any(images):
+        item["image"] = [url for url in images if url]
     if product.get("category"):
         item["category"] = product["category"]
     # Google refuse une offre sans prix : « Prix sur demande » n'en produit pas.

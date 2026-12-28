@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.domains.online.internal.catalog_models import OnlineProductPublication
 from app.domains.online.internal.models import OnlineStore
+from app.domains.online.public.html_vitrine import category_slug
+from app.models.category import Category
+from app.models.product import Product
 
 
 def list_indexable_paths(*, db: Session, only: frozenset[str] | None = None,
@@ -39,6 +43,11 @@ def list_indexable_paths(*, db: Session, only: frozenset[str] | None = None,
             )
             .all()
         )
+        if only is not None:  # les pages de rayon n'existent que pour les boutiques enrichies
+            names = [name for (name,) in db.query(Category.name).filter(
+                Category.id.in_(select(Product.category_id).where(Product.id.in_([p.product_id for p in publications]))),
+                Category.merchant_id == store.merchant_id).order_by(Category.name)]
+            paths += [f"/shop/{store.slug}/rayon/{slug}" for slug in map(category_slug, names) if slug]
         for publication in publications:
             paths.append(
                 f"/shop/{store.slug}/p/{publication.seo_slug}"
