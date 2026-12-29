@@ -25,6 +25,7 @@ from app.services.whatsapp_media import (
     download_whatsapp_media,
     get_whatsapp_media_url,
 )
+from app.services import whatsapp_read_only
 from app.services.whatsapp_sender import WhatsAppNotConfigured, send_whatsapp_text_message
 
 router = APIRouter(tags=["whatsapp webhook"])
@@ -305,7 +306,12 @@ async def receive_whatsapp_webhook(
                         continue
 
                     _t5 = time.monotonic()
-                    result = process_incoming_message(
+                    handle = (
+                        whatsapp_read_only.process_read_only_message
+                        if whatsapp_read_only.enabled()
+                        else process_incoming_message
+                    )
+                    result = handle(
                         channel="whatsapp",
                         sender_id=from_number,
                         message_type=message_type,

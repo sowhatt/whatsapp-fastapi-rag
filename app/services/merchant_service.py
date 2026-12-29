@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from sqlalchemy import inspect
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.models.merchant import Merchant
 from app.models.merchant_user import MerchantUser
@@ -130,6 +130,8 @@ def _bind_staff_identity(db: Session, phone: UserPhone) -> None:
     )
     user = (
         db.query(MerchantUser)
+        # Inutile ici, et le compte du bot n'a pas le droit de la lire.
+        .options(defer(MerchantUser.password_hash))
         .filter(MerchantUser.id == phone.user_id, MerchantUser.merchant_id == phone.merchant_id)
         .first()
     )
