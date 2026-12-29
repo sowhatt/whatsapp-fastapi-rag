@@ -1,11 +1,11 @@
-const CACHE = 'whatzabi-pwa-v129-messages-20261229';
+const CACHE = 'whatzabi-pwa-v130-icone-20261229';
 const ASSETS = [
   '/auth/express-sale.css?v=7-categories-20261208',
   '/auth/app',
-  '/auth/styles.css?v=68-messages-20261229',
+  '/auth/styles.css?v=69-icone-20261229',
   '/auth/offline-start.js?v=1-horsligne-20261229',
   '/auth/retail.js?v=1-detail-20261229',
-  '/auth/app.js?v=87-messages-20261229',
+  '/auth/app.js?v=88-icone-20261229',
   '/auth/categories.js?v=1-categories-20261208',
   '/auth/product-categories.js?v=1-classement-20261215',
   '/auth/customer-statement.js?v=1-releve-20261216',
@@ -80,14 +80,23 @@ self.addEventListener('fetch', (event) => {
   const cleanup = pruneObsoleteAssets();
   event.waitUntil(cleanup);
   const url = new URL(event.request.url);
+  // L'icône ou un lien peut ouvrir l'application avec des paramètres : c'est la même page.
+  const shell = event.request.mode === 'navigate' && url.pathname === '/auth/app';
   if (event.request.method !== 'GET' || url.origin !== self.location.origin ||
       event.request.headers.has('Authorization') ||
       url.pathname.startsWith('/auth/quick/') || url.pathname === '/auth/passkeys' ||
       url.pathname.startsWith('/auth/passkeys/') ||
-      !ASSETS.includes(url.pathname + url.search)) {
+      !(shell || ASSETS.includes(url.pathname + url.search))) {
     return;
   }
+  // Vary (Origin, Accept-Encoding) ne change pas le contenu : l'ignorer évite un refus sur iPhone.
+  const copy = async () => (await caches.open(CACHE)).match(shell ? '/auth/app' : event.request, { ignoreVary: true });
   event.respondWith((async () => {
+    // Fichiers versionnés : leur contenu ne change jamais. Mode avion : inutile d'attendre un échec.
+    if (url.search.startsWith('?v=') || !navigator.onLine) {
+      const saved = await copy().catch(() => null);
+      if (saved) return saved;
+    }
     // Réseau très lent : sans réponse au bout de 5 s, on sert la copie de cette version.
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 5000);
@@ -96,7 +105,7 @@ self.addEventListener('fetch', (event) => {
       // that could resurrect a retired worker's cache or mix asset generations.
       return await fetch(event.request, { cache: 'no-store', signal: abort.signal });
     } catch (error) {
-      const cached = await caches.match(event.request, { cacheName: CACHE });
+      const cached = await copy();
       if (cached) return cached;
       if (abort.signal.aborted) return fetch(event.request, { cache: 'no-store' });
       throw error;

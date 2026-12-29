@@ -436,6 +436,28 @@ async function saveOfflineSnapshot(expectedToken) {
     });
   } catch { /* stockage indisponible : l'application marche comme avant, avec réseau */ }
 }
+/**
+ * Dit si CET appareil peut ouvrir l'application sans réseau. Sur iPhone, l'icône de l'écran
+ * d'accueil a sa propre mémoire : il faut l'avoir ouverte une fois avec le réseau.
+ */
+async function showOfflineReadiness() {
+  const line = $('offlineReady');
+  if (!line) return;
+  line.hidden = Boolean(state.offline) || !token;
+  if (line.hidden) return;
+  const say = (status, text) => { line.dataset.status = status; line.textContent = text; };
+  if (!('serviceWorker' in navigator) || !window.caches) return say('no', 'Cet appareil ne peut pas ouvrir Whatzabi sans réseau.');
+  if (!tokenPersistent) return say('no', 'Pour ouvrir Whatzabi sans réseau, connectez-vous avec votre mot de passe.');
+  if (line.dataset.status !== 'yes') say('wait', 'Préparation pour l’usage sans réseau… Gardez l’application ouverte.');
+  const expected = token;
+  for (let attempt = 0; attempt < 30 && token === expected; attempt++) {
+    const registration = await navigator.serviceWorker.getRegistration('/auth/app').catch(() => null);
+    const page = await caches.match('/auth/app', { ignoreVary: true }).catch(() => null);
+    if (registration?.active && page && await offlineSnapshot().catch(() => null)) return say('yes', '✓ Prêt à s’ouvrir sans réseau');
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+  if (token === expected) say('no', 'L’ouverture sans réseau n’est pas prête. Fermez puis rouvrez Whatzabi avec le réseau.');
+}
 async function serverUnreachable() {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 6000);
@@ -450,6 +472,7 @@ async function saleMustWait() {
 }
 function renderOfflineStart() {
   document.body.classList.toggle('offline-started', Boolean(state.offline));
+  if (state.offline && $('offlineReady')) $('offlineReady').hidden = true;
   let box = $('offlineStart');
   if (!state.offline) { if (box) box.hidden = true; return; }
   if (!box) {
@@ -2435,6 +2458,7 @@ async function refresh() {
     renderExpenses();
   }
   await saveOfflineSnapshot(refreshToken);
+  void showOfflineReadiness();
 }
 
 async function boot() {

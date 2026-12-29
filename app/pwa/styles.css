@@ -2621,3 +2621,8 @@ body.offline-started .express-voice-hint{display:none}
 .toast{inset:auto auto calc(104px + env(safe-area-inset-bottom)) 50%;width:max-content;max-width:min(90%,480px);margin:0;border:0;z-index:10000;pointer-events:none}
 .sale-action-offline{background:#fff4d6;border:1px solid #e0b84c;border-radius:12px;color:#4a3500;padding:10px 12px;margin:0 0 12px}
 .sale-action-buttons button:disabled{opacity:.45;cursor:not-allowed}
+
+/* Cet appareil peut-il ouvrir l'application sans réseau ? */
+.offline-ready{margin:8px 0 0;font-size:14px;line-height:1.4;color:#566a67}
+.offline-ready[data-status=yes]{color:#0f766e;font-weight:700}
+.offline-ready[data-status=no]{color:#7a4a00}

@@ -118,4 +118,29 @@ test.describe('Ouvrir l’application sans réseau', () => {
       return new Promise((ok) => { const r = db.transaction('snapshot').objectStore('snapshot').count(); r.onsuccess = () => ok(r.result); });
     })).toBe(0);
   });
+
+  test('ouverture par l’icône : annoncée prête, puis lancée à froid sans réseau, même avec des paramètres', async ({ page, context }) => {
+    await ready(page);
+    await expect(page.locator('#offlineReady')).toHaveText('✓ Prêt à s’ouvrir sans réseau');
+    await page.screenshot(shot('12-pret'));
+    await context.setOffline(true);
+    await page.close();
+    for (const url of ['/auth/app', '/auth/app?source=icone']) {
+      const cold = await context.newPage();
+      await cold.goto(url);
+      await expect(cold.locator('#offlineStart')).toContainText('Pas de réseau');
+      await expect(cold.locator('#offlineReady')).toBeHidden();
+      await cold.close();
+    }
+  });
+
+  test('réseau présent mais muet : les fichiers gardés s’ouvrent sans attendre', async ({ page, context }) => {
+    await ready(page);
+    await expect(page.locator('#offlineReady')).toHaveAttribute('data-status', 'yes');
+    let asked = 0;
+    await context.route(/\/auth\/.*\?v=/, (route) => { asked++; return route.abort(); });
+    await page.reload();
+    await expect(page.locator('#appView')).toBeVisible();
+    expect(asked).toBe(0);
+  });
 });
