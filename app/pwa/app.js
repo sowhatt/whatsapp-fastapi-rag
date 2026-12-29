@@ -64,6 +64,54 @@ function fmtDueDate(value) {
   return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' }).format(date);
 }
 
+// ---------- Vente au détail (1 sac = 50 kg) ----------
+// `stock` = ce qui est ouvert sur la fiche ; vendable = ouvert + contenu des sacs fermés.
+function productById(id) {
+  return (state.products || []).find((p) => Number(p.id) === Number(id)) || null;
+}
+/** Retire qty en ouvrant juste assez de sacs, comme le serveur. false = stock insuffisant. */
+function takeStock(levels, id, qty) {
+  const product = productById(id);
+  if (!product) return false;
+  let have = levels.get(product.id) ?? Number(product.stock || 0);
+  if (have < qty && product.detail_parent_id && productById(product.detail_parent_id)) {
+    const count = Math.ceil((qty - have) / product.detail_units);
+    if (!takeStock(levels, product.detail_parent_id, count)) return false;
+    have += count * product.detail_units;
+  }
+  if (have < qty) return false;
+  levels.set(product.id, have - qty);
+  return true;
+}
+/** Stock vendable d'un produit, une fois retirées les quantités déjà prises (levels). */
+function sellableStock(product, levels = new Map()) {
+  if (!product) return 0;
+  const own = levels.get(product.id) ?? Number(product.stock || 0);
+  const parent = product.detail_parent_id ? productById(product.detail_parent_id) : null;
+  return parent ? own + Number(product.detail_units) * sellableStock(parent, levels) : own;
+}
+/** Le même produit après retrait de lignes [id, quantité] ; une ligne impossible vide le stock ouvert. */
+function stockLevelsAfter(lines) {
+  const levels = new Map();
+  for (const [id, qty] of lines) {
+    const attempt = new Map(levels);
+    if (takeStock(attempt, id, qty)) { for (const [k, v] of attempt) levels.set(k, v); }
+    else if (productById(id)) levels.set(productById(id).id, 0);
+  }
+  return levels;
+}
+function applyStockLevels(levels) {
+  for (const [id, stock] of levels) { const p = productById(id); if (p) p.stock = stock; }
+}
+/** « 140 kg (40 ouverts + 2 sac) » pour un détail, « 3 sac » sinon. */
+function stockText(product) {
+  const parent = product.detail_parent_id ? productById(product.detail_parent_id) : null;
+  const base = `${sellableStock(product)} ${product.unit || ''}`.trim();
+  return parent && !parent.detail_parent_id
+    ? `${base} (${Number(product.stock || 0)} déjà ouverts + ${Number(parent.stock || 0)} ${parent.unit || ''})`
+    : base;
+}
+
 function localDateKey(date = new Date()) {
   const yyyy = date.getFullYear();
   const mm = String(date.getMonth() + 1).padStart(2, '0');
@@ -353,9 +401,106 @@ async function verifyServerSession() {
   return merchant;
 }
 
+// ---------- Ouvrir l'application et vendre sans réseau ----------
+async function offlineSnapshot() {
+  if (!token || !tokenPersistent || !window.WhatzabiOfflineStart) return null;
+  const snapshot = await window.WhatzabiOfflineStart.load(await tokenFingerprint(token));
+  return snapshot && sameSessionIdentity(snapshot.merchant, sessionClaims()) ? snapshot : null;
+}
+async function saveOfflineSnapshot(expectedToken) {
+  if (!tokenPersistent || !window.WhatzabiOfflineStart || !state.merchant?.shop_id) return;
+  try {
+    const fingerprint = await tokenFingerprint(expectedToken);
+    if (token !== expectedToken) return;
+    await window.WhatzabiOfflineStart.save({
+      fingerprint, merchant: state.merchant, shops: state.shops,
+      currencyContext: state.currencyContext, products: state.products, categories: state.categories,
+      // Le strict nécessaire pour un crédit : ni téléphone ni adresse.
+      customers: state.customers.map(({ id, name, debt }) => ({ id, name, debt })),
+      frequent: window.whatzabiExpressFrequentIds?.() || [],
+    });
+  } catch { /* stockage indisponible : l'application marche comme avant, avec réseau */ }
+}
+async function serverUnreachable() {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 6000);
+  try { await fetch('/health', { cache: 'no-store', signal: abort.signal }); return false; }
+  catch { return true; }
+  finally { clearTimeout(timer); }
+}
+/** Vrai si la vente doit attendre sur le téléphone au lieu d'être refusée ou de tourner dans le vide. */
+async function saleMustWait() {
+  if (state.offline) return true;
+  return !sessionIsUnexpired() && Boolean(await offlineSnapshot()) && await serverUnreachable();
+}
+function renderOfflineStart() {
+  document.body.classList.toggle('offline-started', Boolean(state.offline));
+  let box = $('offlineStart');
+  if (!state.offline) { if (box) box.hidden = true; return; }
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'offlineStart'; box.className = 'offline-start'; box.setAttribute('role', 'status');
+    box.innerHTML = '<p></p><button type="button">Réessayer la connexion</button>';
+    box.querySelector('button').addEventListener('click', () => void boot());
+    $('identityCard').after(box);
+  }
+  box.hidden = false;
+  box.querySelector('p').textContent = 'Pas de réseau : tu peux vendre. Les ventes restent sur ce téléphone et partiront au retour du réseau. '
+    + 'Prix et stocks connus le ' + fmtSaleDate(new Date(state.offline.since)) + '.';
+  if ($('shopSelector')) $('shopSelector').disabled = true;
+}
+/** Affiche la caisse avec la dernière copie connue. false = pas de copie utilisable. */
+async function openOffline() {
+  if (state.offline) return true;
+  const expectedToken = token;
+  const snapshot = await offlineSnapshot();
+  if (!snapshot) return false;
+  if (document.readyState !== 'complete') {
+    await new Promise((resolve) => window.addEventListener('load', resolve, { once: true }));
+  }
+  const waiting = await window.WhatzabiOfflineSales.all().catch(() => []);
+  if (token !== expectedToken) return false;
+  sessionNeedsCheck = true;
+  Object.assign(state, {
+    merchant: snapshot.merchant, shops: snapshot.shops, currencyContext: snapshot.currencyContext,
+    products: snapshot.products, categories: snapshot.categories || [], customers: snapshot.customers,
+    sales: [], offline: { since: snapshot.verifiedAt },
+  });
+  // Les ventes pas encore envoyées sont déjà sorties du stock.
+  applyStockLevels(stockLevelsAfter(waiting
+    .filter((row) => row.status === 'pending' && Number(row.shop_id) === Number(snapshot.merchant.shop_id))
+    .flatMap((row) => row.payload.items.map((item) => [item.product_id, item.quantity]))));
+  hideResumeView();
+  window.whatzabiExpressFrequentIds?.(snapshot.frequent);
+  $('loginView').hidden = true;
+  $('appView').hidden = false;
+  window.whatzabiCategories?.renderOptions();
+  render();
+  renderOfflineStart();
+  showTab('sales');
+  await updateOfflineSyncBadge();
+  return true;
+}
+function leaveOffline() {
+  if (!state.offline) return;
+  state.offline = null;
+  if ($('shopSelector')) $('shopSelector').disabled = false;
+  renderOfflineStart();
+}
+// Le téléphone peut se croire en ligne (wifi sans internet) : on réessaie tout seul.
+setInterval(() => {
+  if (state.offline && navigator.onLine && !document.hidden) void boot();
+}, 45_000);
+
 async function api(path, options = {}) {
   const {requireJsonResponse = false, ...requestOptions} = options;
   const mutation = !['GET', 'HEAD'].includes((options.method || 'GET').toUpperCase());
+  if (mutation && path === '/pwa/sales' && await saleMustWait()) {
+    // Rien n'est envoyé : l'appelant range la vente dans la file du téléphone.
+    const error = new Error('Vente sans réseau');
+    error.isNetworkError = true;
+    throw error;
+  }
   if (mutation && path.startsWith('/pwa/') && !sessionIsUnexpired()) {
     logout('Session expirée. Tes opérations en attente sont conservées.');
     throw sessionFailure('Session expirée', 401);
@@ -451,6 +596,10 @@ function toast(message) {
 }
 
 function showTab(name) {
+  if (state.offline && name !== 'sales') {
+    toast('Disponible au retour du réseau. Tu peux continuer à vendre.');
+    return;
+  }
   if (
     name === 'stockIntelligence' &&
     !stockIntelligenceLoading &&
@@ -864,6 +1013,8 @@ function logout(message = '') {
   hideResumeView();
   sessionNeedsCheck = true;
   localStorage.removeItem(RESUME_CONTEXT_KEY);
+  void window.WhatzabiOfflineStart?.clear();
+  leaveOffline();
   quickAuthUI?.clear();
   token = '';
   localStorage.removeItem('whatzabi_token');
@@ -1001,7 +1152,7 @@ function render() {
   ).length;
 
   const lowStockProducts = products.filter((product) => {
-    const stock = Number(product.stock || 0);
+    const stock = sellableStock(product);
     const threshold = Number(product.threshold || 0);
 
     // Catalogue partagé : un produit jamais stocké dans CETTE boutique
@@ -1044,8 +1195,8 @@ function render() {
     $('criticalStockItems').innerHTML = lowStockProducts.length
       ? lowStockProducts
           .sort((a, b) => {
-            const stockA = Number(a.stock || 0);
-            const stockB = Number(b.stock || 0);
+            const stockA = sellableStock(a);
+            const stockB = sellableStock(b);
 
             if (stockA !== stockB) return stockA - stockB;
 
@@ -1055,7 +1206,7 @@ function render() {
             );
           })
           .map((product) => {
-            const stock = Number(product.stock || 0);
+            const stock = sellableStock(product);
             const threshold = Number(product.threshold || 0);
 
             const status = stock <= 0
@@ -1100,7 +1251,7 @@ function render() {
   $('activityStock').innerHTML = products.length
     ? products
         .map((product) => {
-          const stock = Number(product.stock || 0);
+          const stock = sellableStock(product);
           const threshold = Number(product.threshold || 0);
 
           const status =
@@ -1169,8 +1320,9 @@ function render() {
             <div class="item-main">
               <div class="item-title">${esc(product.name)}</div>
               <div class="item-meta">
-                ${product.category_id && window.whatzabiProductCats?.label(product) ? `<span class="pcat-tag">${esc(window.whatzabiProductCats.label(product))}</span> · ` : ''}Stock boutique: ${product.stock} ${esc(product.unit)}
+                ${product.category_id && window.whatzabiProductCats?.label(product) ? `<span class="pcat-tag">${esc(window.whatzabiProductCats.label(product))}</span> · ` : ''}Stock boutique: ${esc(stockText(product))}
                 · Seuil: ${product.threshold}
+                ${window.whatzabiRetail?.meta(product) || ''}
               </div>
             </div>
 
@@ -1194,6 +1346,7 @@ function render() {
                   >
                     Modifier
                   </button>
+                  ${window.whatzabiRetail?.button(product) || ''}
                 </div>
               ` : ''}
             </div>
@@ -1335,7 +1488,7 @@ function render() {
     '<option value="">Produit</option>' +
     products
       .map(
-        (product) => `<option value="${product.id}">${esc(product.name)} — stock ${product.stock} — ${fmt(product.price)}</option>`,
+        (product) => `<option value="${product.id}">${esc(product.name)} — stock ${sellableStock(product)} — ${fmt(product.price)}</option>`,
       )
       .join('');
   if([...$('saleCustomer').options].some(o=>o.value===classicSelection.customer))$('saleCustomer').value=classicSelection.customer;
@@ -2007,7 +2160,7 @@ async function updateOfflineSyncBadge() {
       'has-blocked'
     );
 
-    if (!navigator.onLine) {
+    if (!navigator.onLine || state.offline) {
       badge.classList.add(
         'is-offline'
       );
@@ -2176,7 +2329,7 @@ window.addEventListener(
   () => {
     window.setTimeout(
       () => {
-        if ($('offlineResumeView') && !$('offlineResumeView').hidden) void boot();
+        if (state.offline || ($('offlineResumeView') && !$('offlineResumeView').hidden)) void boot();
         else void syncOfflineSales().catch(error => {
           if (error.isNetworkError) void suspendSession(error);
         });
@@ -2243,27 +2396,44 @@ async function refresh() {
     state.expenses = [];
     renderExpenses();
   }
+  await saveOfflineSnapshot(refreshToken);
 }
 
 async function boot() {
   if (!token || resumeRunning) return;
-  if (!sessionIsUnexpired()) {
-    logout('Session expirée. Reconnecte-toi : tes opérations en attente sont conservées.');
-    return;
-  }
   resumeRunning = true;
+  let slow = null;
   try {
+    if (!sessionIsUnexpired()) {
+      // Session échue pendant une coupure : la vente reste possible, le mot de passe
+      // sera demandé au retour du réseau.
+      if (await offlineSnapshot() && await serverUnreachable() && await openOffline()) return;
+      const waiting = await window.WhatzabiOfflineSales?.pendingCount().catch(() => 0);
+      if (token) {
+        logout(waiting
+          ? `Entre ton mot de passe pour envoyer ${waiting > 1 ? 'tes ' + waiting + ' ventes' : 'ta vente'} en attente sur ce téléphone.`
+          : 'Session expirée. Reconnecte-toi : tes opérations en attente sont conservées.');
+      }
+      return;
+    }
+    // Réseau très lent : on ouvre la caisse sans attendre, puis on se met à jour.
+    if (!state.offline) slow = setTimeout(() => { if ($('appView').hidden) void openOffline(); }, 10_000);
     await refresh();
+    clearTimeout(slow);
+    leaveOffline();
     hideResumeView();
     $('loginView').hidden = true;
     $('appView').hidden = false;
     await updateOfflineSyncBadge();
     await syncOfflineSales();
   } catch (error) {
+    clearTimeout(slow);
     // Only an explicit authentication decision removes the session.
     // Missing data, HTTP 5xx and network failures suspend it without touching outboxes.
-    if (token) await suspendSession(error);
+    if (token && error?.isNetworkError && await openOffline()) return;
+    if (token && !state.offline) await suspendSession(error);
   } finally {
+    clearTimeout(slow);
     resumeRunning = false;
   }
 }
@@ -2318,6 +2488,7 @@ window.addEventListener('storage', event => {
   token = event.newValue || '';
   sessionNeedsCheck = true;
   hideResumeView();
+  leaveOffline();
   state = {products: [], customers: [], sales: [], merchant: null, shops: [], currencyContext: null, finance: null, financePeriod: 'month'};
   $('appView').hidden = true;
   $('loginView').hidden = Boolean(token);
@@ -5799,7 +5970,7 @@ $('stockIntelligenceRefresh')?.addEventListener('click', () => {
         const products = [
           ...candidates,
           ...(state.products || []).filter(p => !seen.has(p.id)).map(p => ({
-            product_id:p.id, name:p.name, stock:p.stock
+            product_id:p.id, name:p.name, stock:sellableStock(p)
           }))
         ];
         const labels = {

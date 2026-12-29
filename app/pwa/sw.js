@@ -1,22 +1,24 @@
-const CACHE = 'whatzabi-pwa-v127-scanner-20261220';
+const CACHE = 'whatzabi-pwa-v128-detail-20261229';
 const ASSETS = [
   '/auth/express-sale.css?v=7-categories-20261208',
   '/auth/app',
-  '/auth/styles.css?v=66-scanner-20261220',
-  '/auth/app.js?v=85-releve-20261216',
+  '/auth/styles.css?v=67-detail-20261229',
+  '/auth/offline-start.js?v=1-horsligne-20261229',
+  '/auth/retail.js?v=1-detail-20261229',
+  '/auth/app.js?v=86-detail-20261229',
   '/auth/categories.js?v=1-categories-20261208',
   '/auth/product-categories.js?v=1-classement-20261215',
   '/auth/customer-statement.js?v=1-releve-20261216',
   '/auth/onboarding.js?v=1-demarrage-20261208',
   '/auth/offline-sales.js?v=4-commercial-20261117',
-  '/auth/express-sale.js?v=26-categories-20261208',
+  '/auth/express-sale.js?v=27-detail-20261229',
   '/auth/smart-catalog.js?v=51-categories-20261208',
   '/auth/quick-auth.js?v=2',
   '/auth/passkeys.js?v=1',
   '/auth/unit-picker.js?v=1-unites-20261119',
   '/auth/labels.js?v=2-roles-20261121',
   '/auth/calculator.js?v=2-calculatrice-20261119',
-  '/auth/purchases.js?v=32-categories-20261208',
+  '/auth/purchases.js?v=33-detail-20261229',
   '/auth/team.js?v=1-equipe-20261123',
   '/auth/price-changes.js?v=2-prix-20261125',
   '/auth/price-requests.js?v=1-demandes-20261125',
@@ -85,14 +87,20 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   event.respondWith((async () => {
+    // Réseau très lent : sans réponse au bout de 5 s, on sert la copie de cette version.
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 5000);
     try {
       // Precache is immutable for this generation: no asynchronous runtime writes
       // that could resurrect a retired worker's cache or mix asset generations.
-      return await fetch(event.request, { cache: 'no-store' });
+      return await fetch(event.request, { cache: 'no-store', signal: abort.signal });
     } catch (error) {
       const cached = await caches.match(event.request, { cacheName: CACHE });
       if (cached) return cached;
+      if (abort.signal.aborted) return fetch(event.request, { cache: 'no-store' });
       throw error;
+    } finally {
+      clearTimeout(timer); // le corps d'une réponse commencée n'est jamais coupé
     }
   })());
 });

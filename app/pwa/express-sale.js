@@ -49,6 +49,11 @@
   let expressStep = 'products';
   let activeCategory = 'all';
 
+  // Le sac et le kilo partagent le même stock : on compte tout le panier ensemble.
+  const cartLevels = (except = null) => stockLevelsAfter(
+    [...cart.values()].filter((l) => l.product.id !== except).map((l) => [l.product.id, l.quantity]));
+  const availableFor = (product) => sellableStock(product, cartLevels(product.id));
+
   const money = (n) => fmt(Number(n || 0));
   const total = () => [...cart.values()].reduce((sum, line) => sum + Number(line.unitPrice ?? line.product.price ?? 0) * line.quantity, 0);
 
@@ -102,6 +107,11 @@
     const id = Number($('expressCustomer')?.value || 0);
     const customer = id ? (state.customers || []).find((c) => Number(c.id) === id) : null;
     if (!customer) { box.hidden = true; box.textContent = ''; box.classList.remove('error'); return; }
+    if (state.offline) {
+      box.hidden = false; box.classList.remove('error');
+      box.textContent = 'Dette connue avant la coupure : ' + money(customer.debt) + '. Les retards ne sont pas vérifiables sans réseau.';
+      return;
+    }
     const today = localToday();
     const open = (state.sales || []).filter((s) => Number(s.customer_id) === id && s.status !== 'cancelled' && Number(s.remaining_amount || 0) > 0);
     const late = open.filter((s) => s.due_date && String(s.due_date) < today);
@@ -179,12 +189,12 @@
     if (!q && activeCategory !== 'all') {
       return products
         .filter(inActiveCategory)
-        .sort((a, b) => (Number(a.stock || 0) <= 0) - (Number(b.stock || 0) <= 0)
+        .sort((a, b) => (sellableStock(a) <= 0) - (sellableStock(b) <= 0)
           || String(a.name).localeCompare(String(b.name), 'fr'));
     }
     if (!q) {
       return [...products]
-        .sort((a, b) => (Number(a.stock || 0) <= 0) - (Number(b.stock || 0) <= 0))
+        .sort((a, b) => (sellableStock(a) <= 0) - (sellableStock(b) <= 0))
         .slice(0, 20);
     }
 
@@ -244,7 +254,7 @@
 
     // Le Top 10 sert à vendre vite : on n'y met pas les produits en rupture.
     return [...ranked, ...fallback]
-      .filter((product) => Number(product.stock || 0) > 0)
+      .filter((product) => sellableStock(product) > 0)
       .slice(0, 10);
   }
 
@@ -263,6 +273,10 @@
     renderExpressSale();
   }
 
+  window.whatzabiExpressFrequentIds = (ids) => {
+    if (Array.isArray(ids)) frequentProductIds = ids;
+    return frequentProductIds;
+  };
   window.whatzabiExpressRefreshFrequentProducts =
     loadFrequentProducts;
 
@@ -270,10 +284,10 @@
     if(sent())return toast('Reprends la vente envoyée avant de modifier le panier.');
     const product = state.products.find((p) => Number(p.id) === Number(productId));
     if (!product) return;
-    if (Number(product.stock || 0) <= 0) return toast(product.name + ' est en rupture de stock');
+    if (sellableStock(product) <= 0) return toast(product.name + ' est en rupture de stock');
     const current = cart.get(product.id);
     const nextQty = (current?.quantity || 0) + 1;
-    if (nextQty > Number(product.stock || 0)) return toast('Stock insuffisant pour ' + product.name);
+    if (nextQty > availableFor(product)) return toast('Stock insuffisant pour ' + product.name);
     if (current?.priceRequestId && nextQty > Number(current.priceRequestQty || 0)) return toast('Le prix validé vaut pour ' + current.priceRequestQty + ' unité(s). Fais une nouvelle demande pour en vendre plus.');
     cart.set(product.id, { ...current, product, quantity: nextQty });
     renderExpressSale();
@@ -286,7 +300,7 @@
     const nextQty = line.quantity + delta;
     if (delta > 0 && line.priceRequestId && nextQty > Number(line.priceRequestQty || 0)) return toast('Le prix validé vaut pour ' + line.priceRequestQty + ' unité(s). Fais une nouvelle demande pour en vendre plus.');
     if (nextQty <= 0) cart.delete(Number(productId));
-    else if (nextQty <= Number(line.product.stock || 0)) line.quantity = nextQty;
+    else if (nextQty <= availableFor(line.product)) line.quantity = nextQty;
     else return toast('Stock insuffisant pour ' + line.product.name);
     renderExpressSale();
   }
@@ -304,7 +318,7 @@
     const qty = Math.max(1, Number(quantity || 1));
     const current = cart.get(product.id);
     const nextQty = (current?.quantity || 0) + qty;
-    const stock = Number(product.stock || 0);
+    const stock = availableFor(product);
 
     if (stock <= 0) {
       throw new Error(product.name + ' est en rupture de stock.');
@@ -375,7 +389,10 @@
       const alreadyInCart = cart.get(product.id)?.quantity || 0;
       const alreadyRequested = simulated.get(product.id) || 0;
       const targetQty = alreadyInCart + alreadyRequested + qty;
-      const stock = Number(product.stock || 0);
+      const stock = sellableStock(product, stockLevelsAfter([
+        ...[...cart.values()].filter((l) => l.product.id !== product.id).map((l) => [l.product.id, l.quantity]),
+        ...[...simulated].filter(([id]) => id !== product.id),
+      ]));
 
       if (stock <= 0) {
         throw new Error(product.name + ' est en rupture de stock.');
@@ -477,7 +494,7 @@
     }
 
     const productButton = (p, frequentClass = '') => {
-      const out = Number(p.stock || 0) <= 0;
+      const out = sellableStock(p) <= 0;
       const qty = cart.get(p.id)?.quantity || 0;
 
       return `
@@ -493,7 +510,7 @@
           <small>
             ${out
               ? 'Rupture'
-              : `Stock ${Number(p.stock || 0)} ${esc(p.unit || '')}`}
+              : `Stock ${sellableStock(p)} ${esc(p.unit || '')}`}
           </small>
 
           ${!out && qty
@@ -514,7 +531,7 @@
 
       suggestionsBox.innerHTML = suggestions
         .map((product) => {
-          const out = Number(product.stock || 0) <= 0;
+          const out = sellableStock(product) <= 0;
 
           return `
             <button
@@ -529,7 +546,7 @@
                   ${
                     out
                       ? 'Rupture'
-                      : `Stock ${Number(product.stock || 0)} ${esc(product.unit || '')}`
+                      : `Stock ${sellableStock(product)} ${esc(product.unit || '')}`
                   }
                 </small>
               </span>
@@ -575,6 +592,8 @@
 
     const lines = [...cart.values()];
     const stats = cartStats();
+    const levels = cartLevels();
+    const left = (product) => Math.max(0, sellableStock(product, levels));
 
     cartBox.innerHTML = lines.length
       ? lines.map(({ product, quantity, unitPrice, priceReason, priceRequest, priceRequestId }) => `
@@ -584,8 +603,8 @@
               <strong>${esc(product.name)}</strong>
               <small>${money(unitPrice ?? product.price)} × ${quantity}</small>
 
-              <small class="${Number(product.stock || 0) - quantity <= Math.max(0, Number(product.threshold || 0)) ? 'express-stock-low' : 'express-stock-left'}">
-                Stock : ${Number(product.stock || 0)} ${esc(product.unit || '')} · reste ${Math.max(0, Number(product.stock || 0) - quantity)} après cette vente
+              <small class="${left(product) <= Math.max(0, Number(product.threshold || 0)) ? 'express-stock-low' : 'express-stock-left'}">
+                Stock : ${sellableStock(product)} ${esc(product.unit || '')} · reste ${left(product)} après cette vente
               </small>
 
               ${unitPrice !== undefined && unitPrice !== Number(product.price)
@@ -931,6 +950,8 @@
             salePayload,
         });
 
+        // Le téléphone retire tout de suite la vente de son stock affiché.
+        applyStockLevels(stockLevelsAfter(salePayload.items.map((i) => [i.product_id, i.quantity])));
         localStorage.removeItem(pendingKey); // Identity and immutable payload now live in the existing durable outbox.
         finishDraft(checkoutScope);
       editingPriceId = null;

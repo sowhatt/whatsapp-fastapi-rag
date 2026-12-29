@@ -18,6 +18,7 @@ from app.models.inventory_count import InventoryLine, InventorySession
 from app.models.open_tab import OpenTab, OpenTabItem
 from app.models.payment import Payment
 from app.models.product import Product
+from app.models.product_detail_link import ProductDetailLink
 from app.models.purchase import Purchase
 from app.models.sale import Sale
 from app.models.shop_inventory import ShopInventory
@@ -43,6 +44,7 @@ TENANT_SCOPED_MODELS = (
     OpenTabItem,
     ShopInventory,
     ShopOperation,
+    ProductDetailLink,
     InventorySession,
     InventoryLine,
 )

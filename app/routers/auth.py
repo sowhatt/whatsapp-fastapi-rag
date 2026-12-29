@@ -223,6 +223,22 @@ def pwa_inventory_script():
     )
 
 
+@router.get("/offline-start.js", include_in_schema=False)
+def pwa_offline_start_script():
+    return FileResponse(
+        PWA_DIR / "offline-start.js",
+        media_type="application/javascript",
+    )
+
+
+@router.get("/retail.js", include_in_schema=False)
+def pwa_retail_script():
+    return FileResponse(
+        PWA_DIR / "retail.js",
+        media_type="application/javascript",
+    )
+
+
 @router.get("/activity.js", include_in_schema=False)
 def pwa_activity_script():
     return FileResponse(

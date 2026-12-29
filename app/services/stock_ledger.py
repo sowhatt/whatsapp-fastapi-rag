@@ -31,6 +31,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.db.tenant import get_current_merchant
 from app.models.product import Product
 from app.models.stock_movement import StockMovement
+from app.services.product_detail import ancestors, link_of
 from app.services.shop_context_service import (
     adjust_stock,
     get_current_shop_id,
@@ -41,6 +42,10 @@ from app.services.shop_context_service import (
 
 # Références déjà rattachées à la boutique par leur propre opération.
 _ATTRIBUTED_BY_PARENT = frozenset({"sale", "purchase"})
+
+# Sorties qui peuvent ouvrir une unité du produit en gros (vente, ou ouverture en cascade).
+# Un comptage ou une annulation d'achat ne doit jamais ouvrir un sac.
+_OPENS_PARENT = frozenset({"sale_out", "detail_open_out"})
 
 
 @dataclass(frozen=True)
@@ -59,11 +64,54 @@ def lock_stock_rows(db: Session, products: Iterable[Product]) -> None:
     """
     db.flush()
     seen: set[int] = set()
-    for product in sorted(products, key=lambda p: p.id):
+    for product in sorted(_with_parents(db, products), key=lambda p: p.id):
         if product.id in seen:
             continue
         seen.add(product.id)
         get_effective_stock(product, db, lock=True)
+
+
+def _with_parents(db: Session, products: Iterable[Product]) -> list[Product]:
+    """Ajoute les produits en gros qu'une vente au détail pourrait devoir ouvrir."""
+    family: list[Product] = []
+    for product in products:
+        family.append(product)
+        family.extend(parent for _link, parent in ancestors(db, product))
+    return family
+
+
+def open_parent_units(db: Session, product: Product, needed: int, *, occurred_at: datetime | None = None) -> int:
+    """Ouvre juste assez d'unités du produit en gros pour obtenir `needed` unités de détail.
+
+    Écrit deux mouvements (sortie du gros, entrée du détail) dans la transaction en cours et
+    reporte le coût d'achat. Renvoie le nombre d'unités ouvertes, 0 si le produit n'est pas
+    relié à un produit en gros. Lève ValueError si le gros ne suffit pas.
+    """
+    link = link_of(db, product.id)
+    if link is None or needed <= 0:
+        return 0
+    parent = db.get(Product, link.parent_product_id)
+    if parent is None:
+        return 0
+    count = -(-needed // link.units_per_parent)
+    produced = count * link.units_per_parent
+    note = f"Ouverture : {count} {parent.unit} de {parent.name} → {produced} {product.unit}"[:255]
+    apply_stock_movement(
+        db, parent, -count, movement_type="detail_open_out", reference_type="product_detail",
+        reference_id=link.id, note=note, occurred_at=occurred_at,
+    )
+    change = apply_stock_movement(
+        db, product, produced, movement_type="detail_open_in", reference_type="product_detail",
+        reference_id=link.id, note=note, occurred_at=occurred_at, realign_product=True,
+    )
+    if int(parent.purchase_price or 0) > 0:
+        from app.services.purchase_rules import weighted_average_cost
+
+        product.purchase_price = weighted_average_cost(
+            change.before, product.purchase_price, produced, count * int(parent.purchase_price)
+        )
+        db.flush()
+    return count
 
 
 def _realign_loaded_product(product: Product, new_stock: int, db: Session) -> None:
@@ -120,6 +168,11 @@ def apply_stock_movement(
             return StockChange(before=before, after=before, delta=0, movement=existing)
     if delta == 0:
         return StockChange(before=before, after=before, delta=0, movement=None)
+
+    if delta < 0 and before < -delta and movement_type in _OPENS_PARENT:
+        # Détail insuffisant : on ouvre le nombre de sacs nécessaire avant de sortir le détail.
+        if open_parent_units(db, product, -delta - before, occurred_at=occurred_at or created_at):
+            before = get_effective_stock(product, db, lock=True)
 
     after = adjust_stock(product, delta, db)
 

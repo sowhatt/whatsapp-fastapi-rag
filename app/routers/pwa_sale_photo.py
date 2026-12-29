@@ -16,6 +16,7 @@ from app.services.sale_photo_service import (
     SalePhotoUnavailable,
     analyze_sale_photo,
 )
+from app.services.product_detail import sellable_stock
 from app.services.shop_context_service import (
     get_current_shop_id,
     get_effective_stock,
@@ -122,7 +123,7 @@ async def extract_sale_photo(
                 continue
 
             if product.id not in stocks:
-                stocks[product.id] = get_effective_stock(product, db)
+                stocks[product.id] = sellable_stock(db, product)
 
             line["product_candidates"].append(dict(
                 product_id=product.id,

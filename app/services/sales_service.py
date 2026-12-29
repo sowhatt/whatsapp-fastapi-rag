@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models.customer import Customer
 from app.models.product import Product
+from app.services.product_detail import sellable_stock
 from app.schemas.sale import SaleCreate, SaleItemCreate
 from app.services.due_date_service import resolve_due_date
 
@@ -178,10 +179,10 @@ def resolve_sale_intent(intent: dict[str, Any], db: Session) -> ResolvedSale:
                     f"Quantité invalide pour {entry['product']}."
                 )
             entry_product = find_product_by_name(str(entry["product"]), db)
-            if entry_product.stock < entry_quantity:
+            if sellable_stock(db, entry_product) < entry_quantity:
                 raise SaleServiceError(
                     f"Stock insuffisant pour {entry_product.name} : "
-                    f"stock {entry_product.stock}, demandé {entry_quantity}"
+                    f"stock {sellable_stock(db, entry_product)}, demandé {entry_quantity}"
                 )
             entry_amount = entry.get("amount")
             resolved_products.append(
@@ -234,9 +235,9 @@ def resolve_sale_intent(intent: dict[str, Any], db: Session) -> ResolvedSale:
 
     product = find_product_by_name(str(intent["product"]), db)
 
-    if product.stock < quantity:
+    if sellable_stock(db, product) < quantity:
         raise SaleServiceError(
-            f"Stock insuffisant pour {product.name} : stock {product.stock}, demandé {quantity}"
+            f"Stock insuffisant pour {product.name} : stock {sellable_stock(db, product)}, demandé {quantity}"
         )
 
     paid_amount = max(0, total_amount - remaining_amount)
@@ -323,6 +324,6 @@ def preview_sale_from_intent(intent: dict[str, Any], db: Session) -> dict[str, A
         "paid_amount": resolved.paid_amount,
         "remaining_amount": resolved.remaining_amount,
         "payment_channel": resolved.payment_channel,
-        "stock_before": resolved.product.stock,
-        "stock_after": resolved.product.stock - resolved.quantity,
+        "stock_before": sellable_stock(db, resolved.product),
+        "stock_after": sellable_stock(db, resolved.product) - resolved.quantity,
     }

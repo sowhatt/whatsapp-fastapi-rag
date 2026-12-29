@@ -49,8 +49,8 @@ def build_replenishment_recommendations(
     for item in metrics:
         daily_demand = item.velocity_30d
 
-        if daily_demand <= 0:
-            continue
+        if daily_demand <= 0 or item.detail_parent_id is not None:
+            continue  # le détail se rachète en gros
 
         coverage_target = target_days + safety_days
 

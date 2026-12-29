@@ -24,6 +24,8 @@ _LABELS = {
     "purchase_cancel_reversal": "Annulation d'achat",
     "restock_in": "Réapprovisionnement",
     "inventory_adjustment": "Ajustement",
+    "detail_open_out": "Ouverture pour le détail",
+    "detail_open_in": "Détail ouvert",
 }
 
 _HISTORY_SQL = text(

@@ -5,6 +5,8 @@ from math import ceil
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.services.product_detail import links_by_product, sellable_from_levels
+
 
 @dataclass
 class InventoryMetric:
@@ -46,6 +48,11 @@ class InventoryMetric:
 
     # products.created_at (migration 009).
     created_at: datetime | None = None
+
+    # Vente au détail : produit en gros dont celui-ci sort, et stock vendable
+    # (détail ouvert + contenu des unités fermées). Égal à `stock` sinon.
+    detail_parent_id: int | None = None
+    sellable_stock: int | None = None
 
 
 NEW_PRODUCT_DAYS = 14
@@ -89,6 +96,30 @@ def traffic_light(
     if status in ("dormant", "slow") and stock > 0:
         return "purple"
     return "green"
+
+
+def _opened_units(
+    db: Session, *, merchant_id: int, shop_id: int | None, since_30d: datetime, since_90d: datetime,
+) -> dict[int, tuple[int, int]]:
+    """Unités en gros ouvertes pour le détail : {produit: (30 jours, 90 jours)}."""
+    rows = db.execute(
+        text(
+            """
+            SELECT product_id,
+                   SUM(CASE WHEN COALESCE(occurred_at, created_at) >= :since_30d THEN -quantity ELSE 0 END) AS d30,
+                   SUM(-quantity) AS d90
+            FROM stock_movements
+            WHERE merchant_id = :merchant_id
+              AND movement_type = 'detail_open_out'
+              AND (:all_shops OR shop_id = :shop_id)
+              AND COALESCE(occurred_at, created_at) >= :since_90d
+            GROUP BY product_id
+            """
+        ),
+        {"merchant_id": merchant_id, "shop_id": shop_id or 0, "all_shops": shop_id is None,
+         "since_30d": since_30d, "since_90d": since_90d},
+    )
+    return {int(r[0]): (int(r[1] or 0), int(r[2] or 0)) for r in rows}
 
 
 def _resolve_shop_id(db: Session) -> int | None:
@@ -286,8 +317,20 @@ def get_inventory_intelligence(
 
     result: list[InventoryMetric] = []
 
+    links = links_by_product(db, merchant_id)
+    levels = {int(row["product_id"]): int(row["stock"] or 0) for row in rows}
+    # Les sacs ouverts pour le détail sortent aussi du stock : ils comptent dans la demande.
+    opened = _opened_units(
+        db, merchant_id=merchant_id, shop_id=resolved_shop_id,
+        since_30d=since_30d, since_90d=since_90d,
+    ) if links else {}
+
     for row in rows:
+        product_id = int(row["product_id"])
         stock = int(row["stock"] or 0)
+        link = links.get(product_id)
+        cover_stock = sellable_from_levels(product_id, levels, links) if link else stock
+        opened_30d, opened_90d = opened.get(product_id, (0, 0))
         threshold = int(row["threshold"] or 0)
 
         sold_7d = int(row["sold_7d"] or 0)
@@ -307,13 +350,13 @@ def get_inventory_intelligence(
         velocity_days = max(MIN_VELOCITY_DAYS, min(30, ceil(age_days)))
 
         velocity_30d = (
-            sold_30d / float(velocity_days)
-            if sold_30d > 0
+            (sold_30d + opened_30d) / float(velocity_days)
+            if sold_30d + opened_30d > 0
             else 0.0
         )
 
         days_of_cover = (
-            stock / velocity_30d
+            cover_stock / velocity_30d
             if velocity_30d > 0
             else None
         )
@@ -347,7 +390,8 @@ def get_inventory_intelligence(
             else 0
         )
 
-        recommended_quantity = max(
+        # On rachète le sac, jamais le kilo qui en sort.
+        recommended_quantity = 0 if link else max(
             0,
             target_stock - stock,
         )
@@ -363,13 +407,13 @@ def get_inventory_intelligence(
         # 5. rotation rapide
         # 6. normal
         #
-        if stock <= 0:
+        if cover_stock <= 0:
             status = "out_of_stock"
 
         elif (
             velocity_30d > 0
             and (
-                stock <= threshold
+                cover_stock <= threshold
                 or (
                     days_of_cover is not None
                     and days_of_cover < 7
@@ -379,19 +423,20 @@ def get_inventory_intelligence(
             status = "replenish"
 
         elif (
-            sold_90d == 0
+            sold_90d + opened_90d == 0
             and last_sale_at is None
             and age_days < NEW_PRODUCT_DAYS
         ):
             status = "new"
 
-        elif sold_90d == 0:
+        elif sold_90d + opened_90d == 0:
             status = "dormant"
 
         elif (
-            sold_30d == 0
+            sold_30d + opened_30d == 0
             or (
-                days_since_last_sale is not None
+                opened_30d == 0
+                and days_since_last_sale is not None
                 and days_since_last_sale >= 30
             )
             or (
@@ -462,8 +507,10 @@ def get_inventory_intelligence(
 
                 status=status,
                 created_at=row["first_seen_at"],
+                detail_parent_id=link.parent_product_id if link else None,
+                sellable_stock=cover_stock,
                 traffic_light=traffic_light(
-                    stock=stock,
+                    stock=cover_stock,
                     threshold=threshold,
                     days_of_cover=days_of_cover,
                     recommended_quantity=recommended_quantity,

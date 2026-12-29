@@ -352,7 +352,11 @@ def get_stock_360(
                 status=status,
 
                 traffic_light=traffic_light(
-                    stock=current_stock,
+                    stock=(
+                        metric.sellable_stock
+                        if metric is not None and metric.sellable_stock is not None
+                        else current_stock
+                    ),
                     threshold=threshold,
                     days_of_cover=days_of_cover,
                     recommended_quantity=recommended_quantity,

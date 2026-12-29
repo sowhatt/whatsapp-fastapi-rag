@@ -22,6 +22,7 @@ from app.models import (  # noqa: F401 - register every table in Base.metadata
     push_daily_digest,
     product,
     product_barcode,
+    product_detail_link,
     product_image,
     product_publication,
     product_reference,

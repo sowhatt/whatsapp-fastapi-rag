@@ -10,13 +10,33 @@ from app.models.category import Category
 from app.models.product import Product
 from app.models.shop_inventory import ShopInventory
 from app.rbac import current_has_permission, require_permission
-from app.schemas.product import ProductCreate, ProductRead, ProductUpdate
+from app.models.product_detail_link import ProductDetailLink
+from app.schemas.product import (
+    ProductCreate,
+    ProductDetailCreate,
+    ProductDetailOpen,
+    ProductDetailUpdate,
+    ProductRead,
+    ProductUpdate,
+)
+from app.services.product_detail import (
+    MAX_DEPTH,
+    ancestors,
+    depth_above,
+    depth_below,
+    is_above,
+    link_of,
+    links_by_product,
+    sellable_from_levels,
+    sellable_stock,
+    unit_cost_from_parent,
+)
 from app.services.shop_context_service import (
     get_current_shop_id,
     get_effective_stock,
     set_initial_shop_stock,
 )
-from app.services.stock_ledger import apply_stock_movement, set_stock_level
+from app.services.stock_ledger import apply_stock_movement, lock_stock_rows, open_parent_units, set_stock_level
 
 router = APIRouter(tags=["produits"])
 
@@ -32,6 +52,9 @@ def _apply_shop_stock_view(products: list[Product], db: Session) -> list[Product
     shop_id = get_current_shop_id(db)
     if shop_id is None:
         return products
+    merchant_id = get_current_merchant(db)
+    links = links_by_product(db, merchant_id) if merchant_id is not None else {}
+    levels: dict[int, int] = {}
     managed = {
         row[0]
         for row in db.query(ShopInventory.product_id)
@@ -40,7 +63,23 @@ def _apply_shop_stock_view(products: list[Product], db: Session) -> list[Product
     }
     for product in products:
         set_committed_value(product, "stock", get_effective_stock(product, db))
+        levels[product.id] = int(product.stock or 0)
         product.in_shop = product.id in managed
+    for product in products:
+        link = links.get(product.id)
+        if link is None:
+            product.sellable_stock = levels[product.id]
+            continue
+        product.detail_parent_id = link.parent_product_id
+        product.detail_units = link.units_per_parent
+        # `levels` peut être partiel (filtre par catégorie) : on lit alors la base.
+        product.sellable_stock = (
+            sellable_from_levels(product.id, levels, links)
+            if link.parent_product_id in levels and link.parent_product_id not in links
+            else sellable_stock(db, product)
+        )
+        # Le détail est vendable partout où le sac est géré.
+        product.in_shop = product.in_shop or any(parent.id in managed for _l, parent in ancestors(db, product))
     return products
 
 
@@ -297,6 +336,150 @@ def update_product(
         except Exception:  # noqa: BLE001
             pass
     return product
+
+
+def _require_price_permission(db: Session) -> None:
+    if not current_has_permission(db, "product.price"):
+        raise HTTPException(status_code=403, detail="Permission requise : product.price")
+
+
+def _add_detail(
+    db: Session, parent: Product, *, unit: str, units_per_parent: int, price: int, existing: Product | None = None,
+) -> Product:
+    """Crée (ou relie) la fiche vendue au détail. Aucun stock ne bouge."""
+    links = links_by_product(db, parent.merchant_id)
+    if existing is not None:
+        if existing.id in links:
+            raise HTTPException(status_code=409, detail=f"{existing.name} est déjà relié à un produit en gros.")
+        if is_above(existing.id, parent.id, links):
+            raise HTTPException(status_code=400, detail="Un produit ne peut pas être son propre détail.")
+    levels = depth_above(parent.id, links) + 1 + (depth_below(existing.id, links) if existing is not None else 0)
+    if levels > MAX_DEPTH:
+        raise HTTPException(status_code=400, detail="Trop de niveaux de détail pour ce produit.")
+
+    detail = existing
+    if detail is None:
+        unit = " ".join(unit.split()).strip()
+        if not unit or unit.lower() == str(parent.unit or "").lower():
+            raise HTTPException(status_code=400, detail="Choisis une unité différente de celle du produit en gros.")
+        base = parent.name
+        suffix = f" ({parent.unit})"
+        if base.lower().endswith(suffix.lower()):
+            base = base[: -len(suffix)]
+        name = f"{base[: 100 - len(unit) - 3]} ({unit})"
+        if db.query(Product.id).filter(
+            func.lower(Product.name) == name.lower(), Product.merchant_id == parent.merchant_id
+        ).first():
+            raise HTTPException(status_code=409, detail=f"« {name} » existe déjà : relie cette fiche au lieu d'en créer une.")
+        detail = Product(
+            merchant_id=parent.merchant_id, category_id=parent.category_id, name=name,
+            product_type=parent.product_type, brand=parent.brand, variant=parent.variant,
+            unit=unit, stock=0, threshold=0, price=price,
+            purchase_price=unit_cost_from_parent(parent.purchase_price, units_per_parent),
+        )
+        db.add(detail)
+        db.flush()
+        if get_current_shop_id(db) is not None:
+            set_initial_shop_stock(detail, 0, db)
+    else:
+        detail.price = price
+        if not int(detail.purchase_price or 0):
+            detail.purchase_price = unit_cost_from_parent(parent.purchase_price, units_per_parent)
+    db.add(ProductDetailLink(
+        merchant_id=parent.merchant_id, parent_product_id=parent.id, product_id=detail.id,
+        units_per_parent=units_per_parent,
+    ))
+    db.flush()
+    return detail
+
+
+def _own_product(db: Session, product_id: int) -> Product:
+    product = db.query(Product).filter(Product.id == product_id).first()
+    if product is None or product.merchant_id != get_current_merchant(db):
+        raise HTTPException(status_code=404, detail="Produit introuvable")
+    return product
+
+
+@router.post("/products/{product_id}/detail", response_model=list[ProductRead])
+def sell_as_detail(
+    product_id: int,
+    payload: ProductDetailCreate,
+    db: Session = Depends(get_db),
+    _allowed: None = Depends(require_permission("product.create")),
+):
+    """Vendre aussi au détail : relie un sac à son kilo (et au demi-kilo si un prix est donné)."""
+    _require_price_permission(db)
+    parent = _own_product(db, product_id)
+    existing = _own_product(db, payload.existing_product_id) if payload.existing_product_id else None
+    detail = _add_detail(
+        db, parent, unit=payload.unit, units_per_parent=payload.units_per_parent,
+        price=payload.price, existing=existing,
+    )
+    created = [detail]
+    if payload.half_price is not None:
+        created.append(_add_detail(
+            db, detail, unit=f"demi-{detail.unit}"[:30], units_per_parent=2, price=payload.half_price,
+        ))
+    db.commit()
+    for product in created:
+        db.refresh(product)
+    return _apply_shop_stock_view(created, db)
+
+
+@router.patch("/products/{product_id}/detail", response_model=ProductRead)
+def update_detail(
+    product_id: int,
+    payload: ProductDetailUpdate,
+    db: Session = Depends(get_db),
+    _allowed: None = Depends(require_permission("product.update")),
+):
+    """Corrige la contenance pour les prochaines ouvertures ; les stocks ne changent pas."""
+    product = _own_product(db, product_id)
+    link = link_of(db, product.id)
+    if link is None:
+        raise HTTPException(status_code=404, detail="Ce produit n'est pas relié à un produit en gros.")
+    link.units_per_parent = payload.units_per_parent
+    db.commit()
+    db.refresh(product)
+    return _apply_shop_stock_view([product], db)[0]
+
+
+@router.delete("/products/{product_id}/detail", response_model=ProductRead)
+def unlink_detail(
+    product_id: int,
+    db: Session = Depends(get_db),
+    _allowed: None = Depends(require_permission("product.update")),
+):
+    """Sépare le détail du gros : la fiche, son stock et ses ventes sont conservés."""
+    product = _own_product(db, product_id)
+    link = link_of(db, product.id)
+    if link is not None:
+        db.delete(link)
+        db.commit()
+        db.refresh(product)
+    return _apply_shop_stock_view([product], db)[0]
+
+
+@router.post("/products/{product_id}/detail/open", response_model=ProductRead)
+def open_parent(
+    product_id: int,
+    payload: ProductDetailOpen,
+    db: Session = Depends(get_db),
+    _allowed: None = Depends(require_permission("stock.adjust")),
+):
+    """Ouvre un sac à la main, sans vente (utile avant un comptage)."""
+    product = _own_product(db, product_id)
+    link = link_of(db, product.id)
+    if link is None:
+        raise HTTPException(status_code=404, detail="Ce produit n'est pas relié à un produit en gros.")
+    lock_stock_rows(db, [product])
+    try:
+        open_parent_units(db, product, payload.count * link.units_per_parent)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Plus rien à ouvrir en stock.") from exc
+    db.commit()
+    db.refresh(product)
+    return _apply_shop_stock_view([product], db)[0]
 
 
 @router.post('/products/{product_id}/internal-barcode')

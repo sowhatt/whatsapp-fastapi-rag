@@ -22,6 +22,10 @@ GRACE_HOURS = 3  # rattrapage après un redémarrage : on envoie encore jusqu'à
 DEFAULT_TZ = "Africa/Porto-Novo"
 
 
+# Un kilo à zéro n'est pas une rupture : c'est le sac dont il sort qui compte.
+_NOT_DETAIL = " AND NOT EXISTS (SELECT 1 FROM product_detail_links l WHERE l.product_id = products.id)"
+
+
 def shop_tz(shop: Shop) -> ZoneInfo:
     try:
         return ZoneInfo(shop.business_timezone or DEFAULT_TZ)
@@ -61,9 +65,9 @@ def build_digest(db: Session, shop: Shop, local_day: date) -> dict:
         WHERE merchant_id = :merchant AND created_at >= :since AND created_at < :until"""), params).one()
 
     out_count = int(db.execute(text(
-        "SELECT COUNT(*) FROM products WHERE merchant_id = :merchant AND stock <= 0"), params).scalar() or 0)
+        "SELECT COUNT(*) FROM products WHERE merchant_id = :merchant AND stock <= 0" + _NOT_DETAIL), params).scalar() or 0)
     out_names = [r[0] for r in db.execute(text(
-        "SELECT name FROM products WHERE merchant_id = :merchant AND stock <= 0 ORDER BY name LIMIT 3"), params)]
+        "SELECT name FROM products WHERE merchant_id = :merchant AND stock <= 0" + _NOT_DETAIL + " ORDER BY name LIMIT 3"), params)]
 
     cur = shop.currency_code
     shop_label = shop.name or "Boutique"

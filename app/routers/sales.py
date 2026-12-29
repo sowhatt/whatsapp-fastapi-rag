@@ -36,6 +36,7 @@ from app.schemas.sale import (
     SaleCreate,
     SaleRead,
 )
+from app.services.product_detail import sellable_stock
 from app.services.shop_context_service import (
     get_current_shop_id,
     get_effective_stock,
@@ -284,7 +285,7 @@ def lookup_sale_barcode(
         "product_id": product.id,
         "name": product.name,
         "price": product.price,
-        "stock": int(inventory.stock or 0),
+        "stock": sellable_stock(db, product),
         "unit": product.unit,
         "barcode": code,
     }
@@ -398,7 +399,7 @@ def create_sale(
         if not product:
             raise HTTPException(status_code=404, detail=f"Produit introuvable : {item.product_id}")
 
-        available_stock = get_effective_stock(product, db)
+        available_stock = sellable_stock(db, product)
         if available_stock < item.quantity:
             raise HTTPException(
                 status_code=400,
@@ -590,7 +591,7 @@ def create_sale(
         price_approver_id,
     ) in resolved_items:
         try:
-            apply_stock_movement(
+            stock_change = apply_stock_movement(
                 db,
                 product,
                 -quantity,
@@ -607,6 +608,10 @@ def create_sale(
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=f"Stock insuffisant pour le produit {product.name}") from exc
+
+        if stock_change.movement is not None:
+            # L'ouverture d'un sac pendant la vente fixe le coût réel du détail vendu.
+            unit_cost_snapshot = int(product.purchase_price or 0)
 
         allocated_amount = min(remaining_to_allocate, line_total)
         line_remaining = line_total - allocated_amount
@@ -692,7 +697,7 @@ def create_sale(
         # Rupture provoquée par cette vente : prévient le patron, hors requête.
         from app.services import push as push_service
 
-        emptied = sorted({p.name for p, *_rest in resolved_items if int(get_effective_stock(p, db) or 0) <= 0})
+        emptied = sorted({p.name for p, *_rest in resolved_items if sellable_stock(db, p) <= 0})
         if emptied:
             push_service.notify_background(sale.merchant_id, push_service.stockout_payload(emptied))
     except Exception:  # noqa: BLE001 - le push ne doit jamais faire échouer une vente

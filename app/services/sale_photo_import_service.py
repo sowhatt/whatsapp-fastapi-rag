@@ -17,6 +17,7 @@ from app.models.shop_operation import ShopOperation
 from app.models.transaction_event import TransactionEvent
 from app.rbac import has_permission
 from app.routers.sales import allocate_sale_number
+from app.services.product_detail import sellable_stock
 from app.services.shop_context_service import (
     get_current_shop_id,
     get_current_user_id, get_effective_stock,
@@ -148,7 +149,7 @@ def confirm_photo_sales(payload, db):
 
         if payload.affect_stock:
             for product_id, quantity in sorted(needed.items()):
-                if get_effective_stock(products[product_id], db) < quantity:
+                if sellable_stock(db, products[product_id]) < quantity:
                     raise HTTPException(
                         400, "Stock insuffisant pour " + products[product_id].name
                     )

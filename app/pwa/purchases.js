@@ -266,7 +266,7 @@
           .filter(product => product.name.toLocaleLowerCase().includes(($('purchaseProductSearch')?.value || '').trim().toLocaleLowerCase()))
           .map((product) =>
             '<option value="' + product.id + '">' +
-            esc(product.name) + ' · stock ' + Number(product.stock || 0) +
+            esc(product.name) + ' · stock ' + sellableStock(product) +
             '</option>'
           )
           .join('');

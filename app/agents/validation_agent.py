@@ -4,6 +4,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.models.product import Product
+from app.services.product_detail import sellable_stock
 
 
 ENTITY_FORBIDDEN_WORDS = {
@@ -160,10 +161,10 @@ def validate_before_confirmation(action: dict[str, Any], db: Session) -> str | N
                     f"Redis la vente en précisant \"{product.unit}\" pour {product.name}."
                 )
             item_quantity = int(entry.get("quantity") or 0)
-            if product.stock < item_quantity:
+            if sellable_stock(db, product) < item_quantity:
                 return (
                     f"Stock insuffisant pour {product.name}.\n\n"
-                    f"Stock disponible : {product.stock} {product.unit}\n"
+                    f"Stock disponible : {sellable_stock(db, product)} {product.unit}\n"
                     f"Quantité demandée : {item_quantity} {product.unit}\n\n"
                     "Redis la vente avec une quantité plus faible, ou vérifie ton stock."
                 )
@@ -203,14 +204,14 @@ def validate_before_confirmation(action: dict[str, Any], db: Session) -> str | N
                     f"Donne la quantité en {product.unit} ou réponds annuler."
                 )
 
-            if product.stock < quantity:
+            if sellable_stock(db, product) < quantity:
                 action["_awaiting"] = "awaiting_quantity"
                 action["_awaiting_field"] = "quantity"
                 action["unit"] = product.unit
 
                 return (
                     f"Stock insuffisant pour {product.name}.\n\n"
-                    f"Stock disponible : {product.stock} {product.unit}\n"
+                    f"Stock disponible : {sellable_stock(db, product)} {product.unit}\n"
                     f"Quantité demandée : {quantity} {product.unit}\n\n"
                     "Donne une nouvelle quantité ou réponds annuler."
                 )
