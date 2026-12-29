@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from app.domains.core.internal.stock_reservation_model import StockReservation
+from app.domains.core.public.detail_links import DetailLink, family, family_available
 from app.models.product import Product
 from app.models.shop_inventory import ShopInventory
 
@@ -24,6 +25,8 @@ class StockPolicy:
     mode : "tracked" (stock suivi), "daily" (quantité du jour, remise à zéro chaque jour),
         "unlimited" (sur commande, jamais limité par le stock).
     daily_quantity : quantité vendable chaque jour en mode "daily".
+    links : produits vendus au détail et leur produit en gros (sac -> kg).
+    untracked : produits dont les commandes ne sortent pas du stock (quantité du jour, sur commande).
     """
 
     shop_id: int | None = None
@@ -31,6 +34,8 @@ class StockPolicy:
     fail_closed: bool = False
     mode: str = "tracked"
     daily_quantity: int | None = None
+    links: dict[int, DetailLink] = field(default_factory=dict, compare=False)
+    untracked: frozenset[int] = frozenset()
 
 
 UNLIMITED_AVAILABLE = 1_000_000
@@ -58,6 +63,18 @@ def physical_stock(*, product: Product, db: Session, policy: StockPolicy | None 
         )
         return int(value or 0)
     return int(product.stock or 0)
+
+
+def physical_levels(*, merchant_id: int, product_ids, db: Session, policy: StockPolicy) -> dict[int, int]:
+    """Comme `physical_stock`, pour plusieurs produits."""
+    if policy.shop_id is not None:
+        rows = db.query(ShopInventory.product_id, ShopInventory.stock).filter(
+            ShopInventory.merchant_id == merchant_id, ShopInventory.shop_id == policy.shop_id,
+            ShopInventory.product_id.in_(product_ids))
+    else:
+        rows = db.query(Product.id, Product.stock).filter(
+            Product.merchant_id == merchant_id, Product.id.in_(product_ids))
+    return {pid: int(stock or 0) for pid, stock in rows}
 
 
 class ReservationSetError(ValueError):
@@ -205,6 +222,19 @@ def available_stock(
                                 exclude_source_type=exclude_source_type,
                                 exclude_source_id=exclude_source_id)
 
+    buffer = max(0, int(policy.buffer)) if policy is not None else 0
+    members = family(product.id, policy.links) if policy is not None else [product.id]
+    if len(members) > 1:
+        held = {
+            pid: reserved_quantity(
+                merchant_id=product.merchant_id, product_id=pid, db=db, now=now,
+                exclude_source_type=exclude_source_type, exclude_source_id=exclude_source_id,
+            )
+            for pid in members if pid not in policy.untracked
+        }
+        levels = physical_levels(merchant_id=product.merchant_id, product_ids=members, db=db, policy=policy)
+        return max(0, family_available(product.id, levels=levels, held=held, links=policy.links) - buffer)
+
     # Phase A: consumed Online reservations remain unavailable to Online.
     # We deliberately do not mutate Product.stock because Shop is frozen.
     reserved = reserved_quantity(
@@ -215,7 +245,6 @@ def available_stock(
         exclude_source_type=exclude_source_type,
         exclude_source_id=exclude_source_id,
     )
-    buffer = max(0, int(policy.buffer)) if policy is not None else 0
     return max(0, physical_stock(product=product, db=db, policy=policy) - reserved - buffer)
 
 

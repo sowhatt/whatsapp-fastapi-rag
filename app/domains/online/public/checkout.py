@@ -23,6 +23,7 @@ from app.shared.events import CommerceEvents, DomainEvent
 from app.shared.notifications.worker import whatsapp_handoff_url
 from app.shared.outbox import enqueue_domain_event
 from app.shared.tenancy.rls import apply_rls_context
+from app.domains.core.public.detail_links import lock_families
 from app.domains.core.public.stock import reserve_stock
 from app.domains.online.internal.stock_policy import online_available_stock, resolve_stock_policy
 
@@ -177,6 +178,7 @@ def checkout_cart(
 
     # Acquire product locks in a deterministic order across concurrent checkouts.
     resolved_items.sort(key=lambda row: row[0].id)
+    lock_families(merchant_id=store.merchant_id, product_ids=[row[0].id for row in resolved_items], db=db)
 
     delivery_amount = 0
     total = subtotal + delivery_amount

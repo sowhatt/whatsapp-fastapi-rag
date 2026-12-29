@@ -6,6 +6,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.domains.core.internal.stock_reservation_model import StockReservation
+from app.domains.core.public.detail_links import lock_families
 from app.domains.core.public.stock import (
     ReservationSetError, check_reservation_set, expire_reservations,
     has_consumed_reservations, release_reservations, reserve_stock,
@@ -289,6 +290,7 @@ def update_order_status(
 
     if target in {"confirmed", "completed"}:
         quantities = _order_quantities(order, db=db)
+        lock_families(merchant_id=merchant_id, product_ids=quantities, db=db)
         try:
             check_reservation_set(
                 merchant_id=merchant_id, source_type="online_order",
@@ -483,6 +485,7 @@ def revalidate_order_reservations(
         merchant_id=merchant_id, source_type="online_order", source_id=order.id, db=db,
     ):
         raise ValueError("Le stock de cette commande est déjà consommé.")
+    lock_families(merchant_id=merchant_id, product_ids=[item.product_id for item in items], db=db)
     try:
         check_reservation_set(
             merchant_id=merchant_id, source_type="online_order", source_id=order.id,

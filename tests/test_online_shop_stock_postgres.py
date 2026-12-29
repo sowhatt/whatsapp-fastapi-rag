@@ -41,3 +41,36 @@ def test_concurrent_completion_with_shop_stock_exits_once(pg):  # noqa: F811
             reference_type="online_order", reference_id=order_id).all()
         assert len(moves) == 1 and moves[0].quantity == -2
         assert {r.status for r in db.query(StockReservation).filter_by(source_id=order_id)} == {"settled"}
+
+
+def test_un_sac_nest_pas_vendu_entier_et_au_kilo_en_meme_temps(pg):  # noqa: F811
+    from sqlalchemy import text
+
+    from tests.test_online_detail_links import TABLE, order, rice
+
+    sessions, owner, _ = pg
+    with owner.begin() as connection:
+        connection.execute(text(TABLE.replace("INTEGER PRIMARY KEY", "SERIAL PRIMARY KEY")))
+        connection.execute(text("GRANT SELECT, INSERT ON product_detail_links TO PUBLIC"))
+    for attempt in range(5):
+        with sessions() as db:
+            merchant, _, products, store = rice(db, f"pg-sac-{attempt}", sacks=1, table=False)
+            merchant_id, ids = merchant.id, [p.id for p in products]
+        barrier = Barrier(2)
+
+        def buy(line):
+            with sessions() as db:
+                apply_rls_context(db, merchant_id=merchant_id)
+                product = db.get(type(products[0]), ids[line[0]])
+                current = type(store)
+                shop = db.query(current).filter_by(merchant_id=merchant_id).one()
+                barrier.wait(timeout=10)
+                try:
+                    order(db, shop, [(product, line[1])])
+                    return "ok"
+                except ValueError as exc:
+                    db.rollback()
+                    return "refus" if "insuffisant" in str(exc) else str(exc)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            assert sorted(pool.map(buy, [(0, 1), (1, 30)])) == ["ok", "refus"]

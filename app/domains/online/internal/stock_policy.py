@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
+from app.domains.core.public.detail_links import detail_links, family, family_available
 from app.domains.core.public.stock import StockPolicy, available_stock, business_day_start, reserved_quantities
 from app.domains.online.internal.catalog_models import OnlineProductPublication
 from app.domains.online.internal.models import OnlineStore
@@ -24,6 +25,12 @@ STOCK_MODES = ("tracked", "daily", "unlimited")
 
 def _store_for(merchant_id: int, db: Session) -> OnlineStore | None:
     return db.query(OnlineStore).filter(OnlineStore.merchant_id == merchant_id).first()
+
+
+def _untracked(merchant_id: int, db: Session) -> frozenset[int]:
+    return frozenset(row[0] for row in db.query(OnlineProductPublication.product_id).filter(
+        OnlineProductPublication.merchant_id == merchant_id,
+        OnlineProductPublication.stock_mode.in_(("daily", "unlimited"))))
 
 
 def resolve_stock_policy(*, merchant_id: int, product_id: int | None, db: Session) -> StockPolicy:
@@ -78,7 +85,9 @@ def resolve_stock_policy(*, merchant_id: int, product_id: int | None, db: Sessio
         )
         if override is not None:
             buffer = int(override)
-    return StockPolicy(shop_id=shop_id, buffer=max(0, buffer), fail_closed=fail_closed)
+    links = detail_links(merchant_id=merchant_id, db=db)
+    return StockPolicy(shop_id=shop_id, buffer=max(0, buffer), fail_closed=fail_closed, links=links,
+                       untracked=_untracked(merchant_id, db) if links else frozenset())
 
 
 def online_available_stock(*, product: Product, db: Session, **kwargs) -> int:
@@ -102,7 +111,10 @@ def stock_left_by_product(*, merchant_id: int, db: Session) -> dict[int, int | N
     shelf = dict(db.query(ShopInventory.product_id, ShopInventory.stock).filter(
         ShopInventory.merchant_id == merchant_id, ShopInventory.shop_id == policy.shop_id)) if policy.shop_id else None
     result: dict[int, int | None] = {}
-    for product_id, stock in db.query(Product.id, Product.stock).filter(Product.merchant_id == merchant_id):
+    products = db.query(Product.id, Product.stock).filter(Product.merchant_id == merchant_id).all()
+    levels = dict(products) if shelf is None else shelf
+    tracked_held = {pid: total for pid, total in held.items() if pid not in policy.untracked}
+    for product_id, stock in products:
         pub = pubs.get(product_id)
         if pub is not None and pub.stock_mode == "unlimited":
             result[product_id] = None
@@ -113,6 +125,10 @@ def stock_left_by_product(*, merchant_id: int, db: Session) -> dict[int, int | N
         else:
             override = pub.stock_buffer_override if pub is not None else None
             buffer = store_buffer if override is None else max(0, int(override))
+            if len(family(product_id, policy.links)) > 1:
+                left = family_available(product_id, levels=levels, held=tracked_held, links=policy.links)
+                result[product_id] = max(0, left - buffer)
+                continue
             physical = stock if shelf is None else shelf.get(product_id)
             result[product_id] = max(0, int(physical or 0) - held.get(product_id, 0) - buffer)
     return result
