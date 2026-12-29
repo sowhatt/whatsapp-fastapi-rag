@@ -2,7 +2,7 @@
 // Preserve every local draft/outbox, stop this incompatible document before boot.
 if (!document.getElementById('expressPaidAmount') || !document.getElementById('financeCurrentLabel') || !document.getElementById('financeSupplierPaid')) {
   const notice=document.createElement('section');notice.id='commercialUpgradeRequired';notice.setAttribute('role','alert');notice.style.cssText='padding:24px;background:white;color:#142d29;position:relative;z-index:99999';
-  const message=document.createElement('p');message.textContent='Mise à jour nécessaire. Tes brouillons et opérations en attente sont conservés. Actualise cette page pour reprendre dans le même compte et la même boutique.';
+  const message=document.createElement('p');message.textContent='Mise à jour nécessaire. Vos brouillons et opérations en attente sont conservés. Actualisez cette page pour reprendre dans le même compte et la même boutique.';
   for(const control of document.querySelectorAll('button,input,select,textarea'))control.disabled=true;
   const reload=document.createElement('button');reload.type='button';reload.textContent='Actualiser et conserver les brouillons';reload.onclick=()=>location.reload();notice.append(message,reload);document.body.prepend(notice);reload.focus();
   throw new Error('Document commercial ancien : actualisation explicite nécessaire, stockage conservé.');
@@ -104,11 +104,26 @@ function applyStockLevels(levels) {
   for (const [id, stock] of levels) { const p = productById(id); if (p) p.stock = stock; }
 }
 /** « 140 kg (40 ouverts + 2 sac) » pour un détail, « 3 sac » sinon. */
+/** « 5 sacs », « 1 bouteille », « 47,5 kg » : les abréviations ne prennent pas de s. */
+function unitCount(count, unit) {
+  const [first, ...rest] = String(unit || '').trim().split(' ');
+  const abbreviation = first.length <= 2 || /(^|-)(kg|ml|cl|dl|mg|mm|cm|km)$/i.test(first);
+  const plural = count < 2 || abbreviation || /[sxz]$/i.test(first) ? first : first + (/eau$/i.test(first) ? 'x' : 's');
+  return [Number(count).toLocaleString('fr-FR', { maximumFractionDigits: 2 }), plural, ...rest].join(' ').trim();
+}
+/** Stock réel d'un produit vendu au détail : « 5 sacs + 47,5 kg déjà ouverts ». */
+function openedStockText(root) {
+  const childrenOf = (p) => state.products.filter((c) => Number(c.detail_parent_id) === Number(p.id));
+  const opened = childrenOf(root).map((child) => [
+    childrenOf(child).reduce((sum, c) => sum + Number(c.stock || 0) / Number(c.detail_units), Number(child.stock || 0)), child.unit,
+  ]).filter(([count]) => count > 0).map(([count, unit]) => unitCount(count, unit));
+  return unitCount(Number(root.stock || 0), root.unit) + (opened.length ? ' + ' + opened.join(' + ') + ' déjà ouverts' : '');
+}
 function stockText(product) {
   const parent = product.detail_parent_id ? productById(product.detail_parent_id) : null;
-  const base = `${sellableStock(product)} ${product.unit || ''}`.trim();
+  const base = unitCount(sellableStock(product), product.unit);
   return parent && !parent.detail_parent_id
-    ? `${base} (${Number(product.stock || 0)} déjà ouverts + ${Number(parent.stock || 0)} ${parent.unit || ''})`
+    ? `${base} (${Number(product.stock || 0)} déjà ouverts + ${unitCount(Number(parent.stock || 0), parent.unit)})`
     : base;
 }
 
@@ -354,7 +369,7 @@ async function suspendSession(error) {
   const expectedToken = token;
   if (!expectedToken) return;
   if (!sessionIsUnexpired(expectedToken)) {
-    logout('Session expirée. Reconnecte-toi : tes opérations en attente sont conservées.');
+    logout('Session expirée. Reconnectez-vous : vos opérations en attente sont conservées.');
     return;
   }
   sessionNeedsCheck = true;
@@ -372,22 +387,22 @@ async function suspendSession(error) {
   view.dataset.context = context ? 'available' : 'missing';
   $('offlineResumeTitle').textContent = error?.isNetworkError ? 'Connexion indisponible' : 'Service indisponible';
   $('offlineResumeMessage').textContent =
-    'Ta session est conservée jusqu’à son expiration. Tes brouillons et opérations en attente restent sur cet appareil. ' +
-    'Le serveur vérifiera tes accès avant la reprise. Aucune opération n’est envoyée pour le moment.';
+    'Votre session est conservée jusqu’à son expiration. Vos brouillons et opérations en attente restent sur cet appareil. ' +
+    'Le serveur vérifiera vos accès avant la reprise. Aucune opération n’est envoyée pour le moment.';
   $('offlineResumeShop').textContent = context?.merchant.shop_id
     ? 'Boutique d’origine : ' + (context.merchant.active_shop_name || '#' + context.merchant.shop_id)
     : 'Contexte de boutique indisponible sur cet appareil. Il sera rechargé au retour du réseau.';
   clearTimeout(resumeTimer);
   resumeTimer = setTimeout(() => {
     if (token === expectedToken && !sessionIsUnexpired()) {
-      logout('Session expirée. Reconnecte-toi : tes opérations en attente sont conservées.');
+      logout('Session expirée. Reconnectez-vous : vos opérations en attente sont conservées.');
     }
   }, Math.min(2147483647, Math.max(1, sessionClaims(expectedToken).exp * 1000 - Date.now())));
 }
 async function verifyServerSession() {
   const expectedToken = token;
   if (!sessionIsUnexpired(expectedToken)) {
-    logout('Session expirée. Tes opérations en attente sont conservées.');
+    logout('Session expirée. Vos opérations en attente sont conservées.');
     throw sessionFailure('Session expirée', 401);
   }
   const merchant = await api('/auth/me', {cache: 'no-store'});
@@ -440,12 +455,12 @@ function renderOfflineStart() {
   if (!box) {
     box = document.createElement('div');
     box.id = 'offlineStart'; box.className = 'offline-start'; box.setAttribute('role', 'status');
-    box.innerHTML = '<p></p><button type="button">Réessayer la connexion</button>';
+    box.innerHTML = '<p></p><p id="offlineWaiting" hidden></p><button type="button">Réessayer la connexion</button>';
     box.querySelector('button').addEventListener('click', () => void boot());
     $('identityCard').after(box);
   }
   box.hidden = false;
-  box.querySelector('p').textContent = 'Pas de réseau : tu peux vendre. Les ventes restent sur ce téléphone et partiront au retour du réseau. '
+  box.querySelector('p').textContent = 'Pas de réseau : vous pouvez vendre. Les ventes restent sur ce téléphone et partiront au retour du réseau. '
     + 'Prix et stocks connus le ' + fmtSaleDate(new Date(state.offline.since)) + '.';
   if ($('shopSelector')) $('shopSelector').disabled = true;
 }
@@ -502,7 +517,7 @@ async function api(path, options = {}) {
     throw error;
   }
   if (mutation && path.startsWith('/pwa/') && !sessionIsUnexpired()) {
-    logout('Session expirée. Tes opérations en attente sont conservées.');
+    logout('Session expirée. Vos opérations en attente sont conservées.');
     throw sessionFailure('Session expirée', 401);
   }
   if (mutation && path.startsWith('/pwa/') && sessionNeedsCheck && navigator.onLine) {
@@ -526,7 +541,9 @@ async function api(path, options = {}) {
   let response;
   try {
     response = await fetch(path, {...requestOptions, headers});
-  } catch (error) {
+  } catch (cause) {
+    // Le navigateur répond « Load failed » ou « Failed to fetch » : on le dit en clair.
+    const error = new Error('Pas de réseau. Réessayez dès que la connexion revient.', { cause });
     error.isNetworkError = true;
     sessionNeedsCheck = true;
     throw error;
@@ -577,9 +594,9 @@ async function api(path, options = {}) {
       response.status === 401 &&
       path !== '/auth/login' && !path.startsWith('/auth/quick/') && !path.startsWith('/auth/passkeys/')
     ) {
-      logout('Session expirée ou refusée par le serveur. Tes opérations en attente sont conservées.');
+      logout('Session expirée ou refusée par le serveur. Vos opérations en attente sont conservées.');
     } else if (response.status === 403 && ['/auth/me', '/auth/shops'].includes(path)) {
-      logout('Accès refusé par le serveur. Tes opérations en attente sont conservées.');
+      logout('Accès refusé par le serveur. Vos opérations en attente sont conservées.');
     }
 
     throw error;
@@ -588,16 +605,27 @@ async function api(path, options = {}) {
   return body;
 }
 
+let toastTimer = null;
 function toast(message) {
   const element = $('toast');
+  clearTimeout(toastTimer);
   element.textContent = message;
   element.hidden = false;
-  setTimeout(() => (element.hidden = true), 2500);
+  // Toujours au premier plan : un message caché derrière une fenêtre est un échec silencieux.
+  if (element.showPopover) {
+    element.popover = 'manual';
+    try { element.hidePopover(); } catch { /* pas encore ouvert */ }
+    try { element.showPopover(); } catch { /* le z-index prend le relais */ }
+  }
+  toastTimer = setTimeout(() => {
+    element.hidden = true;
+    try { element.hidePopover?.(); } catch { /* déjà fermé */ }
+  }, Math.max(2500, String(message ?? '').length * 55));
 }
 
 function showTab(name) {
   if (state.offline && name !== 'sales') {
-    toast('Disponible au retour du réseau. Tu peux continuer à vendre.');
+    toast('Cette page a besoin du réseau. Sans réseau, seule la caisse fonctionne : vous pouvez vendre et donner un reçu.');
     return;
   }
   if (
@@ -1216,7 +1244,7 @@ function render() {
             return `<article class="activity-row">
               <div>
                 <strong>${esc(product.name)}</strong>
-                <span>Stock ${stock} ${esc(product.unit)} · seuil configuré ${threshold}</span>
+                <span>Stock ${esc(unitCount(stock, product.unit))} · seuil configuré ${threshold}</span>
               </div>
               ${status}
             </article>`;
@@ -1264,7 +1292,7 @@ function render() {
           return `<article class="activity-row">
             <div>
               <strong>${esc(product.name)}</strong>
-              <span>Stock ${stock} ${esc(product.unit)}</span>
+              <span>Stock ${esc(unitCount(stock, product.unit))}</span>
             </div>
             ${status}
           </article>`;
@@ -1562,8 +1590,19 @@ function openSaleActions(saleId) {
   cancelBtn.hidden =
     !can('sale.cancel') || String(sale.status) === 'cancelled';
 
+  syncSaleActionsNetwork();
   $('saleActionSheet').hidden = false;
 }
+
+// Le reçu et l'annulation ont besoin du serveur : on le dit avant, pas après coup.
+function syncSaleActionsNetwork() {
+  const offline = !navigator.onLine || Boolean(state.offline);
+  $('saleReceiptBtn').disabled = offline;
+  $('saleCancelBtn').disabled = offline;
+  $('saleActionOffline').hidden = !offline;
+}
+window.addEventListener('online', syncSaleActionsNetwork);
+window.addEventListener('offline', syncSaleActionsNetwork);
 
 function closeSaleActions() {
   $('saleActionSheet').hidden = true;
@@ -1590,7 +1629,7 @@ async function generateSaleReceipt(saleId) {
   // Open synchronously so mobile browsers do not block the receipt window.
   const receiptWindow = window.open('', '_blank');
   if (!receiptWindow) {
-    toast('Autorise les fenêtres contextuelles pour générer le reçu.');
+    toast('Autorisez les fenêtres contextuelles pour générer le reçu.');
     return;
   }
 
@@ -1692,6 +1731,7 @@ async function generateSaleReceipt(saleId) {
           <h1>${receiptEscape(shopName)}</h1>
           <div>Reçu de vente #${receiptEscape(receiptNumber)}</div>
           <div><strong>Date :</strong> ${receiptEscape(fmtSaleDate(sale.created_at))}</div>
+          ${sale.offline_sale_id ? `<div>Référence : ${receiptEscape(window.whatzabiSaleReference?.(sale.offline_sale_id) || '')}</div>` : ''}
           <div class="muted">Généré par Whatzabi</div>
           ${cancelled ? '<div class="cancelled">VENTE ANNULÉE</div>' : ''}
         </header>
@@ -1722,9 +1762,7 @@ async function generateSaleReceipt(saleId) {
         <p><strong>Paiement</strong><br>${paymentText}</p>
 
         <p class="muted">
-          Ce document est un reçu de vente Whatzabi. Il ne constitue pas une facture
-          normalisée ou fiscale tant que le module de facturation réglementaire
-          applicable n'est pas activé.
+          Ce reçu confirme la vente. Ce n'est pas une facture normalisée.
         </p>
 
         <div class="actions">
@@ -1779,7 +1817,7 @@ async function generateSaleReceipt(saleId) {
 
               if (navigator.clipboard?.writeText) {
                 await navigator.clipboard.writeText(RECEIPT_SHARE_TEXT);
-                alert('Reçu copié. Tu peux maintenant le coller dans WhatsApp, SMS ou e-mail.');
+                alert('Reçu copié. Vous pouvez maintenant le coller dans WhatsApp, SMS ou e-mail.');
                 return;
               }
 
@@ -1849,7 +1887,7 @@ async function cancelSaleFromActions(saleId) {
   }
 
   if (!can('sale.cancel')) {
-    toast('Ton rôle ne permet pas d’annuler une vente.');
+    toast('Votre rôle ne permet pas d’annuler une vente.');
     return;
   }
 
@@ -2411,8 +2449,8 @@ async function boot() {
       const waiting = await window.WhatzabiOfflineSales?.pendingCount().catch(() => 0);
       if (token) {
         logout(waiting
-          ? `Entre ton mot de passe pour envoyer ${waiting > 1 ? 'tes ' + waiting + ' ventes' : 'ta vente'} en attente sur ce téléphone.`
-          : 'Session expirée. Reconnecte-toi : tes opérations en attente sont conservées.');
+          ? `Entrez votre mot de passe pour envoyer ${waiting > 1 ? 'vos ' + waiting + ' ventes' : 'votre vente'} en attente sur ce téléphone.`
+          : 'Session expirée. Reconnectez-vous : vos opérations en attente sont conservées.');
       }
       return;
     }
@@ -3848,7 +3886,7 @@ $('voiceContinueBtn').addEventListener('click', () => {
 
   if (!can('sale.create')) {
     showVoiceProblem(
-      'Ton rôle ne permet pas d’enregistrer une vente.'
+      'Votre rôle ne permet pas d’enregistrer une vente.'
     );
     return;
   }

@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Whatzabi</title>
   <link rel="manifest" href="/auth/manifest.webmanifest">
-  <link rel="stylesheet" href="/auth/styles.css?v=67-detail-20261229">
+  <link rel="stylesheet" href="/auth/styles.css?v=68-messages-20261229">
   <link rel="stylesheet" href="/auth/express-sale.css?v=7-categories-20261208">
 </head>
 <body>
@@ -2080,15 +2080,16 @@
   <script src="/auth/quick-auth.js?v=2" defer></script>
   <script src="/auth/passkeys.js?v=1" defer></script>
   <script src="/auth/offline-start.js?v=1-horsligne-20261229" defer></script>
-  <script src="/auth/app.js?v=86-detail-20261229" defer></script>
+  <script src="/auth/app.js?v=87-messages-20261229" defer></script>
   <script src="/auth/categories.js?v=1-categories-20261208" defer></script>
   <script src="/auth/product-categories.js?v=1-classement-20261215" defer></script>
   <script src="/auth/customer-statement.js?v=1-releve-20261216" defer></script>
   <script src="/auth/onboarding.js?v=1-demarrage-20261208" defer></script>
-  <script src="/auth/offline-sales.js?v=4-commercial-20261117" defer></script>
+  <script src="/auth/offline-sales.js?v=5-recu-20261229" defer></script>
   <script src="/auth/retail.js?v=1-detail-20261229" defer></script>
   <script src="/auth/smart-catalog.js?v=51-categories-20261208" defer></script>
-  <script src="/auth/express-sale.js?v=27-detail-20261229" defer></script>
+  <script src="/auth/express-sale.js?v=28-unites-20261229" defer></script>
+  <script src="/auth/pending-sales.js?v=1-recu-20261229" defer></script>
   <script src="/auth/unit-picker.js?v=1-unites-20261119" defer></script>
   <script src="/auth/labels.js?v=2-roles-20261121" defer></script>
   <script src="/auth/calculator.js?v=2-calculatrice-20261119" defer></script>
@@ -2249,6 +2250,10 @@
     <h2 id="saleActionTitle">Vente</h2>
     <p id="saleActionMeta" class="muted"></p>
 
+    <p id="saleActionOffline" class="sale-action-offline" role="status" hidden>
+      Pas de réseau : le reçu et l’annulation reviendront avec la connexion.
+    </p>
+
     <div class="sale-action-buttons">
       <button id="saleReceiptBtn" type="button" class="primary">
         🧾 Générer le reçu
@@ -2259,8 +2264,7 @@
     </div>
 
     <p class="muted small">
-      Le reçu est un justificatif de vente. La facture normalisée/fiscale sera branchée
-      séparément lorsque le module réglementaire sera disponible.
+      Le reçu confirme la vente au client. Ce n’est pas une facture normalisée.
     </p>
   </div>
 </div>

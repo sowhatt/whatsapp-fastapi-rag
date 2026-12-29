@@ -235,6 +235,7 @@
     shop_id,
     user_id = state.merchant?.user_id || null,
     payload,
+    receipt = null, // affichage du reçu seulement, jamais envoyé
   }) {
     if (!offline_sale_id) {
       throw new Error(
@@ -262,6 +263,7 @@
       shop_id: Number(shop_id),
       user_id,
       payload,
+      receipt,
       status: 'pending',
       retry_count: 0,
       last_error: null,

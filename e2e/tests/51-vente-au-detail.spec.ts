@@ -21,15 +21,18 @@ test.describe('Vente au détail : sac, kilo et demi-kilo sur un seul stock', () 
     await page.screenshot(shot('1-vendre-au-detail'));
     await dialog.getByRole('button', { name: 'Enregistrer' }).click();
     await expect(page.locator('#toast')).toContainText('se vend maintenant aussi en kg');
-    await expect(page.locator('#productList')).toContainText('150 kg (0 déjà ouverts + 3 sac)');
+    await expect(page.locator('#productList')).toContainText('150 kg (0 déjà ouverts + 3 sacs)');
     await page.locator('#productList').scrollIntoViewIfNeeded();
     await page.screenshot(shot('2-fiches-produits'));
 
     await openTab(page, 'sales');
     await page.locator('#expressSearch').fill(name);
-    const tile = (unit: string) => page.locator('#expressProductGrid [data-add-product]').filter({ has: page.locator('.express-product-name', { hasText: unit ? `(${unit})` : /\d$/ }) });
-    await expect(tile('kg')).toContainText('Stock 150 kg');
-    await expect(tile('demi-kg')).toContainText('Stock 300 demi-kg');
+    // Une seule carte pour le riz, avec ses trois unités dans l'ordre.
+    const card = page.locator('#expressProductGrid .express-family');
+    await expect(card).toHaveCount(1);
+    await expect(card.locator('.express-unit-name b')).toHaveText(['sac', 'kg', 'demi-kg']);
+    await expect(card.locator('.express-family-stock')).toHaveText('Stock : 3 sacs');
+    const tile = (unit: string) => card.locator('.express-unit').filter({ has: page.locator('b', { hasText: new RegExp(`^${unit}$`) }) }).locator('[data-add-product]');
     await page.screenshot(shot('3-caisse'));
 
     // 3 sacs au panier : il ne reste plus un seul kilo à vendre.
@@ -74,6 +77,9 @@ test.describe('Vente au détail : sac, kilo et demi-kilo sur un seul stock', () 
       data: { items: [{ product_id: kg.id, quantity: 97 }], paid_amount: 48500, payment_channel: 'cash' } });
     expect(refused.status()).toBeGreaterThanOrEqual(400);
     expect(await stocks()).toEqual([[1, 1], [46, 96], [1, 193]]);
+    await page.locator('#expressSearch').fill(name);
+    await expect(card.locator('.express-family-stock')).toHaveText('Stock : 1 sac + 46,5 kg déjà ouverts');
+    await page.screenshot(shot('11-stock-apres-vente'));
     expect(demi.detail_units).toBe(2);
   });
 

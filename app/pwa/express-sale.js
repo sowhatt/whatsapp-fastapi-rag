@@ -14,7 +14,7 @@
       if(cart.size && !draftId)draftId=crypto.randomUUID();
       if (cart.size) localStorage.setItem(draftKey(cartScope), JSON.stringify({draftId,lines:[...cart.values()],fields:Object.fromEntries(checkoutFields.map(id=>[id,$(id)?.value || ''])),step:expressStep}));
       else localStorage.removeItem(draftKey(cartScope));
-    } catch { toast('Stockage du brouillon indisponible. Garde cette page ouverte.'); }
+    } catch { toast('Stockage du brouillon indisponible. Gardez cette page ouverte.'); }
   }
   function syncDraftScope() {
     const next = activeScope();
@@ -183,6 +183,19 @@
     return String(product.category_id || '') === activeCategory;
   }
 
+  // Un sac, son kilo et son demi-kilo forment une seule carte à la caisse.
+  function rootOf(product) {
+    let root = product;
+    for (let i = 0; i < 3 && root.detail_parent_id && productById(root.detail_parent_id); i++) root = productById(root.detail_parent_id);
+    return root;
+  }
+  const rootsOf = (products) => [...new Set(products.map(rootOf))];
+  function unitsOf(root) {
+    const units = [root];
+    for (const unit of units) units.push(...shopProducts().filter((p) => Number(p.detail_parent_id) === Number(unit.id)));
+    return units;
+  }
+
   function availableProducts() {
     const q = normalizeSearch(query);
     const products = shopProducts();
@@ -253,8 +266,8 @@
     );
 
     // Le Top 10 sert à vendre vite : on n'y met pas les produits en rupture.
-    return [...ranked, ...fallback]
-      .filter((product) => sellableStock(product) > 0)
+    return rootsOf([...ranked, ...fallback]
+      .filter((product) => sellableStock(product) > 0))
       .slice(0, 10);
   }
 
@@ -468,9 +481,10 @@
 
     if (!grid || !cartBox) return;
 
-    const products = availableProducts();
+    const products = rootsOf(availableProducts());
     const frequent = frequentProducts();
-    const suggestions = suggestionProducts();
+    // Un produit à plusieurs unités se choisit sur sa carte, juste en dessous.
+    const suggestions = suggestionProducts().filter((p) => unitsOf(rootOf(p)).length === 1);
     const suggestionsBox = $('expressSuggestions');
     const frequentSection = $('expressFrequentSection');
     const frequentGrid = $('expressFrequentGrid');
@@ -493,7 +507,31 @@
       tabsBox.scrollLeft = scrolled;
     }
 
+    const familyCard = (units, frequentClass) => `
+      <div class="express-product express-family${frequentClass}${units.some((u) => cart.has(u.id)) ? ' in-cart' : ''}">
+        <span class="express-product-name">${esc(units[0].name)}</span>
+        <small class="express-family-stock">Stock : ${esc(openedStockText(units[0]))}</small>
+        ${units.map((u) => {
+          const out = sellableStock(u) <= 0;
+          const qty = cart.get(u.id)?.quantity || 0;
+          const label = `${u.unit || 'unité'} de ${units[0].name}`;
+          return `<div class="express-unit" data-unit-row="${u.id}">
+            <span class="express-unit-name"><b>${esc(u.unit || 'unité')}</b>${out ? '<small>Rupture</small>' : ''}</span>
+            <strong>${money(u.price)}</strong>
+            ${!out && qty
+              ? `<span class="express-stepper">
+                   <button type="button" class="express-step" data-cart-minus="${u.id}" aria-label="Retirer 1 ${esc(label)}">−</button>
+                   <b>${qty}</b>
+                   <button type="button" class="express-step" data-cart-plus="${u.id}" aria-label="Ajouter 1 ${esc(label)}">+</button>
+                 </span>`
+              : `<button type="button" class="express-unit-add" data-add-product="${u.id}" aria-label="Ajouter 1 ${esc(label)}"${out ? ' disabled' : ''}>Ajouter</button>`}
+          </div>`;
+        }).join('')}
+      </div>`;
+
     const productButton = (p, frequentClass = '') => {
+      const units = unitsOf(p);
+      if (units.length > 1) return familyCard(units, frequentClass);
       const out = sellableStock(p) <= 0;
       const qty = cart.get(p.id)?.quantity || 0;
 
@@ -510,7 +548,7 @@
           <small>
             ${out
               ? 'Rupture'
-              : `Stock ${sellableStock(p)} ${esc(p.unit || '')}`}
+              : `Stock ${esc(unitCount(sellableStock(p), p.unit))}`}
           </small>
 
           ${!out && qty
@@ -546,7 +584,7 @@
                   ${
                     out
                       ? 'Rupture'
-                      : `Stock ${sellableStock(product)} ${esc(product.unit || '')}`
+                      : `Stock ${esc(unitCount(sellableStock(product), product.unit))}`
                   }
                 </small>
               </span>
@@ -604,7 +642,7 @@
               <small>${money(unitPrice ?? product.price)} × ${quantity}</small>
 
               <small class="${left(product) <= Math.max(0, Number(product.threshold || 0)) ? 'express-stock-low' : 'express-stock-left'}">
-                Stock : ${sellableStock(product)} ${esc(product.unit || '')} · reste ${left(product)} après cette vente
+                Stock : ${esc(unitCount(sellableStock(product), product.unit))} · reste ${left(product)} après cette vente
               </small>
 
               ${unitPrice !== undefined && unitPrice !== Number(product.price)
@@ -931,7 +969,7 @@
        */
       if (!merchantId || !shopId) {
         toast(
-          'Connexion perdue. Sélectionne une boutique avant une vente hors ligne.'
+          'Connexion perdue. Sélectionnez une boutique avant une vente hors ligne.'
         );
 
         renderExpressSale();
@@ -939,7 +977,17 @@
       }
 
       try {
-        await offlineManager.enqueue({
+        const queued = await offlineManager.enqueue({
+          receipt: {
+            lines: salePayload.items.map((item) => {
+              const product = productById(item.product_id);
+              return { name: product?.name || 'Produit #' + item.product_id, quantity: item.quantity,
+                price: Number(item.unit_price ?? product?.price ?? 0) };
+            }),
+            customer: state.customers.find((c) => Number(c.id) === Number(salePayload.customer_id))?.name || null,
+            shop: state.merchant?.active_shop_name || state.merchant?.shop_name || null,
+            currency: state.currencyContext?.shop_currency || 'XOF',
+          },
           offline_sale_id:
             offlineSaleId,
           merchant_id:
@@ -967,8 +1015,9 @@
         renderExpressSale();
 
         toast(
-          'Vente enregistrée hors ligne — synchronisation automatique au retour du réseau'
+          'Vente enregistrée hors ligne. Elle partira au retour du réseau.'
         );
+        window.whatzabiPendingSales?.offer(queued);
       } catch (offlineError) {
         toast(
           'Impossible de sauvegarder la vente hors ligne : ' +
@@ -1081,7 +1130,7 @@
       });
       line.priceRequest = { id: req.id, price: req.requested_price, quantity: req.quantity };
       editingPriceId = null;
-      toast('Demande envoyée au gérant. Tu peux continuer, le prix s’appliquera dès qu’il l’accepte.');
+      toast('Demande envoyée au gérant. Vous pouvez continuer, le prix s’appliquera dès qu’il l’accepte.');
       renderExpressSale();
       startPriceRequestPolling();
     } catch (error) {
@@ -1110,7 +1159,7 @@
           approvedQty.set(found.id, found.quantity);
           toast('Prix accepté : ' + money(found.requested_price) + '.');
         } else {
-          toast(found.status === 'rejected' ? 'Prix refusé par le gérant.' : 'Demande expirée, refais-la si besoin.');
+          toast(found.status === 'rejected' ? 'Prix refusé par le gérant.' : 'Demande expirée, refaites-la si besoin.');
         }
         delete line.priceRequest;
         changed = true;
@@ -1201,7 +1250,7 @@
     $('expressPaidAmount').value=String(paid);$('expressDepositChannel').value=channel;
     $('expressDueDate').value='';$('expressTendered').value='';expressStep='payment';
     $('saleForm').closest('details').open=false;persistDraft();renderExpressSale();
-    $('expressCheckout').focus();toast('Vente préparée. Vérifie la situation et l’échéance avant confirmation.');
+    $('expressCheckout').focus();toast('Vente préparée. Vérifiez la situation et l’échéance avant confirmation.');
   };
   window.whatzabiExpressAddScannedProduct = function(productId) {
     add(productId);

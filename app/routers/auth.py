@@ -231,6 +231,14 @@ def pwa_offline_start_script():
     )
 
 
+@router.get("/pending-sales.js", include_in_schema=False)
+def pwa_pending_sales_script():
+    return FileResponse(
+        PWA_DIR / "pending-sales.js",
+        media_type="application/javascript",
+    )
+
+
 @router.get("/retail.js", include_in_schema=False)
 def pwa_retail_script():
     return FileResponse(

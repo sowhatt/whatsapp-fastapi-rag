@@ -33,9 +33,27 @@ test.describe('Ouvrir l’application sans réseau', () => {
 
     await context.setOffline(true);
     await page.reload();
-    await expect(page.locator('#offlineStart')).toContainText('Pas de réseau : tu peux vendre');
+    await expect(page.locator('#offlineStart')).toContainText('Pas de réseau : vous pouvez vendre');
     await expect(page.locator('#sales')).toBeVisible();
     await sell(page, name);
+
+    // Reçu tout de suite, sans réseau : référence provisoire, jamais un numéro définitif.
+    await page.screenshot(shot('8-vente-sans-reseau'));
+    await page.locator('#pendingOffer').getByRole('button', { name: 'Voir le reçu' }).click();
+    const receipt = page.frameLocator('#pendingReceipt iframe').locator('body');
+    await expect(receipt).toContainText(name);
+    await expect(receipt).toContainText(/Référence : T-[0-9A-F]{6}/);
+    await expect(receipt).toContainText('pas une facture normalisée');
+    expect(await receipt.innerText()).not.toMatch(/#\d|NIM|MECeF/);
+    const reference = (await receipt.innerText()).match(/T-[0-9A-F]{6}/)![0];
+    await page.screenshot(shot('9-recu-sans-reseau'));
+    await page.locator('#pendingReceipt [data-close]').click();
+    await expect(page.locator('#pendingSales')).toContainText('En attente du réseau');
+    await expect(page.locator('#offlineWaiting')).toContainText('1 vente pas encore envoyée');
+    await page.locator('#offlineWaiting [data-show-pending]').click();
+    await expect(page.locator('#pendingSales')).toBeInViewport();
+    await page.screenshot(shot('10-ventes-en-attente'));
+
     await page.locator('#expressSearch').fill(name);
     await expect(page.locator('#expressProductGrid')).toContainText('Stock 9');
     await page.screenshot(shot('5-sans-reseau'));
@@ -46,12 +64,23 @@ test.describe('Ouvrir l’application sans réseau', () => {
     await page.reload();
     await page.locator('#expressSearch').fill(name);
     await expect(page.locator('#expressProductGrid')).toContainText('Stock 9');
+    await page.locator('#pendingSales [data-pending-receipt]').first().click();
+    await expect(page.frameLocator('#pendingReceipt iframe').locator('body')).toContainText(reference);
+    await page.keyboard.press('Escape');
     expect(Number((await findProduct(request, token, name)).stock)).toBe(10);
 
     await context.setOffline(false);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await expect.poll(async () => Number((await findProduct(request, token, name)).stock), { timeout: 30_000 }).toBe(9);
     await expect(page.locator('#offlineStart')).toBeHidden();
+    await expect(page.locator('#pendingSales')).toBeHidden();
+    await expect(page.locator('#pendingOffer')).toHaveCount(0);
+    // La même référence figure sur le reçu définitif.
+    await page.locator('#saleList [data-sale-actions]').first().click();
+    const popup = page.waitForEvent('popup');
+    await page.locator('#saleReceiptBtn').click();
+    await expect((await popup).locator('body')).toContainText(reference);
+    await (await popup).close();
     await page.reload();
     await page.waitForTimeout(2500);
     expect(Number((await findProduct(request, token, name)).stock)).toBe(9);
@@ -74,7 +103,7 @@ test.describe('Ouvrir l’application sans réseau', () => {
 
     await context.setOffline(false);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await expect(page.locator('#loginError')).toContainText('envoyer ta vente en attente');
+    await expect(page.locator('#loginError')).toContainText('envoyer votre vente en attente');
   });
 
   test('trois jours sans contact, ou après déconnexion : rien ne s’ouvre', async ({ page, context }) => {
