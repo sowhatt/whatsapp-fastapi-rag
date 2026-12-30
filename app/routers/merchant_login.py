@@ -1,4 +1,6 @@
 """Connexion commerçant par lien à usage unique (page de confirmation, puis session en cookie HttpOnly)."""
+import base64
+import hashlib
 from html import escape
 from urllib.parse import parse_qs
 
@@ -18,6 +20,11 @@ HEADERS = {
     # et la vérification d'origine ne peut plus reconnaître notre propre site. Rien ne sort vers un autre site.
     "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff",
 }
+# Lien créé par Whatzabi Shop à l'instant (deux minutes) : la page s'ouvre sans second appui.
+# Le bouton reste là si le script ne s'exécute pas ; un lien transmis par WhatsApp demande toujours l'appui.
+AUTO_SUBMIT = "document.forms[0].submit()"
+AUTO_HEADERS = {**HEADERS, "Content-Security-Policy": HEADERS["Content-Security-Policy"] + "; script-src 'sha256-"
+                + base64.b64encode(hashlib.sha256(AUTO_SUBMIT.encode()).digest()).decode() + "'"}
 PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>Whatzabi — Mon espace</title><style>
 body{{margin:0;font-family:system-ui,sans-serif;background:#f6f8f4;color:#123f35;display:grid;place-items:center;min-height:100vh}}
@@ -27,8 +34,8 @@ button{{width:100%;min-height:48px;border:0;border-radius:10px;background:#123f3
 </style></head><body><main>{body}</main></body></html>"""
 
 
-def _page(body: str, status: int = 200) -> HTMLResponse:
-    return HTMLResponse(PAGE.format(body=body), status_code=status, headers=HEADERS)
+def _page(body: str, status: int = 200, headers: dict = HEADERS) -> HTMLResponse:
+    return HTMLResponse(PAGE.format(body=body), status_code=status, headers=headers)
 
 
 def _same_origin(request: Request) -> bool:
@@ -40,10 +47,13 @@ def _same_origin(request: Request) -> bool:
 def login_page(request: Request):
     # Aucune consommation ici : les aperçus de lien (WhatsApp) ouvrent la page sans l'épuiser.
     token = escape(request.query_params.get("t", "")[:200], quote=True)
+    from_shop = request.query_params.get("depuis") == "shop"
     return _page(
         '<h1>Ouvrir mon espace</h1><p>Appuyez sur le bouton pour accéder à votre boutique Whatzabi sur cet appareil.</p>'
         f'<form method="post" action="/merchant/connexion"><input type="hidden" name="t" value="{token}">'
         '<button type="submit">Ouvrir mon espace</button></form>'
+        + (f"<script>{AUTO_SUBMIT}</script>" if from_shop else ""),
+        headers=AUTO_HEADERS if from_shop else HEADERS,
     )
 
 
@@ -56,7 +66,7 @@ async def login(request: Request, db: Session = Depends(get_db)):
     form = parse_qs((await request.body())[:2000].decode("utf-8", "ignore"))
     session_secret = redeem_login_link(secret=(form.get("t") or [""])[0], db=db)
     if session_secret is None:
-        return _page('<h1>Lien indisponible</h1><p>Ce lien a expiré ou a déjà été utilisé. Demandez-en un nouveau.</p>', 400)
+        return _page('<h1>Lien indisponible</h1><p>Ce lien a expiré ou a déjà été utilisé. Revenez dans Whatzabi Shop et ouvrez de nouveau votre boutique, ou demandez un nouveau lien.</p>', 400)
     response = RedirectResponse("/merchant", status_code=303, headers=HEADERS)
     response.set_cookie(COOKIE_NAME, session_secret, max_age=int(SESSION_TTL.total_seconds()), httponly=True,
                         secure=is_secure(request), samesite="lax", path="/")

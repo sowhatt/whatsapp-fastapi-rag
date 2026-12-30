@@ -35,6 +35,18 @@ def get_public_store(*, slug: str, db: Session) -> OnlineStore | None:
     )
 
 
+def available_store_slug(*, merchant_id: int, name: str, db: Session) -> str:
+    """Adresse que recevrait la boutique : le nom du commerce, complété si l'adresse est déjà prise."""
+    try:
+        candidate = normalize_store_slug(name)
+    except ValueError:  # nom trop court ou sans lettre latine
+        candidate = f"boutique-{merchant_id}"
+    if db.query(OnlineStore.id).filter(OnlineStore.slug == candidate).first() is None:
+        return candidate
+    suffix = f"-{merchant_id}"
+    return candidate[:80 - len(suffix)].rstrip("-") + suffix
+
+
 def get_or_create_store(
     *,
     merchant_id: int,
