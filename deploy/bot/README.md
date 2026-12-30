@@ -5,11 +5,11 @@ Un commerçant est reconnu par le numéro WhatsApp de son compte dans l'applicat
 
 Mise en ligne, seulement après l'accord de Jo :
 
-1. Sur la base de l'application, lancer une fois `role_lecture.sql` : il crée un compte limité à la lecture.
-   Après la migration 020 (sac/kilo), ajouter `GRANT SELECT ON product_detail_links TO whatzabi_bot;` si le compte existait déjà.
+1. `creer_acces.py`, lancé avant chaque démarrage, crée le compte `whatzabi_bot` limité à la lecture quand `BOT_SETUP_URL`
+   (compte propriétaire) est rempli. Vider `BOT_SETUP_URL` juste après. À refaire une fois après la migration 020 (sac/kilo).
 2. Nouveau service, même branche. Commande : `/app/.venv/bin/python -m uvicorn deploy.bot.runtime:app --host 0.0.0.0 --port $PORT`,
    avec le `RAILPACK_INSTALL_CMD` décrit dans `deploy/pilot/README.md`. Contrôle : `/health/db`.
-3. Variables : `DATABASE_URL` (compte `whatzabi_bot`), `WHATSAPP_APP_SECRET` (secret de l'application Meta, absent de
+3. Variables : `BOT_DB_PASSWORD`, `DATABASE_URL` (compte `whatzabi_bot`), `WHATSAPP_APP_SECRET` (secret de l'application Meta, absent de
    l'ancien bot), `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, et `OPENAI_API_KEY` pour les vocaux.
    Ne pas mettre `ADMIN_TOKEN` ni les secrets de connexion.
 4. Dans Meta, remplacer l'adresse du webhook par `https://<service>/webhooks/whatsapp`. Retour arrière : remettre l'ancienne.

@@ -5,7 +5,7 @@ route d'administration, pas de tâche planifiée, pas de migration au démarrage
 
 Trois verrous : le module de réponse n'écrit rien, chaque connexion est ouverte
 en lecture seule, et DATABASE_URL doit utiliser un compte limité à SELECT
-(deploy/bot/role_lecture.sql).
+(deploy/bot/creer_acces.py).
 """
 import os
 
