@@ -255,6 +255,11 @@ def pwa_activity_script():
     )
 
 
+@router.get("/online-shop.js", include_in_schema=False)
+def pwa_online_shop_script():
+    return FileResponse(PWA_DIR / "online-shop.js", media_type="application/javascript")
+
+
 @router.get("/manifest.webmanifest", include_in_schema=False)
 def pwa_manifest():
     return FileResponse(PWA_DIR / "manifest.webmanifest", media_type="application/manifest+json")

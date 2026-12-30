@@ -2626,3 +2626,16 @@ body.offline-started .express-voice-hint{display:none}
 .offline-ready{margin:8px 0 0;font-size:14px;line-height:1.4;color:#566a67}
 .offline-ready[data-status=yes]{color:#0f766e;font-weight:700}
 .offline-ready[data-status=no]{color:#7a4a00}
+
+/* Ma boutique en ligne */
+.online-shop-card{display:grid;gap:12px}
+.online-shop-card h3,.online-shop-card p,.online-shop-card dl{margin:0}
+.online-shop-card dl{display:grid;gap:2px}
+.online-shop-card dt{font-size:12px;color:#566a67}
+.online-shop-card dd{margin:0 0 8px;font-weight:750;overflow-wrap:anywhere}
+.online-shop-title{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.online-shop-title .off{background:#fdecea;color:#b42318}
+.online-shop-address{overflow-wrap:anywhere;font-weight:650}
+.online-shop-card button{min-height:48px}
+.online-shop-card [hidden]{display:none}
+#onlineShopStatus:empty{display:none}

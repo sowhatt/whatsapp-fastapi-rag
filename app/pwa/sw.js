@@ -1,8 +1,8 @@
-const CACHE = 'whatzabi-pwa-v130-icone-20261229';
+const CACHE = 'whatzabi-pwa-v131-boutique-20261230';
 const ASSETS = [
   '/auth/express-sale.css?v=7-categories-20261208',
   '/auth/app',
-  '/auth/styles.css?v=69-icone-20261229',
+  '/auth/styles.css?v=70-boutique-20261230',
   '/auth/offline-start.js?v=1-horsligne-20261229',
   '/auth/retail.js?v=1-detail-20261229',
   '/auth/app.js?v=88-icone-20261229',
@@ -27,6 +27,7 @@ const ASSETS = [
   '/auth/cash-register.js?v=4-accueil-20261123',
   '/auth/inventory.js?v=5-scanner-20261220',
   '/auth/activity.js?v=1-journal-20261219',
+  '/auth/online-shop.js?v=1-boutique-20261230',
   '/auth/manifest.webmanifest',
   '/auth/icon.svg',
 ];

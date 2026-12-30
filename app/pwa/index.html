@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Whatzabi</title>
   <link rel="manifest" href="/auth/manifest.webmanifest">
-  <link rel="stylesheet" href="/auth/styles.css?v=69-icone-20261229">
+  <link rel="stylesheet" href="/auth/styles.css?v=70-boutique-20261230">
   <link rel="stylesheet" href="/auth/express-sale.css?v=7-categories-20261208">
 </head>
 <body>
@@ -487,6 +487,15 @@
             <span>›</span>
           </button>
 
+          <button id="moreOnlineShop" data-open-tab="onlineShop" type="button" class="more-menu-item" hidden>
+            <span class="more-menu-icon" aria-hidden="true">🛍️</span>
+            <span>
+              <strong>Ma boutique en ligne</strong>
+              <small>Vos produits et commandes sur internet</small>
+            </span>
+            <span aria-hidden="true">›</span>
+          </button>
+
           <button data-open-tab="customers" class="more-menu-item">
             <span class="more-menu-icon">👥</span>
             <span>
@@ -819,6 +828,38 @@
         </div>
         <p id="priceRequestsStatus" class="muted small" role="status" aria-live="polite"></p>
         <div id="priceRequestsList" class="staff-list"></div>
+      </section>
+
+      <section id="onlineShop" class="panel online-shop-panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">Sur internet</span>
+            <h2>Ma boutique en ligne</h2>
+          </div>
+        </div>
+        <p id="onlineShopStatus" class="muted" role="status" aria-live="polite"></p>
+
+        <article id="onlineShopNew" class="card online-shop-card" hidden>
+          <h3>Ouvrez votre boutique en ligne</h3>
+          <p>Vos clients voient vos produits et commandent depuis leur téléphone. Vous choisissez les produits à montrer.</p>
+          <dl>
+            <dt>Nom affiché</dt><dd id="onlineShopNewName"></dd>
+            <dt>Adresse</dt><dd id="onlineShopNewAddress"></dd>
+          </dl>
+          <p class="muted small">L’adresse ne change plus après l’ouverture. Si le nom n’est pas le bon, corrigez-le d’abord dans Paramètres. La page est visible dès l’ouverture par ceux qui ont l’adresse, sans aucun produit tant que vous n’en publiez pas.</p>
+          <button id="onlineShopCreate" type="button">Ouvrir ma boutique en ligne</button>
+        </article>
+
+        <article id="onlineShopReady" class="card online-shop-card" hidden>
+          <div class="online-shop-title">
+            <h3 id="onlineShopName"></h3>
+            <span id="onlineShopState" class="badge"></span>
+          </div>
+          <p id="onlineShopAddress" class="online-shop-address"></p>
+          <p id="onlineShopOffline" class="muted small" hidden>Vos clients ne voient pas cette boutique pour le moment.</p>
+          <button id="onlineShopManage" type="button">Gérer mes produits et commandes</button>
+          <button id="onlineShopShare" type="button" class="ghost">Partager l’adresse à mes clients</button>
+        </article>
       </section>
 
       <section id="priceChanges" class="panel staff-panel">
@@ -2102,6 +2143,7 @@
   <script src="/auth/cash-register.js?v=4-accueil-20261123" defer></script>
   <script src="/auth/inventory.js?v=5-scanner-20261220" defer></script>
   <script src="/auth/activity.js?v=1-journal-20261219" defer></script>
+  <script src="/auth/online-shop.js?v=1-boutique-20261230" defer></script>
 
 
   <div id="catalogSheet" class="catalog-sheet" hidden>
