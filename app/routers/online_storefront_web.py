@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -60,6 +60,15 @@ def _base_url(request: Request) -> str:
         return f"https://{rest}"
 
     return base_url
+
+@router.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+def online_home(request: Request):
+    """L'adresse des boutiques sans nom de boutique mène au site de Whatzabi (temporaire : 302)."""
+    target = seo_rollout.home_redirect_url()
+    if target is None or not seo_rollout.is_seo_host(request.headers.get("host")):
+        raise HTTPException(404)
+    return RedirectResponse(target, status_code=302)
+
 
 @router.get("/shop/media/{name}")
 def shop_media(name: str):
