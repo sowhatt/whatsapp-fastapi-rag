@@ -190,6 +190,14 @@ def test_free_photos_credit_every_author(client, rollout):
     assert {name for row in CATALOGUES["libres"]["products"] for name in row[7]} == set(CREDITS)
 
 
+def test_bare_address_leads_to_the_site_only_on_the_new_host(client, rollout):
+    get = lambda host: client.get("/", headers={"host": host}, follow_redirects=False)
+    assert get(SEO).status_code == 404  # sans variable, rien ne change
+    rollout.setenv("ONLINE_HOME_REDIRECT_URL", "https://www.example.com")
+    assert (get(SEO).status_code, get(SEO).headers["location"]) == (302, "https://www.example.com")
+    assert get(OLD).status_code == 404
+
+
 def test_vitrine_without_photo_or_number_stays_clean():
     html = render_vitrine(store=STORE, products=[{"id": 1, "name": "Riz", "price": 100, "available": True, "seo_slug": "riz"}],
                           categories=[], base_url="https://x.test")

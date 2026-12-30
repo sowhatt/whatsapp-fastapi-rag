@@ -7,6 +7,7 @@ Sans variable d'environnement, rien ne change pour aucune boutique.
     ONLINE_NEW_LOOK_SINCE     date (AAAA-MM-JJ) : les boutiques ouvertes à partir de ce jour ont aussi ces pages,
                               à l'adresse visitée et cachées de Google
     ONLINE_SEO_INDEXED_SLUGS  parmi elles, celles que Google a le droit d'afficher (vide = aucune)
+    ONLINE_HOME_REDIRECT_URL  où mène l'adresse dédiée sans nom de boutique (vide = page introuvable)
 
 Sur l'adresse dédiée, tout est caché de Google sauf les boutiques de ONLINE_SEO_INDEXED_SLUGS.
 Les pages cachées restent lisibles par les robots : c'est ainsi qu'ils voient la consigne « noindex ».
@@ -27,6 +28,10 @@ def _slugs(name: str) -> frozenset[str]:
 
 def seo_base_url() -> str | None:
     return (os.getenv("ONLINE_SEO_BASE_URL") or "").strip().rstrip("/") or None
+
+
+def home_redirect_url() -> str | None:
+    return (os.getenv("ONLINE_HOME_REDIRECT_URL") or "").strip() or None
 
 
 def enriched_slugs() -> frozenset[str]:
