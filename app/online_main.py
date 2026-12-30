@@ -23,6 +23,7 @@ from app.routers.online_storefront_web import router as online_storefront_web_ro
 from app.routers.merchant_pwa import router as merchant_pwa_router
 from app.routers.merchant_api import router as merchant_api_router
 from app.routers.merchant_login import router as merchant_login_router
+from app.routers.shop_bridge import router as shop_bridge_router
 from app.merchant.session_models import install_merchant_session_schema
 from app.security import require_admin_token
 from app.shared.notifications import background as notification_background
@@ -121,6 +122,7 @@ app.include_router(health_router)
 app.include_router(merchant_pwa_router)
 app.include_router(merchant_api_router)
 app.include_router(merchant_login_router)
+app.include_router(shop_bridge_router)
 app.include_router(online_public_router)
 app.include_router(online_storefront_web_router)
 app.include_router(online_admin_web_router)

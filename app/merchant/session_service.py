@@ -19,10 +19,11 @@ def _hash(secret: str) -> str:
     return hashlib.sha256(secret.encode("utf-8")).hexdigest()
 
 
-def issue_login_link(*, merchant_id: int, db: Session, created_by: str = "admin") -> tuple[str, datetime]:
+def issue_login_link(*, merchant_id: int, db: Session, created_by: str = "admin",
+                     ttl: timedelta = LINK_TTL) -> tuple[str, datetime]:
     """Retourne (secret, expiration). Le secret n'est jamais stocké ni relisible."""
     secret = secrets.token_urlsafe(32)
-    expires = datetime.utcnow() + LINK_TTL
+    expires = datetime.utcnow() + ttl
     db.add(MerchantLoginLink(merchant_id=merchant_id, token_hash=_hash(secret), created_by=created_by[:40], expires_at=expires))
     db.commit()
     return secret, expires
