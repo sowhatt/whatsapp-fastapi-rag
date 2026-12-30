@@ -1,7 +1,8 @@
 """Crée ou met à jour le compte `whatzabi_bot`, limité à la lecture. Relançable.
 
 Lancé avant le démarrage du service. Sans BOT_SETUP_URL (compte propriétaire),
-ne fait rien : vider cette variable dès que l'accès est créé.
+ne fait rien : mettre cette variable à « retire » dès que l'accès est créé
+(Railway ignore une valeur vide).
 Ne crée ni ne modifie aucune table. Tout ou rien (une seule transaction).
 """
 import os
@@ -23,7 +24,7 @@ USER_COLUMNS = ("id", "merchant_id", "full_name", "role", "is_active", "created_
 
 def main() -> None:
     owner_url = os.getenv("BOT_SETUP_URL", "").strip()
-    if not owner_url:
+    if not owner_url.startswith("postgres"):
         print("Accès du bot : rien à faire.")
         return
     password = os.environ["BOT_DB_PASSWORD"]
