@@ -757,7 +757,7 @@ main:focus {
 .swatches { display:flex; flex-wrap:wrap; gap:10px; }
 .swatch { width:44px; height:44px; border-radius:50%; border:3px solid #fff; box-shadow:0 0 0 1px var(--line); cursor:pointer; }
 .swatch.on { box-shadow:0 0 0 3px var(--brand); }
-.form-ok { color:#17692f; font-weight:600; }
+.form-ok { color:var(--deep); font-weight:600; }
 .photo-row { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
 .thumb { width:48px; height:48px; border-radius:8px; object-fit:cover; margin-right:10px; flex:none; }
 .thumb-lg { width:72px; height:72px; border-radius:10px; object-fit:cover; }
@@ -801,7 +801,8 @@ main:focus {
 .pill { font-size:12px; white-space:nowrap; }
 .pill.pending { background:#fff1cf; color:#6d4700; }
 .pill.confirmed, .pill.preparing { background:var(--tint); color:var(--brand); }
-.pill.ready, .pill.completed { background:#e8f5ec; color:#17692f; }
+.pill.ready { background:var(--deep); color:#fff; }
+.pill.completed { background:var(--tint); color:var(--deep); }
 .monogram { color:var(--brand); overflow:hidden; }
 .monogram img { width:100%; height:100%; object-fit:cover; display:block; }
 .nav-link { position:relative; }
@@ -827,7 +828,7 @@ a.stat:hover { border-color:var(--brand); }
 .setup a, .setup span.step-done { display:flex; align-items:center; gap:12px; min-height:52px; font-weight:600; }
 .setup .step-done { color:var(--muted); font-weight:400; }
 .setup .mark { flex:none; width:24px; height:24px; border-radius:50%; border:2px solid var(--brand); display:grid; place-items:center; font-size:13px; }
-.setup .step-done .mark { background:#1a7f37; border-color:#1a7f37; color:#fff; }
+.setup .step-done .mark { background:var(--deep); border-color:var(--deep); color:#fff; }
 .setup a .go { margin-left:auto; }
 .chips { display:flex; gap:8px; overflow-x:auto; scrollbar-width:none; margin:0 0 18px; padding:3px; }
 .chips::-webkit-scrollbar { display:none; }
