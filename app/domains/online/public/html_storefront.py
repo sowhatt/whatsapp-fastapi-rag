@@ -1,34 +1,22 @@
 from __future__ import annotations
 
 import json
-import re
 from html import escape
 from typing import Any
 from urllib.parse import quote
 
+from app.domains.online.foundation.theme import is_light as _is_light, safe_color as _color, store_theme
+
 # Change à chaque évolution du CSS/JS de la vitrine : contourne le cache navigateur (1 h).
-ASSET_VERSION = "20261228e"
-_HEX_COLOR = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
-
-
-def _color(value: Any, default: str) -> str:
-    return value if isinstance(value, str) and _HEX_COLOR.match(value) else default
-
-
-def _is_light(color: str) -> bool:
-    hex_value = color.lstrip("#")
-    if len(hex_value) == 3:
-        hex_value = "".join(ch * 2 for ch in hex_value)
-    red, green, blue = (int(hex_value[i:i + 2], 16) for i in (0, 2, 4))
-    return (0.299 * red + 0.587 * green + 0.114 * blue) > 160
+ASSET_VERSION = "20261231a"
 
 
 def _theme_style(store: dict[str, Any]) -> str:
     """Couleurs de la boutique, validées (jamais de CSS libre venant de la base)."""
-    brand = _color(store.get("primary_color"), "#171717")
+    theme = store_theme(store.get("primary_color"))
     accent = _color(store.get("accent_color"), "#1a7f37")
-    on_brand = "#111111" if _is_light(brand) else "#ffffff"
-    return f"<style>:root{{--brand:{brand};--accent:{accent};--on-brand:{on_brand}}}</style>" + _favicon(store)
+    return (f"<style>:root{{--brand:{theme['brand']};--accent:{accent};--on-brand:{theme['on_brand']};"
+            f"--deep:{theme['deep']};--tint:{theme['tint']}}}</style>") + _favicon(store)
 
 
 def _money(value: int | None, currency: str) -> str:

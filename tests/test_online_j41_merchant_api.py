@@ -29,7 +29,7 @@ def test_real_commerce_dashboard_and_badge(env):
     assert bootstrap['notifications']['unread_count'] == 1
     assert 'merchant_id' not in str(bootstrap)
     dashboard = client.get('/merchant-api/dashboard').json()
-    assert dashboard['stats'][0] == {'label':'À confirmer', 'value':1}
+    assert dashboard['stats'][0] == {'label':'À confirmer', 'value':1, 'status':'pending'}
     assert dashboard['recent_orders'][0]['reference'] == order['reference']
     assert 'customer_phone' not in str(dashboard)
     assert client.patch(f'/merchant-api/notifications/{item.id}/read', json={}, headers=HEADERS).status_code == 200

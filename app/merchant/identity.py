@@ -76,7 +76,8 @@ async def authorized_identity(
     if request.headers.get("origin") not in {None, origin} or request.headers.get("sec-fetch-site") not in {None, "same-origin", "none"}:
         raise HTTPException(403, "Origine de la requête refusée.")
     # Closed request contract: no tenant selector, including headers/body.
-    allowed = {"limit", "offset", "order_id"} if request.url.path == "/merchant-api/orders" else set()
+    allowed = {"/merchant-api/orders": {"limit", "offset", "order_id", "status"},
+               "/merchant-api/customers": {"client"}}.get(request.url.path, set())
     if set(request.query_params) - allowed or any(
         key in request.headers for key in ("x-merchant-id", "x-tenant-id", "x-admin-token")
     ):

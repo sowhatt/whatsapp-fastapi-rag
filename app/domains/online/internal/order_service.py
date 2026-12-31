@@ -213,12 +213,15 @@ def list_orders(
     db: Session,
     status: str | None = None,
     query: str | None = None,
+    conditions: tuple = (),
     limit: int = 50,
     offset: int = 0,
 ) -> list[dict]:
     orders_query = db.query(OnlineOrder).filter(OnlineOrder.merchant_id == merchant_id)
     if status:
         orders_query = orders_query.filter(OnlineOrder.status == status)
+    if conditions:
+        orders_query = orders_query.filter(*conditions)
     if query:
         search = f"%{query.strip()}%"
         orders_query = orders_query.filter(

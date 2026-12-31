@@ -4,7 +4,8 @@ import {startRouter, activeModule} from './router.js';
 import {shell, showNetwork} from './components/app-shell.js';
 import {el, errorState} from './components/ui.js';
 import {home} from './views/home.js';
-import {orders} from './views/orders.js';
+import {orders, orderFilter} from './views/orders.js';
+import {customersView, customerView} from './views/customers.js';
 import {notifications} from './views/notifications.js';
 import {catalogView} from './views/catalog.js';
 import {stockView} from './views/stock.js';
@@ -31,11 +32,18 @@ async function render() {
       const params = new URLSearchParams(location.search);
       const id = params.get('order_id');
       const page = Math.max(0, Math.min(10000, Number.parseInt(params.get('page') || '0') || 0));
-      const query = id ? `?order_id=${encodeURIComponent(id)}` : `?limit=25&offset=${page*25}`;
-      view = orders(await api(`/orders${query}`), page, !!id);
-    } else if (module?.enabled && module.key === 'catalog') view = catalogView(await api('/catalog'), Number(new URLSearchParams(location.search).get('product')) || null);
+      const filter = orderFilter(params.get('status'));
+      const query = id ? `?order_id=${encodeURIComponent(id)}` : `?limit=25&offset=${page*25}&status=${filter}`;
+      view = orders(await api(`/orders${query}`), page, !!id, filter);
+    } else if (module?.enabled && module.key === 'catalog') {
+      const params = new URLSearchParams(location.search);
+      view = catalogView(await api('/catalog'), Number(params.get('product')) || null, params.get('filtre'));
+    }
     else if (module?.enabled && module.key === 'stock') view = stockView(await api('/catalog'));
-    else if (module?.enabled && module.key === 'notifications') view = notifications(await api('/notifications'), render);
+    else if (module?.enabled && module.key === 'customers') {
+      const client = Number(new URLSearchParams(location.search).get('client')) || null;
+      view = client ? customerView(await api(`/customers?client=${client}`)) : customersView(await api('/customers'));
+    } else if (module?.enabled && module.key === 'notifications') view = notifications(await api('/notifications'), render);
     else if (module?.enabled && module.key === 'profile') view = shopSettingsView(await api('/store'));
     else view = moduleView(module, bootstrap);
     if (current !== revision) return;

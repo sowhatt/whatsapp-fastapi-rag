@@ -1,6 +1,8 @@
 import {el} from '../components/ui.js';
 import {api} from '../api.js';
 import {state, hold} from '../store.js';
+import {applyTheme} from '../theme.js';
+import {shopCard} from '../components/shop-link.js';
 import {photoPicker, removePhoto} from '../components/image.js';
 
 const FIELDS = ['display_name', 'description', 'contact_whatsapp', 'address', 'city'];
@@ -23,7 +25,8 @@ export function shopSettingsView(initial) {
   async function save(event) {
     event.preventDefault(); if (saving) return;
     saving = true; message = ''; draw();
-    try { data = await api('/store', {method:'PUT', body:JSON.stringify(form)}); ok = true; hold('form', false); if (state.bootstrap) state.bootstrap.merchant.display_name = data.display_name; message = 'Vos réglages sont enregistrés. Votre vitrine est à jour.'; }
+    try { data = await api('/store', {method:'PUT', body:JSON.stringify(form)}); ok = true; hold('form', false); if (state.bootstrap) { state.bootstrap.merchant.display_name = data.display_name; state.bootstrap.merchant.theme = data.theme; }
+      applyTheme(data.theme); message = 'Vos réglages sont enregistrés. Votre boutique est à jour.'; }
     catch (error) { ok = false; message = error.message; }
     saving = false; draw();
   }
@@ -43,8 +46,8 @@ export function shopSettingsView(initial) {
       swatch.style.background = c.value; // un attribut style serait bloqué par la politique de sécurité
       return swatch;
     }));
-    root.replaceChildren(el('p', {class:'eyebrow'}, 'VOTRE VITRINE'), el('h1', {}, 'Ma boutique'),
-      el('p', {class:'intro'}, 'Ce que vos clients voient en ouvrant votre lien.'), preview,
+    root.replaceChildren(el('h1', {}, 'Ma boutique'),
+      el('p', {class:'intro'}, 'Ce que vos clients voient en ouvrant votre lien. La couleur choisie s’applique aussi à cet espace.'), preview,
       el('form', {class:'panel shop-form', onsubmit:save},
         field('display_name', 'Nom de la boutique'),
         field('description', 'Description', {multiline:true, max:500, hint:'Une ou deux phrases pour présenter votre boutique.'}),
@@ -54,7 +57,7 @@ export function shopSettingsView(initial) {
         field('address', 'Adresse', {max:300}), field('city', 'Ville', {max:120}),
         message ? el('p', {role:ok ? 'status' : 'alert', class:ok ? 'form-ok' : 'form-error'}, message) : null,
         el('button', {type:'submit', class:'primary', ...(saving ? {disabled:''} : {})}, saving ? 'Enregistrement…' : 'Enregistrer')),
-      el('a', {class:'secondary', href:data.public_path, target:'_blank', rel:'noopener'}, 'Voir ma vitrine'));
+      state.bootstrap ? shopCard(state.bootstrap.merchant) : '');
     paint();
   }
   draw();

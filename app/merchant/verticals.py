@@ -9,7 +9,7 @@ MODULES = {
     "orders": ("Commandes", "checkout", True, "Suivez vos commandes et leurs paiements."),
     "stock": ("Stock", "catalog", True, "Suivez les quantités disponibles et les alertes."),
     "catalog": ("Produits", "catalog", True, "Présentez et gérez votre catalogue."),
-    "customers": ("Clients", "checkout", False, "Retrouvez vos relations clients."),
+    "customers": ("Clients", "checkout", True, "Qui a commandé, combien de fois, et comment le joindre."),
     "notifications": ("Notifications", "notifications", True, "Retrouvez les événements de votre boutique."),
     "kitchen": ("Cuisine", "checkout", False, "Organisez la préparation en cuisine."),
     "menu": ("Menu", "catalog", False, "Composez votre carte et vos menus."),
@@ -25,7 +25,7 @@ MODULES = {
     "settings": ("Paramètres", None, True, "Installation et notifications sur cet appareil."),
 }
 VERTICALS = {
-    "commerce": ("Commerce", ("home", "orders", "stock", "catalog"), ("customers", "notifications")),
+    "commerce": ("Commerce", ("home", "orders", "catalog", "stock"), ("customers", "notifications")),
     "restaurant": ("Restaurant", ("kitchen", "orders", "menu", "availability"), ("delivery", "customers", "notifications")),
     "rental": ("Location", ("calendar", "bookings", "assets", "returns"), ("deposits", "customers", "notifications")),
 }

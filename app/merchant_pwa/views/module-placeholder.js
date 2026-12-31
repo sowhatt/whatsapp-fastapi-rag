@@ -1,4 +1,4 @@
-import {el, empty} from '../components/ui.js';
+import {el, empty, icon} from '../components/ui.js';
 import {api} from '../api.js';
 import {hold} from '../store.js';
 import {enablePush, dropPush} from '../push.js';
@@ -55,7 +55,8 @@ export function moduleView(module, bootstrap) {
       el('h2', {}, 'Session'), el('p', {}, 'Déconnectez-vous si vous prêtez ou changez ce téléphone. Les alertes s’arrêtent aussi sur cet appareil.'),
       el('button', {type:'button', class:'secondary', onclick:event => logout(leaving, event.currentTarget)}, 'Se déconnecter'), leaving);
   }
-  return el('section', {}, el('h1', {}, 'Tous vos espaces'), el('div', {class:'module-grid'}, bootstrap.navigation.filter(n => n.key !== 'more').sort((a, b) => b.enabled - a.enabled).map(n =>
-    // Un espace pas encore construit se présente, mais ne s'ouvre pas : pas de lien vers une page vide.
-    el(n.enabled ? 'a' : 'div', {class:'panel module-link', href:n.enabled ? n.href : null}, el('h2', {}, n.label), el('p', {}, n.description), el('span', {class:'pill'}, n.enabled ? 'Ouvrir' : 'Pas encore disponible')))));
+  // Un espace pas encore construit se présente, mais ne s'ouvre pas : pas de lien vers une page vide.
+  const line = n => [icon(n.key), el('span', {}, el('strong', {}, n.label), el('small', {}, n.description)), el('span', {class:'end', 'aria-hidden':n.enabled ? 'true' : null}, n.enabled ? '→' : 'Pas encore disponible')];
+  return el('section', {}, el('h1', {}, 'Plus'), el('ul', {class:'menu-list'}, bootstrap.navigation.filter(n => !n.mobile && n.key !== 'home' || !n.enabled).sort((a, b) => b.enabled - a.enabled)
+    .map(n => el('li', {}, n.enabled ? el('a', {href:n.href}, line(n)) : el('div', {class:'soon'}, line(n))))));
 }

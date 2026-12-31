@@ -1,10 +1,12 @@
-import {el, empty, money} from '../components/ui.js';
+import {el, empty, initials, money} from '../components/ui.js';
 import {api} from '../api.js';
 import {photoPicker, removePhoto} from '../components/image.js';
 import {hold} from '../store.js';
 import {cutoutsView} from './cutouts.js';
 
-const MODES = [['tracked', 'Je suis mon stock'], ['daily', 'Quantité du jour'], ['unlimited', 'Sur commande']];
+const MODES = [['tracked', 'Je suis mon stock', 'Le nombre restant vient de Whatzabi Shop.'], ['daily', 'Quantité du jour', 'Un nombre à vendre, remis à neuf chaque jour.'], ['unlimited', 'Sur commande', 'Toujours disponible, vous préparez à la demande.']];
+const FILTERS = [['tous', 'Tous', () => true], ['en-ligne', 'En ligne', i => i.is_published], ['hors-ligne', 'Hors ligne', i => !i.is_published], ['sans-photo', 'Sans photo', i => !i.image_url]];
+export const thumb = item => item.image_url ? el('img', {class:'thumb', src:item.image_url, alt:'', loading:'lazy'}) : el('span', {class:'thumb blank', 'aria-hidden':'true'}, initials(item.name)[0]);
 export const stockText = item => {
   if (item.stock_mode === 'unlimited') return 'Sur commande';
   if (!item.stock_left) return item.stock_mode === 'daily' ? 'Épuisé pour aujourd’hui' : 'Épuisé';
@@ -13,7 +15,10 @@ export const stockText = item => {
 const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
 // `asked` : produit à ouvrir d'emblée (lien venu de l'écran Stock).
-export function catalogView(initial, asked = null) {
+export function catalogView(initial, asked = null, start = null) {
+  let filter = FILTERS.some(([key]) => key === start) ? start : 'tous'; let search = '';
+  const list = el('div', {});
+  const finder = el('input', {type:'search', class:'finder', placeholder:'Chercher un produit', 'aria-label':'Chercher un produit', oninput:() => { search = finder.value; drawList(); }});
   let data = initial; let openId = initial.items.some(i => i.product_id === asked) ? asked : null; let message = '';
   let trial = null; // essai de fond blanc en attente de réponse : {productId, cutout_id, before_url, after_url}
   let busy = false;
@@ -60,6 +65,13 @@ export function catalogView(initial, asked = null) {
       el('button', {type:'button', class:'secondary', disabled:wait, onclick:() => tryWhite(item)}, busy ? 'Préparation…' : 'Mettre sur fond blanc'),
       el('p', {class:'muted'}, `Il vous reste ${plural(offer.left, 'photo')}. Vous verrez le résultat avant de choisir. Le traitement est fait par le service Photoroom.`));
   }
+  function dailyEditor(item) {
+    const set = value => { const n = Math.floor(Number(value)); hold('form', false); if (n >= 1) save(item.product_id, {stock_mode:'daily', daily_quantity:Math.min(9999, n)}); else drawList(); };
+    const input = el('input', {id:'daily-quantity', type:'number', inputmode:'numeric', min:'1', max:'9999', value:String(item.daily_quantity ?? 10), oninput:() => hold('form', true), onchange:() => set(input.value)});
+    // Les boutons partent du nombre affiché, y compris s'il vient d'être tapé.
+    const step = (label, sign, delta) => el('button', {type:'button', class:'step', 'aria-label':label, onclick:() => set(Math.max(1, (Number(input.value) || 0) + delta))}, sign);
+    return el('div', {class:'daily'}, el('label', {for:'daily-quantity'}, 'Quantité du jour'), step('Un de moins', '−', -1), input, step('Un de plus', '+', 1));
+  }
   function row(item) {
     const open = openId === item.product_id;
     const toggle = el('button', {type:'button', class:`switch${item.is_published ? ' on' : ''}`, role:'switch',
@@ -74,17 +86,14 @@ export function catalogView(initial, asked = null) {
       message ? el('p', {role:'alert', class:'form-error'}, message) : null,
       !item.is_published ? el('p', {class:'muted'}, 'Mettez ce produit en ligne pour régler son stock.') : [
         el('p', {class:'eyebrow'}, 'Comment gérer le stock ?'),
-        MODES.map(([mode, label]) => el('button', {type:'button', class:`mode${item.stock_mode === mode ? ' active' : ''}`, 'aria-pressed':String(item.stock_mode === mode),
-          onclick:() => save(item.product_id, mode === 'daily' ? {stock_mode:mode, daily_quantity:item.daily_quantity || 10} : {stock_mode:mode})}, label)),
-        item.stock_mode === 'daily' ? el('div', {class:'daily'}, el('span', {}, 'Quantité du jour'),
-          el('button', {type:'button', class:'step', 'aria-label':'Moins', onclick:() => save(item.product_id, {stock_mode:'daily', daily_quantity:Math.max(1, (item.daily_quantity || 10) - 5)})}, '−'),
-          el('strong', {}, String(item.daily_quantity ?? 10)),
-          el('button', {type:'button', class:'step', 'aria-label':'Plus', onclick:() => save(item.product_id, {stock_mode:'daily', daily_quantity:(item.daily_quantity || 10) + 5})}, '+')) : null
+        MODES.map(([mode, label, hint]) => el('button', {type:'button', class:`mode${item.stock_mode === mode ? ' active' : ''}`, 'aria-pressed':String(item.stock_mode === mode),
+          onclick:() => save(item.product_id, mode === 'daily' ? {stock_mode:mode, daily_quantity:item.daily_quantity || 10} : {stock_mode:mode})}, label, el('small', {}, hint))),
+        item.stock_mode === 'daily' ? dailyEditor(item) : null
       ]) : null;
     return el('li', {class:`catalog-row${item.product_id === asked ? ' asked' : ''}`}, el('div', {class:'catalog-main'},
-      item.image_url ? el('img', {class:'thumb', src:item.image_url, alt:'', loading:'lazy'}) : null,
+      thumb(item),
       el('button', {type:'button', class:'catalog-name', 'aria-expanded':String(open), onclick:() => { openId = open ? null : item.product_id; message = ''; draw(); }},
-        el('strong', {}, item.name), el('span', {class:'muted'}, `${money(item.price, item.currency)} · ${stockText(item)}`)), toggle), detail);
+        el('strong', {}, item.name), el('span', {class:'muted'}, `${money(item.price, item.currency)} · ${item.is_published ? stockText(item) : 'Hors ligne'}`)), toggle), detail);
   }
   function publishAll(ready, incomplete) {
     const skipped = incomplete ? ` ${plural(incomplete, 'produit')} sans prix ${incomplete > 1 ? 'resteront' : 'restera'} hors ligne.` : '';
@@ -104,14 +113,23 @@ export function catalogView(initial, asked = null) {
     const label = offer.ready ? `Vérifier ${plural(offer.ready, 'photo')} sur fond blanc` : offer.waiting ? `Fond blanc : ${plural(offer.waiting, 'photo')} en cours` : 'Fond blanc sur plusieurs photos';
     return el('div', {class:'catalog-actions'}, el('button', {type:'button', class:offer.ready ? 'primary' : 'secondary', disabled:busy ? '' : null, onclick:openBatch}, label));
   }
+  function drawList() {
+    const wanted = search.trim().toLowerCase(); const keep = FILTERS.find(([key]) => key === filter)[2];
+    const shown = data.items.filter(i => (keep(i) && (i.name || '').toLowerCase().includes(wanted)) || i.product_id === openId);
+    list.replaceChildren(data.items.length > 5 ? el('div', {class:'chips', role:'group', 'aria-label':'Filtrer les produits'}, FILTERS.map(([key, label, test]) => el('button', {type:'button', class:`chip${key === filter ? ' on' : ''}`, 'aria-pressed':String(key === filter),
+        onclick:() => { filter = key; openId = null; drawList(); }}, label, el('span', {}, String(data.items.filter(test).length))))) : '',
+      shown.length ? el('ul', {class:'catalog-list'}, shown.map(row)) : el('p', {class:'muted', role:'status'}, 'Aucun produit ne correspond.'));
+  }
   function draw() {
+    drawList();
     const hidden = data.items.filter(i => !i.is_published); const ready = hidden.filter(i => i.price > 0 && (i.name || '').trim()).length;
-    root.replaceChildren(...[el('p', {class:'eyebrow'}, 'VOTRE BOUTIQUE EN LIGNE'), el('h1', {}, 'Mes produits'),
+    root.replaceChildren(...[el('h1', {}, 'Mes produits'),
       el('p', {class:'intro'}, data.total_count ? `${plural(data.published_count, 'produit')} en ligne sur ${data.total_count}.` : ''),
-      ready ? el('div', {class:'catalog-actions'}, el('button', {type:'button', class:'primary', onclick:() => publishAll(ready, hidden.length - ready)}, 'Tout publier')) : null,
+      ready ? el('div', {class:'catalog-actions'}, el('button', {type:'button', class:'primary', onclick:() => publishAll(ready, hidden.length - ready)}, `Mettre en ligne ${plural(ready, 'produit')}`)) : null,
       batchCard(),
       message && openId === null ? el('p', {role:'alert', class:'form-error'}, message) : null,
-      data.items.length ? el('ul', {class:'catalog-list'}, data.items.map(row)) : empty('Aucun produit', 'Ajoutez vos produits dans Whatzabi Shop, ils apparaîtront ici.')].filter(Boolean));
+      data.items.length > 5 ? finder : null,
+      data.items.length ? list : empty('Aucun produit', 'Ajoutez vos produits dans Whatzabi Shop, ils apparaîtront ici.')].filter(Boolean));
   }
   draw();
   return root;

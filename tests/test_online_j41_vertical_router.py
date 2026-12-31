@@ -4,7 +4,7 @@ import pytest
 from app.merchant.verticals import configuration
 
 @pytest.mark.parametrize('kind,labels', [
-    ('commerce', ['Accueil','Commandes','Stock','Produits','Plus']),
+    ('commerce', ['Accueil','Commandes','Produits','Stock','Plus']),
     ('restaurant', ['Cuisine','Commandes','Menu','Disponibilités','Plus']),
     ('rental', ['Calendrier','Réservations','Équipements','Retours','Plus']),
 ])

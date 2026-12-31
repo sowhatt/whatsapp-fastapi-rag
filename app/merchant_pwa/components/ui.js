@@ -1,3 +1,4 @@
+import {api} from '../api.js';
 export function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) {
@@ -14,7 +15,9 @@ const paths = {
   stock: 'm3 7 9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10',
   more: 'M5 5h3v3H5z M16 5h3v3h-3z M5 16h3v3H5z M16 16h3v3h-3z',
   calendar: 'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4',
-  profile: 'M8 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0 M4 21a8 8 0 0 1 16 0',
+  profile: 'M4 9l1.5-5h13L20 9 M4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0A2.7 2.7 0 0 0 20 9 M5 12v9h14v-9 M10 21v-5h4v5',
+  customers: 'M5 8a4 4 0 1 0 8 0 4 4 0 0 0-8 0 M2 21a7 7 0 0 1 14 0 M16 4.500a4 4 0 0 1 0 7 M18 14.500a7 7 0 0 1 4 6.5',
+  settings: 'M4 7h9 M17 7h3 M13 7a2 2 0 1 0 4 0 2 2 0 0 0-4 0 M4 17h3 M11 17h9 M7 17a2 2 0 1 0 4 0 2 2 0 0 0-4 0',
   catalog: 'M4 4h7v7H4z M14 4h6v7h-6z M4 14h7v6H4z M14 14h6v6h-6z',
   kitchen: 'M4 3v6c0 4 6 4 6 0V3 M7 3v18 M18 3v18 M18 3c-5 2-5 9 0 9',
 };
@@ -46,12 +49,24 @@ export function money(value, currency) {
   return new Intl.NumberFormat('fr-FR', {style:'currency', currency}).format(value);
 }
 const articles = items => items.slice(0, 2).map(i => `${i.quantity} × ${i.name}`).join(', ') + (items.length > 2 ? ` et ${items.length - 2} autre${items.length > 3 ? 's' : ''}` : '');
+export const CONFIRM = {cancelled:'Annuler cette commande ? Cette action est définitive.', completed:'Confirmer la remise au client ? Le stock sera mis à jour.'};
+export const initials = name => String(name || '').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '·';
+export const statusPill = order => el('span', {class:`pill ${order.status}`}, order.status_label);
+// L'étape suivante se fait depuis la liste ; ouvrir la commande reste utile pour le détail ou un refus.
+function nextStep(row) {
+  if (!row.next_action) return null;
+  const {status, label} = row.next_action; const feedback = el('p', {role:'alert', class:'form-error'});
+  return el('div', {class:'order-next'}, el('button', {type:'button', class:'primary', 'aria-label':`${label}, ${row.customer_name || row.reference}`, onclick:async event => {
+    if (CONFIRM[status] && !window.confirm(CONFIRM[status])) return;
+    const button = event.currentTarget; button.disabled = true;
+    try { await api(`/orders/${row.id}/status`, {method:'PATCH', body:JSON.stringify({status})}); window.dispatchEvent(new Event('merchant-refresh')); }
+    catch (error) { feedback.textContent = error.message; button.disabled = false; }
+  }}, label), feedback);
+}
 export function orderCards(rows) {
   if (!rows.length) return empty('Aucune commande pour le moment', 'Vos prochaines commandes apparaîtront ici.');
-  return el('div', {class:'order-list'}, rows.map(row => el('a', {class:'order-card', href:row.href},
+  return el('div', {class:'order-list'}, rows.map(row => el('article', {class:'order-card'}, el('a', {class:'order-main', href:row.href},
     el('div', {}, el('strong', {}, row.customer_name || row.reference), row.items.length ? el('p', {}, articles(row.items)) : null,
-      el('p', {class:'muted'}, row.customer_name ? `${row.reference} · ${row.payment_label}` : row.payment_label),
-      row.created_at ? el('p', {class:'muted'}, `Reçue le ${orderDate(row.created_at)}`) : null),
-    el('div', {class:'order-total'}, el('span', {class:'pill'}, row.status_label),
-      el('strong', {}, money(row.total, row.currency))))));
+      el('p', {}, [row.delivery_label, row.payment_label, orderDate(row.created_at)].filter(Boolean).join(' · '))),
+    el('div', {class:'order-total'}, statusPill(row), el('strong', {}, money(row.total, row.currency)))), nextStep(row))));
 }

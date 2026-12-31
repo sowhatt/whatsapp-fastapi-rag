@@ -27,10 +27,10 @@ AUTO_HEADERS = {**HEADERS, "Content-Security-Policy": HEADERS["Content-Security-
                 + base64.b64encode(hashlib.sha256(AUTO_SUBMIT.encode()).digest()).decode() + "'"}
 PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>Whatzabi — Mon espace</title><style>
-body{{margin:0;font-family:system-ui,sans-serif;background:#f6f8f4;color:#123f35;display:grid;place-items:center;min-height:100vh}}
-main{{background:#fff;border:1px solid #dce3dc;border-radius:16px;padding:28px;max-width:360px;margin:16px}}
+body{{margin:0;font-family:system-ui,sans-serif;background:#faf8f5;color:#1d1a17;display:grid;place-items:center;min-height:100vh}}
+main{{background:#fff;border:1px solid #e6e1da;border-radius:16px;padding:28px;max-width:360px;margin:16px}}
 h1{{font-size:22px;margin:0 0 10px}}p{{line-height:1.5}}
-button{{width:100%;min-height:48px;border:0;border-radius:10px;background:#123f35;color:#fff;font-size:16px;font-weight:600}}
+button{{width:100%;min-height:48px;border:0;border-radius:10px;background:#1d1a17;color:#fff;font-size:16px;font-weight:600}}
 </style></head><body><main>{body}</main></body></html>"""
 
 
