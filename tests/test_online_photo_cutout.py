@@ -29,7 +29,7 @@ def env(monkeypatch):
     db, client = environment()
     fake = FakeStorage(); fake.calls = []; fake.reply = Reply(200, _png())
     monkeypatch.setattr(media_storage, "get_storage", lambda: fake)
-    monkeypatch.setenv("PHOTOROOM_API_KEY", "cle"); monkeypatch.setenv("ADMIN_TOKEN", "tok-test")
+    monkeypatch.setenv("PHOTOROOM_API_KEY", "cle"); monkeypatch.setenv("ADMIN_TOKEN", "tok-test"); monkeypatch.setenv("ONLINE_CUTOUT_SLUGS", "*")
     for name in ("PHOTOROOM_SANDBOX", "ONLINE_CUTOUT_FREE", "ONLINE_CUTOUT_MONTHLY_MAX"):
         monkeypatch.delenv(name, raising=False)
 
@@ -276,3 +276,18 @@ def test_isolated_specks_are_removed_but_second_product_stays():
     alone = square((100, 100, 300, 700))
     assert square((100, 100, 300, 700), (600, 400, 606, 420)) == alone
     assert square((100, 100, 300, 700), (500, 500, 600, 700)) != alone
+
+
+def test_reserve_aux_boutiques_choisies(env, monkeypatch):
+    from app.domains.online.internal.models import OnlineStore
+    db, client, fake = env
+    row, p, _ = _shop(db, client)
+    store = db.query(OnlineStore).filter(OnlineStore.merchant_id == row.id).one()
+    for allowed, seen in (("", False), ("autre-boutique", False), (f"autre-boutique, {store.slug}", True), ("*", True)):
+        monkeypatch.setenv("ONLINE_CUTOUT_SLUGS", allowed)
+        assert client.get("/merchant-api/catalog").json()["cutout"]["enabled"] is seen
+        assert (client.get("/online-admin/merchants?q=awa", headers=ADMIN).json()[0]["photo_credits"] is not None) is seen
+        if not seen:
+            assert _try(client, p.id).status_code == 400
+            assert client.post("/merchant-api/photo-cutouts/batch", json={"product_ids": [p.id]}, headers=HEADERS).status_code == 400
+    assert fake.calls == []
