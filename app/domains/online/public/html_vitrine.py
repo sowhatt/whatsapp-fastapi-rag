@@ -126,7 +126,7 @@ def _shelf(store: dict[str, Any], categories: list[str], current: str | None, co
             f'<a href="{base}/rayon/{slug}"{here if name == current else ""}>{_e(name)}</a>' for name, slug in links) + "</nav>"
     tools = ""
     if count >= 2:
-        tools = ('<div class="tools"><label><input type="checkbox" id="dispo"> Disponibles seulement</label>'
+        tools = ('<div class="tools"><label><input type="checkbox" id="dispo"> En stock</label>'
                  '<label>Trier <select id="tri"><option value="">Choix de la boutique</option>'
                  '<option value="asc">Prix croissant</option><option value="desc">Prix décroissant</option></select></label></div>')
     return f'<div class="shelf">{nav}{tools}</div>' if nav or tools else ""

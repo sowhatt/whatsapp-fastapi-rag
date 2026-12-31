@@ -24,7 +24,7 @@ STOREFRONT_CSS = r'''
 @media(max-width:520px){.info-band{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.info-band::-webkit-scrollbar{display:none}.info-band li{white-space:nowrap}.qty-stepper button{height:46px}}
 
 /* ---- v2 : habillage mobile d'abord (couleurs de la boutique via --brand / --on-brand) ---- */
-:root{--brand:#171717;--accent:#1a7f37;--on-brand:#fff}
+:root{--brand:#171717;--accent:#1a7f37;--on-brand:#fff;--deep:#171717;--tint:#f1f1f1}
 :focus-visible{outline:3px solid var(--brand);outline-offset:2px}
 .header-inner{padding:10px 20px}.store-logo{width:40px;height:40px;border-radius:12px}
 .store-name{font-weight:800;font-size:1.05rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -55,7 +55,7 @@ STOREFRONT_CSS = r'''
 .tracking{max-width:560px;margin:0 auto;padding:32px 20px 48px;line-height:1.5}.tracking h1{font-size:1.9rem;line-height:1.15;margin:0 0 8px}.tracking h2{font-size:1.05rem;margin:26px 0 6px}.tracking p{margin:0 0 6px}.tracking .tracking-shop{font-weight:700;margin-bottom:18px}
 .tracking-items{list-style:none;margin:0;padding:0}.tracking-items li,.tracking .tracking-total{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid #e3e3e3}.tracking-items li span:last-child,.tracking-total strong{white-space:nowrap}.tracking .tracking-total{font-size:1.2rem;font-weight:750;border:0;margin-top:4px}
 .tracking dl{margin:22px 0}.tracking dl div{display:flex;gap:16px;padding:10px 0;border-bottom:1px solid #e3e3e3}.tracking dt{flex:0 0 96px;color:#555}.tracking dd{margin:0;font-weight:600;overflow-wrap:anywhere}
-.tracking-actions{display:grid;gap:10px}.tracking-actions a,.tracking-actions button{display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:12px;border:1.5px solid #171717;background:#fff;color:#171717;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}.tracking-actions .tracking-chat{background:#15703a;border-color:#15703a;color:#fff}
+.tracking-actions{display:grid;gap:10px}.tracking-actions a,.tracking-actions button{display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:12px;border:1.5px solid var(--brand);background:#fff;color:#171717;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}.tracking-actions .tracking-chat{background:#15703a;border-color:#15703a;color:#fff}
 .page-message{max-width:460px;margin:0 auto;padding:72px 20px 40px;line-height:1.5}.page-message h1{margin:0 0 10px;font-size:1.8rem;line-height:1.15}.page-message form{display:grid;gap:8px;margin:20px 0}.page-message label{font-weight:650}.page-message input{min-height:48px;border:1px solid #8a8a8a;border-radius:10px;padding:0 14px;font:inherit}.page-back{display:inline-flex;align-items:center;min-height:48px;font-weight:700;color:#171717}
 '''
 

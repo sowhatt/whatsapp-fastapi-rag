@@ -1,15 +1,18 @@
 """Session-bound BFF: minimal projections, explicit tenant filters and RLS."""
+import os
 import re
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import String, cast, exists
+from sqlalchemy import String, and_, cast, exists, or_
 
-from app.merchant.identity import MerchantContext, is_secure, merchant_context
+from app.merchant.identity import MerchantContext, expected_origin, is_secure, merchant_context
 from app.merchant.session_service import COOKIE_NAME, extend_session
 from app.merchant.verticals import configuration
 from app.domains.online.internal.order_service import get_order, list_orders, order_summary, revalidate_order_reservations, update_order_status
+from app.domains.online.foundation.theme import store_theme
+from app.domains.online.internal.customer_service import get_customer, list_customers
 from app.domains.online.internal.payment_service import update_payment_status
 from app.domains.online.internal.order_models import OnlineOrder
 from app.domains.online.internal.catalog_service import publish_product, unpublish_product
@@ -43,6 +46,16 @@ NEXT_ACTIONS = {
     "ready": [("completed", "Remettre au client (terminée)"), ("cancelled", "Annuler la commande")],
 }
 PAYABLE = {"unpaid", "cash_on_delivery", "mobile_money_pending"}
+OPEN_STATUSES = ("pending", "confirmed", "preparing", "ready")
+# Écran Commandes : une file par étape. « payment » reprend la règle de payment_action_due.
+ORDER_FILTERS = {
+    "todo": OnlineOrder.status.in_(OPEN_STATUSES),
+    **{status: OnlineOrder.status == status for status in OPEN_STATUSES},
+    "payment": and_(OnlineOrder.status != "cancelled", or_(
+        OnlineOrder.payment_status.in_(["unpaid", "mobile_money_pending", "failed"]),
+        and_(OnlineOrder.payment_status == "cash_on_delivery", OnlineOrder.status.in_(["ready", "completed"])))),
+    "done": OnlineOrder.status.in_(["completed", "cancelled"]),
+}
 
 
 def payment_action_due(status: str, payment_status: str) -> bool:
@@ -91,13 +104,27 @@ def notification_body(body):
     return re.sub(r"Paiement : ([a-z_]+)\.", lambda m: f"{PAYMENT[m[1]]}." if m[1] in PAYMENT else m[0], body)
 
 
+def next_action(row):
+    """L'étape suivante, faisable d'un geste depuis la liste (jamais un refus, jamais un stock à revalider)."""
+    steps = NEXT_ACTIONS.get(row["status"])
+    if not steps or (row["status"] == "pending" and (row.get("actions") or {}).get("needs_revalidation")):
+        return None
+    return {"status": steps[0][0], "label": steps[0][1]}
+
+
 def order_projection(row):
-    return {"id": row["id"], "reference": row["reference"], "status_label": STATUS.get(row["status"], "À vérifier"),
+    return {"id": row["id"], "reference": row["reference"], "status": row["status"], "next_action": next_action(row),
+            "delivery_label": "Livraison" if row["delivery_mode"] == "delivery" else "Retrait", "status_label": STATUS.get(row["status"], "À vérifier"),
             "payment_label": PAYMENT.get(row["payment_status"], "À vérifier"),
             "customer_name": row["customer_name"],
             "total": row["total"], "currency": row["currency"], "created_at": row["created_at"],
-            "items": [{"name": i["name"], "quantity": i["quantity"]} for i in row["items"]],
+            "items": [{"name": i["name"], "quantity": i["quantity"], "line_total": i["line_total"]} for i in row["items"]],
             "href": f'/merchant/orders?order_id={row["id"]}'}
+
+
+def public_base_url(request) -> str:
+    """L'adresse à donner aux clients : l'officielle, même si l'application est ouverte depuis une ancienne."""
+    return (os.getenv("ONLINE_PUBLIC_BASE_URL") or "").strip().rstrip("/") or expected_origin(request)
 
 
 @router.get("/bootstrap")
@@ -111,36 +138,67 @@ def bootstrap(request: Request, response: Response, ctx: MerchantContext = Depen
         apply_rls_context(ctx.db, merchant_id=ctx.identity.merchant_id)
     config = configuration(ctx.store)
     name = ctx.store.display_name
-    return {"merchant": {"display_name": name, "logo_url": None,
+    logo = ctx.store.logo_url or ""
+    return {"merchant": {"display_name": name, "logo_url": logo if logo.startswith("/shop/media/") else None,
+                         "theme": store_theme(ctx.store.primary_color), "is_public": bool(ctx.store.is_active),
+                         "public_url": f"{public_base_url(request)}/shop/{ctx.store.slug}",
                          "monogram": "".join(word[0] for word in name.split()[:2]).upper() or "W",
                          "business_type": ctx.store.business_type, "business_label": config["business_label"],
                          "currency": ctx.store.currency, "country_code": ctx.store.country_code},
             "capabilities": config["capabilities"], "navigation": config["navigation"],
             "configuration_required": config["configuration_required"],
+            "pending_orders": ctx.db.query(OnlineOrder).filter(
+                OnlineOrder.merchant_id == ctx.identity.merchant_id, OnlineOrder.status == "pending").count(),
             "notifications": {"unread_count": unread_count(ctx), "whatsapp_available": alerts_enabled()},
             # A browser subscription can only be established on this device by PushManager.
             "pwa": {"push_enabled": web_push_enabled() and "notifications" in config["capabilities"],
                     "push_subscribed": None}}
 
 
+def published_products(ctx):
+    return [p for p in read_stock_settings(merchant_id=ctx.identity.merchant_id, db=ctx.db)["products"] if p["is_published"]]
+
+
+def sold_out_count(ctx) -> int:
+    left = stock_left_by_product(merchant_id=ctx.identity.merchant_id, db=ctx.db)
+    return sum(1 for p in published_products(ctx) if p["stock_mode"] != "unlimited" and not left.get(p["product_id"]))
+
+
+def setup_steps(ctx) -> list[dict]:
+    """Ce qui manque encore pour une boutique présentable ; liste vide quand tout est fait."""
+    if not any(n["key"] == "catalog" and n["enabled"] for n in configuration(ctx.store)["navigation"]):
+        return []
+    online = {p["product_id"] for p in published_products(ctx)}
+    images = media_service.product_images(merchant_id=ctx.identity.merchant_id, db=ctx.db)
+    steps = [("Mettre des produits en ligne", bool(online), "/merchant/catalog"),
+             ("Indiquer votre numéro WhatsApp", bool(ctx.store.contact_whatsapp), "/merchant/module/profile"),
+             ("Indiquer votre adresse", bool(ctx.store.address or ctx.store.city), "/merchant/module/profile")]
+    if media_storage.get_storage() is not None:
+        steps.insert(1, ("Ajouter des photos à vos produits", bool(online & set(images)), "/merchant/catalog?filtre=sans-photo"))
+    if all(done for _, done, _ in steps):
+        return []
+    return [{"label": label, "done": done, "href": href} for label, done, href in steps]
+
+
 @router.get("/dashboard")
 def dashboard(ctx: MerchantContext = Depends(merchant_context)):
-    result = {"unread_count": unread_count(ctx), "stats": [], "recent_orders": [], "urgent": []}
+    result = {"unread_count": unread_count(ctx), "stats": [], "recent_orders": [], "urgent": [], "setup": setup_steps(ctx)}
     if not any(n["key"] == "orders" and n["enabled"] for n in configuration(ctx.store)["navigation"]):
         return result
     summary = order_summary(merchant_id=ctx.identity.merchant_id, db=ctx.db)
     labels = (("pending", "À confirmer"), ("confirmed", "À préparer"), ("preparing", "En préparation"), ("ready", "Prêtes"))
-    result["stats"] = [{"label": label, "value": summary["by_status"].get(key, 0)} for key, label in labels]
+    result["stats"] = [{"label": label, "value": summary["by_status"].get(key, 0), "status": key} for key, label in labels]
     unpaid = sum(1 for status, pay in ctx.db.query(OnlineOrder.status, OnlineOrder.payment_status).filter(
         OnlineOrder.merchant_id == ctx.identity.merchant_id, OnlineOrder.status != "cancelled",
         OnlineOrder.payment_status.in_(["unpaid", "cash_on_delivery", "mobile_money_pending", "failed"])).all()
         if payment_action_due(status, pay))
-    result["stats"].append({"label": "Paiements à traiter", "value": unpaid})
-    for label, value in (("Commandes à confirmer", summary["by_status"].get("pending", 0)),
-                         ("Stocks à revalider", summary["attention"]["needs_revalidation"]),
-                         ("Paiements à traiter", unpaid)):
+    result["stats"].append({"label": "Paiements à traiter", "value": unpaid, "status": "payment"})
+    for label, value, href in (
+            ("Stocks à revalider", summary["attention"]["needs_revalidation"], "/merchant/orders?status=pending"),
+            ("Paiements à traiter", unpaid, "/merchant/orders?status=payment"),
+            ("Produits en ligne épuisés", sold_out_count(ctx), "/merchant/module/stock")):
         if value:
-            result["urgent"].append({"label": label, "value": value, "href": "/merchant/orders"})
+            result["urgent"].append({"label": label, "value": value, "href": href})
     rows = list_orders(merchant_id=ctx.identity.merchant_id, db=ctx.db, limit=5)
     result["recent_orders"] = [order_projection(r) for r in sorted(rows, key=lambda r: r["created_at"], reverse=True)]
     return result
@@ -148,7 +206,7 @@ def dashboard(ctx: MerchantContext = Depends(merchant_context)):
 
 @router.get("/orders")
 def orders(limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0),
-           order_id: int | None = Query(None, ge=1), ctx: MerchantContext = Depends(merchant_context)):
+           order_id: int | None = Query(None, ge=1), status: str | None = Query(None, max_length=20), ctx: MerchantContext = Depends(merchant_context)):
     require_module(ctx, "orders")
     if order_id is not None:
         row = get_order(merchant_id=ctx.identity.merchant_id, order_id=order_id, db=ctx.db)
@@ -172,9 +230,36 @@ def orders(limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0),
         except ValueError:
             detail["whatsapp_url"] = None
         return {"items": [detail], "has_more": False}
-    rows = list_orders(merchant_id=ctx.identity.merchant_id, db=ctx.db, limit=limit, offset=offset)
-    total = ctx.db.query(OnlineOrder).filter(OnlineOrder.merchant_id == ctx.identity.merchant_id).count()
-    return {"items": [order_projection(row) for row in rows], "has_more": offset + len(rows) < total}
+    if status is not None and status not in ORDER_FILTERS:
+        raise HTTPException(400, "Paramètres non autorisés.")
+    conditions = (ORDER_FILTERS[status],) if status else ()
+    mine = ctx.db.query(OnlineOrder).filter(OnlineOrder.merchant_id == ctx.identity.merchant_id)
+    rows = list_orders(merchant_id=ctx.identity.merchant_id, db=ctx.db, limit=limit, offset=offset, conditions=conditions)
+    return {"items": [order_projection(row) for row in rows], "has_more": offset + len(rows) < mine.filter(*conditions).count(),
+            "counts": {key: mine.filter(rule).count() for key, rule in ORDER_FILTERS.items()}}
+
+
+def customer_projection(row, store):
+    try:
+        chat = whatsapp_handoff_url(recipient=row["phone"], message=f"Bonjour {row['name']}, ici {store.display_name}.")
+    except ValueError:
+        chat = None
+    return {**row, "currency": store.currency, "whatsapp_url": chat, "href": f'/merchant/module/customers?client={row["id"]}'}
+
+
+@router.get("/customers")
+def customers(client: int | None = Query(None, ge=1), ctx: MerchantContext = Depends(merchant_context)):
+    """Les clients de la boutique, ou la fiche de l'un d'eux (désigné par l'une de ses commandes)."""
+    require_module(ctx, "customers")
+    merchant_id = ctx.identity.merchant_id
+    if client is None:
+        return {"items": [customer_projection(row, ctx.store) for row in list_customers(merchant_id=merchant_id, db=ctx.db)]}
+    row = get_customer(merchant_id=merchant_id, order_id=client, db=ctx.db)
+    if row is None:
+        raise HTTPException(404, "Client introuvable.")
+    history = list_orders(merchant_id=merchant_id, db=ctx.db, limit=50, conditions=(OnlineOrder.customer_phone == row["phone"],))
+    return {"customer": customer_projection(row, ctx.store),
+            "orders": [order_projection(r) for r in sorted(history, key=lambda r: r["created_at"], reverse=True)]}
 
 
 class StoreProfilePayload(BaseModel):
@@ -188,7 +273,7 @@ class StoreProfilePayload(BaseModel):
 
 
 def _store_view(store):
-    return {**store_profile_view(store), "logo_url": store.logo_url, "banner_url": store.banner_url,
+    return {**store_profile_view(store), "theme": store_theme(store.primary_color), "logo_url": store.logo_url, "banner_url": store.banner_url,
             "media_enabled": media_storage.get_storage() is not None}
 
 
