@@ -37,7 +37,7 @@ function whatsappAlert() {
 }
 export function moduleView(module, bootstrap) {
   if (!module) return empty('Page introuvable', 'Ce module n’appartient pas à votre espace. Revenez à l’accueil.');
-  if (!module.enabled) return el('section', {}, el('p', {class:'eyebrow'}, bootstrap.merchant.business_label), el('h1', {}, module.label), empty('Module non activé', module.description), el('p', {class:'muted'}, 'Ce module sera disponible après son activation pour votre boutique.'));
+  if (!module.enabled) return el('section', {}, el('p', {class:'eyebrow'}, bootstrap.merchant.business_label), el('h1', {}, module.label), empty('Pas encore disponible', module.description));
   if (module.key === 'profile') return el('section', {class:'panel'}, el('h1', {}, 'Profil de la boutique'),
     el('h2', {}, bootstrap.merchant.display_name), el('p', {}, bootstrap.merchant.business_label), el('p', {}, `${bootstrap.merchant.country_code} · ${bootstrap.merchant.currency}`), el('p', {class:'muted'}, 'La gestion du profil et de la session sera reliée à la connexion commerçant sécurisée.'));
   if (module.key === 'settings') {
@@ -55,6 +55,7 @@ export function moduleView(module, bootstrap) {
       el('h2', {}, 'Session'), el('p', {}, 'Déconnectez-vous si vous prêtez ou changez ce téléphone. Les alertes s’arrêtent aussi sur cet appareil.'),
       el('button', {type:'button', class:'secondary', onclick:event => logout(leaving, event.currentTarget)}, 'Se déconnecter'), leaving);
   }
-  return el('section', {}, el('h1', {}, 'Tous vos espaces'), el('div', {class:'module-grid'}, bootstrap.navigation.filter(n => n.key !== 'more').map(n =>
-    el('a', {class:'panel module-link', href:n.href}, el('h2', {}, n.label), el('p', {}, n.description), el('span', {class:'pill'}, n.enabled ? 'Ouvrir' : 'Module non activé')))));
+  return el('section', {}, el('h1', {}, 'Tous vos espaces'), el('div', {class:'module-grid'}, bootstrap.navigation.filter(n => n.key !== 'more').sort((a, b) => b.enabled - a.enabled).map(n =>
+    // Un espace pas encore construit se présente, mais ne s'ouvre pas : pas de lien vers une page vide.
+    el(n.enabled ? 'a' : 'div', {class:'panel module-link', href:n.enabled ? n.href : null}, el('h2', {}, n.label), el('p', {}, n.description), el('span', {class:'pill'}, n.enabled ? 'Ouvrir' : 'Pas encore disponible')))));
 }

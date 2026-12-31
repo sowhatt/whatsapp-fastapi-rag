@@ -787,3 +787,5 @@ main:focus {
 .cutout-choices .thumb { margin:0; }
 .cutout-bar { position:sticky; bottom:calc(80px + env(safe-area-inset-bottom)); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin:14px 0; padding:12px; background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 6px 20px rgba(0,0,0,.12); }
 .cutout-bar p { margin:0; font-weight:600; }
+.stock-title { margin:22px 0 10px; }
+.stock-link { color:inherit; text-decoration:none; }

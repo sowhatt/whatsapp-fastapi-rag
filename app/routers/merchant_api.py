@@ -18,7 +18,7 @@ from app.domains.online.internal.store_settings import store_profile_view, updat
 from app.domains.online.internal.stock_settings import (
     _UNSET, read_stock_settings, update_product_stock_settings,
 )
-from app.domains.online.internal.stock_policy import stock_left_by_product
+from app.domains.online.internal.stock_policy import low_stock_threshold, stock_left_by_product
 from app.domains.online.internal.whatsapp_alert import alert_settings, alerts_enabled, update_alert_settings
 from app.models.product import Product
 from app.shared.tenancy.rls import apply_rls_context
@@ -398,7 +398,8 @@ def catalog_view(ctx):
               "stock_left": left.get(p["product_id"])}
              for p in settings]
     return {"items": items, "total_count": len(items), "media_enabled": media_storage.get_storage() is not None,
-            "cutout": cutout, "published_count": sum(1 for i in items if i["is_published"])}
+            "cutout": cutout, "low_stock_threshold": low_stock_threshold(merchant_id=merchant_id, db=ctx.db),
+            "published_count": sum(1 for i in items if i["is_published"])}
 
 
 @router.get("/catalog")

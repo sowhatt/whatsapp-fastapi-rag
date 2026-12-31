@@ -179,3 +179,37 @@ def test_page_de_lien_laisse_le_navigateur_envoyer_l_origine(env):
     form = {"content-type": "application/x-www-form-urlencoded"}
     assert client.post("/merchant/connexion", content=f"t={token}", headers={**form, "origin": "null"}).status_code == 403
     assert client.post("/merchant/connexion", content=f"t={token}", headers={**form, "origin": "http://testserver"}, follow_redirects=False).status_code == 303
+
+
+def test_ancienne_adresse_encore_utilisable(env, monkeypatch):
+    """Une icône posée avant le changement d'adresse garde l'ancienne : on doit pouvoir y modifier sa boutique."""
+    db, client = env
+    row, _ = merchant(db)
+    old, new = "https://ancienne.example.test", "https://boutique.example.test"
+    monkeypatch.setenv("ONLINE_PUBLIC_BASE_URL", new)
+    client.cookies.set("wz_merchant", _open_at(client, row, new))
+
+    def change(host, origin):
+        return client.put("/merchant-api/store", json={"city": "Cotonou"},
+                          headers={"host": host, "origin": origin, "x-merchant-request": "1"}).status_code
+
+    assert change("ancienne.example.test", old) == 403  # adresse non déclarée
+    monkeypatch.setenv("ONLINE_FORMER_BASE_URLS", f"{old}/, https://autre.example.test")
+    assert change("ancienne.example.test", old) == 200
+    assert change("boutique.example.test", new) == 200
+    # Chaque adresse n'accepte que sa propre origine.
+    assert change("ancienne.example.test", new) == 403
+    assert change("boutique.example.test", old) == 403
+    assert change("ancienne.example.test", "https://pirate.example.test") == 403
+    assert change("pirate.example.test", "https://pirate.example.test") == 403
+    # Déconnexion possible aussi depuis l'ancienne adresse.
+    assert client.post("/merchant/deconnexion", headers={
+        "host": "ancienne.example.test", "origin": old, "x-merchant-request": "1"}).status_code == 200
+
+
+def _open_at(client, row, origin):
+    from urllib.parse import urlsplit
+    response = client.post("/merchant/connexion", content=f"t={_link(client, row.id)}", follow_redirects=False,
+                           headers={"content-type": "application/x-www-form-urlencoded", "origin": origin, "host": urlsplit(origin).netloc})
+    assert response.status_code == 303, response.text
+    return response.cookies.get("wz_merchant") or response.headers["set-cookie"].split("wz_merchant=")[1].split(";")[0]

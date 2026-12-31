@@ -10,7 +10,7 @@ export async function api(path, options = {}) {
     if ([400, 409, 503].includes(response.status)) {
       try { const body = await response.clone().json(); if (typeof body.detail === 'string') detail = body.detail; } catch { /* message générique */ }
     }
-    const error = new Error(detail || (response.status === 403 ? 'Ce module n’est pas disponible pour votre session.' : response.status === 404 ? 'Cette ressource est introuvable.' : 'Le service est temporairement indisponible. Réessayez dans un instant.'));
+    const error = new Error(detail || (response.status === 403 ? 'Cette action est refusée ici. Fermez cette page, puis ouvrez de nouveau votre boutique depuis Whatzabi Shop.' : response.status === 404 ? 'Cette ressource est introuvable.' : 'Le service est temporairement indisponible. Réessayez dans un instant.'));
     error.status = response.status;
     if (error.status === 401) window.dispatchEvent(new Event('merchant-session-ended'));
     throw error;

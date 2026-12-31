@@ -7,7 +7,7 @@ from app.domains.online.foundation.business import default_capabilities
 MODULES = {
     "home": ("Accueil", None, True, "Votre activité au quotidien."),
     "orders": ("Commandes", "checkout", True, "Suivez vos commandes et leurs paiements."),
-    "stock": ("Stock", "catalog", False, "Suivez les quantités disponibles et les alertes."),
+    "stock": ("Stock", "catalog", True, "Suivez les quantités disponibles et les alertes."),
     "catalog": ("Produits", "catalog", True, "Présentez et gérez votre catalogue."),
     "customers": ("Clients", "checkout", False, "Retrouvez vos relations clients."),
     "notifications": ("Notifications", "notifications", True, "Retrouvez les événements de votre boutique."),
