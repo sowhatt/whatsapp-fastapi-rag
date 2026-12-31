@@ -138,6 +138,15 @@ def enabled() -> bool:
     return bool(_api_key()) and media_storage.get_storage() is not None
 
 
+def enabled_for(*, merchant_id: int, db: Session) -> bool:
+    """ONLINE_CUTOUT_SLUGS : adresses des boutiques qui ont le fond blanc, ou « * » pour toutes. Vide : aucune."""
+    slugs = {slug.strip() for slug in (os.getenv("ONLINE_CUTOUT_SLUGS") or "").split(",") if slug.strip()}
+    if not slugs or not enabled():
+        return False
+    return "*" in slugs or db.query(OnlineStore.id).filter(
+        OnlineStore.merchant_id == merchant_id, OnlineStore.slug.in_(slugs)).first() is not None
+
+
 def credits_left(*, merchant_id: int, db: Session) -> int:
     bought = db.query(func.coalesce(func.sum(OnlinePhotoCredit.quantity), 0)).filter(
         OnlinePhotoCredit.merchant_id == merchant_id).scalar()
@@ -151,7 +160,7 @@ def offer() -> dict:
 
 def catalog_state(*, merchant_id: int, db: Session) -> tuple[dict, set[str]]:
     """Ce que l'appli affiche, et les photos qui ont déjà un fond blanc."""
-    if not enabled():
+    if not enabled_for(merchant_id=merchant_id, db=db):
         return {"enabled": False}, set()
     kept = db.query(OnlinePhotoCutout.result_key).filter(
         OnlinePhotoCutout.merchant_id == merchant_id, OnlinePhotoCutout.status == "kept").all()
@@ -269,9 +278,9 @@ def _check_limits(*, merchant_id: int, wanted: int, db: Session) -> None:
         raise CutoutUnavailable(UNAVAILABLE)
 
 
-def _require_storage():
+def _require_storage(*, merchant_id: int, db: Session):
     storage = media_storage.get_storage()
-    if storage is None or not enabled():
+    if storage is None or not enabled_for(merchant_id=merchant_id, db=db):
         raise ValueError("Le fond blanc n’est pas encore activé sur votre boutique.")
     return storage
 
@@ -321,7 +330,7 @@ def _run(*, cutout_id: int, merchant_id: int, source: str, expected: str, db: Se
 
 def create_preview(*, merchant_id: int, product_id: int, db: Session) -> dict:
     """Fait un essai et renvoie l'avant/après. Aucun crédit n'est compté ici."""
-    storage = _require_storage()
+    storage = _require_storage(merchant_id=merchant_id, db=db)
     _lock(merchant_id=merchant_id, db=db)
     source = _current_key(merchant_id=merchant_id, product_id=product_id, db=db)
     if source is None:
@@ -353,7 +362,7 @@ _wake = threading.Event()
 
 def enqueue(*, merchant_id: int, product_ids: list[int], db: Session) -> int:
     """Met un lot en file. Tout ou rien : le commerçant sait exactement ce qui est lancé."""
-    _require_storage()
+    _require_storage(merchant_id=merchant_id, db=db)
     wanted = sorted(set(product_ids))
     if not wanted:
         raise ValueError("Choisissez au moins une photo.")

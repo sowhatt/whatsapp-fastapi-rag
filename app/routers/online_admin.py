@@ -194,7 +194,7 @@ def find_merchants(q: str = Query(min_length=2, max_length=60), db: Session = De
             "phone_hint": "•••• " + str(m.whatsapp_number)[-4:],
             "access_allowed": evaluate_subscription_access(m).allowed,
             "photo_credits": ({"left": photo_cutout.credits_left(merchant_id=m.id, db=db), **photo_cutout.offer()}
-                              if store is not None and photo_cutout.enabled() else None),
+                              if store is not None and photo_cutout.enabled_for(merchant_id=m.id, db=db) else None),
             "online_store": None if store is None else {
                 "display_name": store.display_name, "slug": store.slug, "is_active": bool(store.is_active)},
         })
