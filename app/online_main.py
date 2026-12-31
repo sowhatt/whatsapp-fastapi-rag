@@ -11,6 +11,7 @@ from app.db.session import engine
 from app.domains.core.internal.stock_schema import install_stock_reservation_schema
 from app.domains.online.internal.cart_schema import install_online_cart_schema
 from app.domains.online.internal.order_schema import install_online_order_schema
+from app.domains.online.internal.photo_cutout import install_photo_cutout_schema
 from app.domains.online.internal.schema import install_online_schema
 from app.domains.online.internal.whatsapp_alert import send_new_order_alert
 from app.domains.online.public import seo_rollout
@@ -93,6 +94,7 @@ def ensure_online_schema() -> None:
         install_online_order_schema(connection)
         install_stock_reservation_schema(connection)
         install_merchant_session_schema(connection)
+        install_photo_cutout_schema(connection)
 
 
 @app.on_event("startup")

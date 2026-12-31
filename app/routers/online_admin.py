@@ -18,6 +18,7 @@ from app.domains.core.public.stock import stock_position
 from app.domains.online.internal.catalog_service import add_product_image, publish_product, unpublish_product
 from app.domains.online.internal.order_service import cleanup_expired_order_reservations, get_order, list_orders, order_summary, revalidate_order_reservations, update_order_status
 from app.domains.online.internal.payment_service import update_payment_status
+from app.domains.online.internal import photo_cutout
 from app.domains.online.internal.pilot_readiness import pilot_readiness
 from app.domains.online.internal.stock_settings import (
     read_stock_settings,
@@ -192,6 +193,8 @@ def find_merchants(q: str = Query(min_length=2, max_length=60), db: Session = De
             # Seulement la fin du numéro : assez pour reconnaître le commerçant, sans exposer son contact.
             "phone_hint": "•••• " + str(m.whatsapp_number)[-4:],
             "access_allowed": evaluate_subscription_access(m).allowed,
+            "photo_credits": ({"left": photo_cutout.credits_left(merchant_id=m.id, db=db), **photo_cutout.offer()}
+                              if store is not None and photo_cutout.enabled() else None),
             "online_store": None if store is None else {
                 "display_name": store.display_name, "slug": store.slug, "is_active": bool(store.is_active)},
         })
@@ -217,6 +220,26 @@ def create_merchant_login_link(merchant_id: int, request: Request, response: Res
     except ValueError:
         whatsapp_url = None
     return {"url": url, "expires_at": expires.isoformat() + "Z", "whatsapp_url": whatsapp_url}
+
+
+class PhotoCreditsPayload(BaseModel):
+    quantity: int = Field(ge=-1000, le=1000)
+    amount_fcfa: int = Field(ge=-1_000_000, le=1_000_000)
+
+
+@router.post("/merchants/{merchant_id}/photo-credits", status_code=201)
+def add_photo_credits(merchant_id: int, payload: PhotoCreditsPayload, db: Session = Depends(get_db)):
+    """Crédits « fond blanc » payés par le commerçant, ou correction d'une erreur (quantité négative)."""
+    if payload.quantity == 0:
+        raise HTTPException(400, "Indiquez un nombre de photos.")
+    if db.query(OnlineStore).filter(OnlineStore.merchant_id == merchant_id).first() is None:
+        raise HTTPException(404, "Boutique Online introuvable")
+    try:
+        left = photo_cutout.add_credits(merchant_id=merchant_id, quantity=payload.quantity, amount_fcfa=payload.amount_fcfa, db=db)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(400, str(exc)) from None
+    return {"left": left, **photo_cutout.offer()}
 
 
 @router.post("/merchants/{merchant_id}/sessions/revoke")

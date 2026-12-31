@@ -534,6 +534,16 @@ button.secondary,.button.secondary{background:#e8eee6;color:#123f35}button.dange
           var done=await api(base+"/sessions/revoke","POST");feedback.replaceChildren(note(done.revoked?"Appareils déconnectés.":"Aucun appareil n’était connecté.","ok"));
         },feedback)]));
     }
+    if(store&&m.photo_credits){
+      var pc=m.photo_credits,price=new Intl.NumberFormat("fr-FR").format(pc.pack_price)+" FCFA",add=function(sign){return async function(){
+        var question=sign>0?"Avez-vous reçu "+price+" ? "+pc.pack_size+" photos seront ajoutées.":"Retirer "+pc.pack_size+" photos à ce commerçant, pour corriger une erreur ?";
+        if(!window.confirm(question))return;
+        m.photo_credits=await api(base+"/photo-credits","POST",{quantity:sign*pc.pack_size,amount_fcfa:sign*pc.pack_price});redraw();
+      };};
+      box.append(el("p",{"class":"meta"},"Crédits « Fond blanc » : "+pc.left+" photo"+(pc.left>1?"s":"")));
+      box.append(el("div",{"class":"row"},[action("Ajouter "+pc.pack_size+" photos ("+price+")","secondary",add(1),feedback),
+        pc.left>=pc.pack_size?action("Retirer "+pc.pack_size,"danger",add(-1),feedback):null]));
+    }
     box.append(feedback);return box;
   }
   document.getElementById("search").addEventListener("submit",async function(event){

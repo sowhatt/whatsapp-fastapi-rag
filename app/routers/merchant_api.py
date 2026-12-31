@@ -13,7 +13,7 @@ from app.domains.online.internal.order_service import get_order, list_orders, or
 from app.domains.online.internal.payment_service import update_payment_status
 from app.domains.online.internal.order_models import OnlineOrder
 from app.domains.online.internal.catalog_service import publish_product, unpublish_product
-from app.domains.online.internal import media_service, media_storage
+from app.domains.online.internal import media_service, media_storage, photo_cutout
 from app.domains.online.internal.store_settings import store_profile_view, update_store_profile
 from app.domains.online.internal.stock_settings import (
     _UNSET, read_stock_settings, update_product_stock_settings,
@@ -225,6 +225,42 @@ def remove_media(payload: MediaPayload, ctx: MerchantContext = Depends(merchant_
     return {"ok": True}
 
 
+class CutoutPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    product_id: int
+
+
+class CutoutDecisionPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    keep: bool
+
+
+def _cutout_call(ctx, task):
+    try:
+        return task()
+    except ValueError as exc:
+        ctx.db.rollback()
+        raise HTTPException(400, str(exc)) from None
+    except photo_cutout.CutoutUnavailable as exc:
+        ctx.db.rollback()
+        raise HTTPException(503, str(exc)) from None
+
+
+@router.post("/photo-cutouts")
+def create_photo_cutout(payload: CutoutPayload, ctx: MerchantContext = Depends(merchant_context)):
+    """Essaie le fond blanc sur la photo d'un produit : renvoie l'avant/après, sans rien changer."""
+    require_module(ctx, "catalog")
+    return _cutout_call(ctx, lambda: photo_cutout.create_preview(
+        merchant_id=ctx.identity.merchant_id, product_id=payload.product_id, db=ctx.db))
+
+
+@router.post("/photo-cutouts/{cutout_id}")
+def decide_photo_cutout(cutout_id: int, payload: CutoutDecisionPayload, ctx: MerchantContext = Depends(merchant_context)):
+    require_module(ctx, "catalog")
+    return _cutout_call(ctx, lambda: photo_cutout.decide(
+        merchant_id=ctx.identity.merchant_id, cutout_id=cutout_id, keep=payload.keep, db=ctx.db))
+
+
 @router.put("/store")
 def update_store(payload: StoreProfilePayload, ctx: MerchantContext = Depends(merchant_context)):
     """Le commerçant règle l'apparence et le contact de sa vitrine (liste fermée de champs)."""
@@ -323,14 +359,15 @@ def catalog_view(ctx):
     prices = dict(ctx.db.query(Product.id, Product.price).filter(Product.merchant_id == merchant_id).all())
     left = stock_left_by_product(merchant_id=merchant_id, db=ctx.db)
     images = media_service.product_images(merchant_id=merchant_id, db=ctx.db)
+    cutout, white = photo_cutout.catalog_state(merchant_id=merchant_id, db=ctx.db)
     items = [{"product_id": p["product_id"], "name": p["name"], "price": prices.get(p["product_id"], 0),
-              "image_url": images.get(p["product_id"]),
+              "image_url": images.get(p["product_id"]), "white_background": images.get(p["product_id"]) in white,
               "currency": ctx.store.currency, "is_published": p["is_published"], "stock_mode": p["stock_mode"],
               "stock_mode_label": STOCK_MODE_LABELS[p["stock_mode"]], "daily_quantity": p["daily_quantity"],
               "stock_left": left.get(p["product_id"])}
              for p in settings]
     return {"items": items, "total_count": len(items), "media_enabled": media_storage.get_storage() is not None,
-            "published_count": sum(1 for i in items if i["is_published"])}
+            "cutout": cutout, "published_count": sum(1 for i in items if i["is_published"])}
 
 
 @router.get("/catalog")

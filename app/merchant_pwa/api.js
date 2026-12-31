@@ -7,7 +7,7 @@ export async function api(path, options = {}) {
   } catch { throw new Error('Connexion impossible. Vérifiez votre réseau puis réessayez.'); }
   if (!response.ok) {
     let detail = '';
-    if (response.status === 400 || response.status === 409) {
+    if ([400, 409, 503].includes(response.status)) {
       try { const body = await response.clone().json(); if (typeof body.detail === 'string') detail = body.detail; } catch { /* message générique */ }
     }
     const error = new Error(detail || (response.status === 403 ? 'Ce module n’est pas disponible pour votre session.' : response.status === 404 ? 'Cette ressource est introuvable.' : 'Le service est temporairement indisponible. Réessayez dans un instant.'));
