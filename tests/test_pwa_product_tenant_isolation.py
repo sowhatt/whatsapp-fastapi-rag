@@ -9,6 +9,7 @@ from app.db.session import get_db
 from app.main import app
 from app.models.merchant import Merchant
 from app.models.product import Product
+from app.models.service_desk import ServiceSheet
 
 
 TEST_SECRET = "test-pwa-tenant-secret-" + ("x" * 32)
@@ -27,6 +28,7 @@ def tenant_client(monkeypatch):
 
     Merchant.__table__.create(engine)
     Product.__table__.create(engine)
+    ServiceSheet.__table__.create(engine)
 
     TestSession = sessionmaker(
         autocommit=False,
