@@ -61,14 +61,14 @@ def _next_sale_number(merchant_id: int, db: Session) -> int:
     return int(current or 0) + 1
 
 
-def _fulfilment_shop_id(order: OnlineOrder, product_ids: list[int], db: Session) -> int | None:
-    for product_id in sorted(product_ids):
-        policy = resolve_stock_policy(
-            merchant_id=order.merchant_id, product_id=product_id, db=db,
-        )
-        if policy.shop_id is not None:
-            return policy.shop_id
-    return None
+def _fulfilment_shop_id(order: OnlineOrder, db: Session) -> int | None:
+    """Boutique de préparation du commerçant, quel que soit le mode de stock des produits.
+
+    On la demande sans produit : la politique d'un article « sur commande » ou « quantité du
+    jour » ne désigne aucune boutique, et la vente disparaissait alors des chiffres du Shop.
+    None si le choix est impossible (aucune boutique, ou plusieurs sans boutique désignée).
+    """
+    return resolve_stock_policy(merchant_id=order.merchant_id, product_id=None, db=db).shop_id
 
 
 def _add_payment(order: OnlineOrder, sale: Sale, db: Session) -> None:
@@ -150,7 +150,7 @@ def record_order_sale(*, order: OnlineOrder, db: Session) -> Sale | None:
         ))
     db.flush()
 
-    shop_id = _fulfilment_shop_id(order, [item.product_id for item in items], db)
+    shop_id = _fulfilment_shop_id(order, db)
     if shop_id is not None:
         # Rattache la vente à la boutique de préparation, comme le fait le Shop pour ses ventes.
         db.add(ShopOperation(
