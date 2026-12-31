@@ -884,7 +884,13 @@ a.stat:hover { border-color:var(--brand); }
 .shop-form input, .shop-form textarea { border-color:#8d857b; }
 @media(max-width:740px) {
   h1 { font-size:1.7rem; margin-bottom:12px; }
-  .topbar { min-height:68px; padding:calc(10px + env(safe-area-inset-top)) 18px 10px; }
+  /* Barre fixe à fond uni : sinon iOS 26 floute le nom de la boutique sous l'heure (application installée). */
+  .topbar { position:fixed; z-index:5; top:0; left:0; right:0; min-height:0; height:calc(68px + env(safe-area-inset-top)); padding:calc(10px + env(safe-area-inset-top)) 18px 10px; }
+  .workspace { padding-top:calc(68px + env(safe-area-inset-top)); }
+  html { scroll-padding-top:calc(80px + env(safe-area-inset-top)); }
+  .identity > span:last-child { min-width:0; }
+  .identity strong { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .attention:last-child { padding-bottom:0; }
   main { padding-top:20px; }
   .intro { margin-bottom:18px; }
   .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
