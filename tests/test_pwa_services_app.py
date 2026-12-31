@@ -1,4 +1,4 @@
-"""Whatzabi Services : une application distincte (nom, icône, couleur) servie par le même serveur."""
+"""Whatzabi Service : une application distincte (nom, icône, couleur) servie par le même serveur."""
 import re
 from pathlib import Path
 
@@ -24,7 +24,7 @@ def _assets(html):
 def test_services_app_has_its_own_identity_and_the_shop_app_is_unchanged():
     c = _client()
     page, shop = c.get("/auth/metiers").text, c.get("/auth/app").text
-    assert "<title>Whatzabi Services</title>" in page and '<body data-app="services">' in page
+    assert "<title>Whatzabi Service</title>" in page and '<body data-app="services">' in page
     assert "/auth/metiers.webmanifest" in page and "/auth/manifest.webmanifest" not in page
     assert shop == (PWA / "index.html").read_text(encoding="utf-8")
     assert "<title>Whatzabi</title>" in shop and "<body>" in shop

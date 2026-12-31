@@ -2718,7 +2718,9 @@ body.offline-started .express-voice-hint{display:none}
 .badge.quote-accepted,.badge.quote-sold{background:#0f766e;color:#fff}
 @media(max-width:360px){.desk-supply,.desk-pair,.desk-days{grid-template-columns:1fr}}
 
-/* Whatzabi Services : éléments ajoutés à l'accueil */
+.quote-send{width:100%;justify-content:center;min-height:52px;font-size:16px}
+
+/* Whatzabi Service : éléments ajoutés à l'accueil */
 .home-panel [hidden]{display:none}
 .home-panel .agenda-item h4,.home-panel .agenda-item p{margin:0}
 .home-panel .agenda-item button,.home-panel .agenda-item .desk-link{min-height:44px}

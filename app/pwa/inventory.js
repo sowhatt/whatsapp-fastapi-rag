@@ -175,7 +175,7 @@
     if (navInv) navInv.hidden = !canCount;
     if (navAct) navAct.hidden = canCount;
     if (moreAct) moreAct.hidden = !canCount;
-    window.whatzabiServicesMenu?.(); // Whatzabi Services a son propre menu du bas
+    window.whatzabiServicesMenu?.(); // Whatzabi Service a son propre menu du bas
   }
 
   const baseShowTab = window.showTab;

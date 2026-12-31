@@ -35,9 +35,31 @@
       `<div><dt>${esc(f.label)}</dt><dd>${esc(f.type === 'date' ? fmtDueDate(q.details[f.key]) : q.details[f.key])}${f.unit ? ' ' + esc(f.unit) : ''}</dd></div>`).join('');
   }
 
+  /** WhatsApp avec le message prêt ; sans numéro connu, WhatsApp demande à qui l'envoyer. */
+  function sendLink(q, label) {
+    const text = `Bonjour ${q.customer_name}, voici votre devis n° ${q.number} de ${fmt(q.total_amount)}. Vous pouvez le lire et répondre ici : ${link(q)}`;
+    return `<a class="desk-link quote-send${q.status === 'sent' ? '' : ' primary'}" data-quote-do="sent" target="_blank" rel="noopener" href="https://wa.me/${q.whatsapp || ''}?text=${encodeURIComponent(text)}">${label}</a>`;
+  }
+
+  /** Devis enregistré : l'envoi est proposé tout de suite. */
+  function offerToSend(q) {
+    const box = S.dialog(`Devis n° ${q.number} enregistré`, `
+      <p class="field-wide">${esc(q.customer_name)} · Total ${fmt(q.total_amount)}</p>
+      <div class="field-wide">${sendLink(q, 'Envoyer le devis')}</div>
+      <p class="muted field-wide">WhatsApp s’ouvre avec le message prêt${q.whatsapp ? '' : ' ; choisissez-y le contact'}. Le client lit le devis et peut l’accepter.</p>`);
+    box.querySelector('[type=submit]').remove();
+    box.querySelector('[data-dialog-close]').textContent = 'Envoyer plus tard';
+    box.querySelector('.quote-send').addEventListener('click', () => { box.close(); void markSent(q); });
+  }
+  async function markSent(q) {
+    try {
+      await decide(q.id, 'sent');
+      toast('Devis marqué « Envoyé »');
+    } catch (error) { toast(error.message || 'Action impossible.'); }
+  }
+
   function card(q) {
     const label = q.expired ? 'Expiré' : LABEL[q.status];
-    const text = `Bonjour ${q.customer_name}, voici votre devis n° ${q.number} de ${fmt(q.total_amount)}. Vous pouvez le lire et répondre ici : ${link(q)}`;
     const ready = ['draft', 'sent'].includes(q.status) && q.items.length;
     const open = ['requested', 'draft', 'sent'].includes(q.status);
     return `<article class="card quote-card" data-quote="${q.id}">
@@ -48,8 +70,8 @@
       ${details(q) ? `<dl class="quote-details">${details(q)}</dl>` : ''}
       ${q.notes ? `<p class="muted desk-notes">${esc(q.notes)}</p>` : ''}
       <div class="desk-actions">
-        ${q.status === 'requested' ? '<button type="button" data-quote-do="edit">Préparer le devis</button>' : ''}
-        ${ready ? (q.whatsapp ? `<a class="desk-link primary" data-quote-do="sent" target="_blank" rel="noopener" href="https://wa.me/${q.whatsapp}?text=${encodeURIComponent(text)}">${q.status === 'sent' ? 'Renvoyer sur WhatsApp' : 'Envoyer sur WhatsApp'}</a>` : '')
+        ${q.status === 'requested' ? '<button type="button" data-quote-do="edit">Fixer le prix et envoyer</button>' : ''}
+        ${ready ? sendLink(q, q.status === 'sent' ? 'Renvoyer le devis' : 'Envoyer le devis')
           + '<button type="button" class="ghost" data-quote-do="copy">Copier le lien</button>' : ''}
         ${q.status === 'accepted' ? '<button type="button" data-quote-do="sell">Faire la vente</button><button type="button" class="ghost" data-quote-do="plan">Fixer un rendez-vous</button>' : ''}
         ${open && q.status !== 'requested' ? '<button type="button" class="ghost" data-quote-do="edit">Modifier</button><button type="button" class="ghost" data-quote-do="accepted">Le client accepte</button>' : ''}
@@ -125,9 +147,9 @@
         customer_name: f.customer_name.value, customer_phone: f.customer_phone.value || null, details: S.readFields(box),
         items: lines.map((l) => ({ product_id: l.product_id || null, label: l.label, quantity: num(l.quantity), unit_price: num(l.unit_price), unit_cost: num(l.unit_cost) })),
         deposit_amount: num(f.deposit.value), valid_until: f.valid_until.value || null, notes: f.notes.value }) });
-      toast(`Devis n° ${saved.number} prêt à envoyer`);
       filter = 'todo';
       await load();
+      offerToSend(saved);
     });
   }
 
@@ -186,6 +208,7 @@
         const box = S.dialog(`Classer le devis n° ${q.number} comme refusé ?`, '<p class="field-wide">Le client ne pourra plus l’accepter.</p>', { submit: 'Classer comme refusé', danger: true });
         return S.onSubmit(box, () => decide(q.id, 'refused'));
       }
+      if (action === 'sent') return await markSent(q);
       await decide(q.id, action);
       if (action === 'accepted') toast('Devis accepté. Fixez le rendez-vous ou faites la vente.');
     } catch (error) { toast(error.message || 'Action impossible.'); }

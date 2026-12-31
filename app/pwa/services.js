@@ -58,7 +58,7 @@
     const chosen = desk.trades[$('settingsBusinessType').value];
     if (!chosen) { help.textContent = 'Whatzabi adapte ses écrans à votre activité.'; return; }
     const fields = chosen.service_fields.map((f) => f.label.toLowerCase().replace(/ \?$/, ''));
-    help.textContent = `Vos services auront une durée, un lieu${fields.length ? ', ' + fields.join(', ') : ''} et un coût calculé avec votre temps. L’agenda et les devis apparaissent dans « Plus ». Vous pouvez aussi vendre des produits. « Ouvrir Whatzabi Services », dans « Plus », montre l’écran fait pour votre métier.`;
+    help.textContent = `Vos services auront une durée, un lieu${fields.length ? ', ' + fields.join(', ') : ''} et un coût calculé avec votre temps. L’agenda et les devis apparaissent dans « Plus ». Vous pouvez aussi vendre des produits. « Ouvrir Whatzabi Service », dans « Plus », montre l’écran fait pour votre métier.`;
   }
 
   // ---------- Champs générés ----------

@@ -1,4 +1,4 @@
-"""Whatzabi Services : la même application, avec son nom, son icône, sa couleur et son accueil.
+"""Whatzabi Service : la même application, avec son nom, son icône, sa couleur et son accueil.
 
 Un seul index.html et une seule feuille de style : la version « métiers de service » en est
 dérivée à la volée, rien n'est à recopier quand l'application change.
@@ -49,12 +49,12 @@ def services_css(name: str) -> str:
 def services_page() -> str:
     html = (PWA_DIR / "index.html").read_text(encoding="utf-8")
     for old, new in (
-        ("<title>Whatzabi</title>", '<title>Whatzabi Services</title>\n  <meta name="apple-mobile-web-app-title" content="W. Services">\n'
+        ("<title>Whatzabi</title>", '<title>Whatzabi Service</title>\n  <meta name="apple-mobile-web-app-title" content="Whatzabi Service">\n'
                                     '  <link rel="apple-touch-icon" href="/auth/metiers-icon.png">\n  <link rel="icon" href="/auth/metiers-icon.svg">'),
         ("/auth/manifest.webmanifest", "/auth/metiers.webmanifest"),
         ('content="#0f766e"', f'content="{SERVICES_COLOR}"'),
         ("<body>", '<body data-app="services">'),
-        ("<h1>Whatzabi</h1>", "<h1>Whatzabi Services</h1>"),
+        ("<h1>Whatzabi</h1>", "<h1>Whatzabi Service</h1>"),
         ("Votre activité, partout.", "Vos rendez-vous, vos devis et votre caisse."),
     ):
         if html.count(old) != 1:

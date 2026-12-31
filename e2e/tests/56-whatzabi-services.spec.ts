@@ -22,7 +22,7 @@ async function open(page: Page) {
 }
 const nav = (page: Page) => page.locator('.bottom-nav button:visible');
 
-test.describe('Whatzabi Services', () => {
+test.describe('Whatzabi Service', () => {
   test.afterAll(async ({ request }) => { await setTrade(request, await apiToken(request), 'general_retail'); });
 
   test('la journée : gains, rendez-vous, cliente sans rendez-vous jusqu’à la vente', async ({ page, request }) => {
@@ -35,7 +35,7 @@ test.describe('Whatzabi Services', () => {
       starts_at: `${now.slice(0, 10)}T17:30`, duration_minutes: 45, place: 'shop', address: null, notes: '', force: true });
 
     await page.goto('/auth/metiers');
-    await expect(page).toHaveTitle('Whatzabi Services');
+    await expect(page).toHaveTitle('Whatzabi Service');
     await page.screenshot(shot('s0-connexion'));
     await open(page);
     await expect(page.locator('#dashboard')).toBeVisible();
@@ -84,9 +84,19 @@ test.describe('Whatzabi Services', () => {
     await page.locator('#quickAppointment').click();
     await expect(page.locator('.desk-dialog [name=date]')).toHaveValue(now.slice(0, 10));
     await page.locator('[data-dialog-close]').click();
+    // Devis sans numéro : « Envoyer » existe quand même, et le devis passe à « Envoyé ».
+    await page.context().route('https://wa.me/**', (route) => route.fulfill({ body: 'ok' }));
     await page.locator('#quickQuote').click();
-    await expect(page.locator('.desk-dialog [data-trade-field=style]')).toBeVisible();
-    await page.locator('[data-dialog-close]').click();
+    const box = page.locator('.desk-dialog');
+    await box.locator('[name=customer_name]').fill(`Rose ${id}`);
+    await box.locator('[data-k=label]').fill('Mise en plis');
+    await box.locator('[data-k=unit_price]').fill('6000');
+    await box.locator('[type=submit]').click();
+    const send = box.getByRole('link', { name: 'Envoyer le devis' });
+    await expect(send).toHaveAttribute('href', /^https:\/\/wa\.me\/\?text=Bonjour/);
+    await send.click();
+    await expect(box).toHaveCount(0);
+    await expect.poll(async () => (await apiGet(request, token, '/pwa/quotes')).find((q: any) => q.customer_name === `Rose ${id}`)?.status).toBe('sent');
     await page.locator('.bottom-nav [data-tab=more]').click();
     await page.screenshot({ ...shot('s4-plus'), fullPage: true });
     await expect(page.locator('#moreServicesApp')).toBeHidden();
@@ -101,14 +111,14 @@ test.describe('Whatzabi Services', () => {
     await context.setOffline(true);
     await page.goto('/auth/metiers');
     await expect(page.locator('#sales')).toBeVisible({ timeout: 15000 });
-    await expect(page).toHaveTitle('Whatzabi Services');
+    await expect(page).toHaveTitle('Whatzabi Service');
     await expect(page.locator('body')).toHaveAttribute('data-app', 'services');
     expect(await page.locator('.bottom-nav .scanner-nav').evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe('rgb(15, 118, 110)');
     await page.screenshot(shot('s5-sans-reseau'));
     await context.setOffline(false);
   });
 
-  test('l’application habituelle propose Whatzabi Services aux métiers de service seulement', async ({ page, request }) => {
+  test('l’application habituelle propose Whatzabi Service aux métiers de service seulement', async ({ page, request }) => {
     const token = await apiToken(request);
     await open(page);
     await page.goto('/auth/app');

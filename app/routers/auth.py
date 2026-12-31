@@ -82,7 +82,7 @@ def pwa_app():
 
 @router.get("/metiers", include_in_schema=False)
 def pwa_services_app():
-    """Whatzabi Services : mêmes compte, boutique et stock ; nom, icône, couleur et accueil à part."""
+    """Whatzabi Service : mêmes compte, boutique et stock ; nom, icône, couleur et accueil à part."""
     return HTMLResponse(services_page(), headers={"Cache-Control": "no-cache"})
 
 

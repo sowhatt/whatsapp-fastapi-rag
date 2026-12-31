@@ -1,4 +1,4 @@
-// Whatzabi Services (/auth/metiers) : l'accueil de Whatzabi vente, avec les rendez-vous, les devis
+// Whatzabi Service (/auth/metiers) : l'accueil de Whatzabi vente, avec les rendez-vous, les devis
 // et le client sans rendez-vous. Dans /auth/app, ce fichier ne fait rien.
 (() => {
   if (document.body.dataset.app !== 'services') return;

@@ -150,10 +150,14 @@ test.describe('Métiers de service', () => {
     await box.locator('[name=deposit]').fill('10000');
     await page.screenshot(shot('6-nouveau-devis'));
     await box.locator('[type=submit]').click();
+    // L'envoi est proposé dès l'enregistrement ; il reste possible plus tard, depuis la fiche.
+    await expect(box.getByRole('link', { name: 'Envoyer le devis' })).toBeVisible();
+    await page.screenshot(shot('6b-envoyer'));
+    await box.getByRole('button', { name: 'Envoyer plus tard' }).click();
     await expect(box).toHaveCount(0);
     const card = page.locator('.quote-card', { hasText: client });
     await expect(card).toContainText('À envoyer');
-    const wa = card.getByRole('link', { name: 'Envoyer sur WhatsApp' });
+    const wa = card.getByRole('link', { name: 'Envoyer le devis' });
     const url = decodeURIComponent((await wa.getAttribute('href'))!).match(/https?:\/\/[^ ]+\/devis\/[\w-]+/)![0];
     expect((await request.get(url)).status()).toBe(404);
     // Le lien ouvre WhatsApp dans un autre onglet ; on ne quitte pas l'application.
