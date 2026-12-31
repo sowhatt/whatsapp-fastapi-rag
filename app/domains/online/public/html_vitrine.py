@@ -107,12 +107,13 @@ def _document(*, store: dict[str, Any], head: str, main: str, chat: str | None, 
 
 def _front_photos(store: dict[str, Any], products: list[dict[str, Any]], *, banner: bool) -> str:
     if banner and store.get("banner_url"):
-        urls = [store["banner_url"]]
-    else:
+        urls, kind = [store["banner_url"]], ""
+    else:  # photos de produits : montrées entières, jamais coupées
+        kind = " whole"
         urls = [p["image_url"] for p in products if p.get("image_url")][:3]
     if not urls:
         return ""
-    return f'<div class="front-photos n{len(urls)}">' + "".join(f'<img src="{_e(url)}" alt="">' for url in urls) + "</div>"
+    return f'<div class="front-photos n{len(urls)}{kind}">' + "".join(f'<img src="{_e(url)}" alt="">' for url in urls) + "</div>"
 
 
 def _shelf(store: dict[str, Any], categories: list[str], current: str | None, count: int) -> str:

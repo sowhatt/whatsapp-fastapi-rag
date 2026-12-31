@@ -72,3 +72,12 @@ def test_memes_couleurs_en_gestion_et_en_public(env):
 @pytest.mark.parametrize("color", [value for value, _ in PALETTE] + ["#fde047", "#fff", "pas une couleur", None])
 def test_texte_blanc_lisible_sur_les_grands_aplats(color):
     assert contrast_with_white(_rgb(store_theme(color)["deep"])) >= 4.5
+
+
+def test_banniere_les_photos_de_produits_restent_entieres():
+    from app.domains.online.public.html_vitrine import _front_photos
+    products = [{"image_url": f"/shop/media/{n}.jpg"} for n in "abcd"]
+    assert 'class="front-photos n1 whole"' in _front_photos({}, products[:1], banner=True)
+    assert 'class="front-photos n3 whole"' in _front_photos({}, products, banner=True)
+    # La vraie bannière du commerçant remplit toujours l'espace.
+    assert 'class="front-photos n1"' in _front_photos({"banner_url": "/shop/media/b.jpg"}, products, banner=True)
