@@ -41,7 +41,9 @@ def main() -> int:
         for order, sale in rows:
             print(f"SANS BOUTIQUE {order.reference} (commerçant {order.merchant_id}, "
                   f"{sale.total_amount} {order.currency}, {sale.status})")
-        print(f"{len(rows)} vente(s) Online absente(s) des chiffres du Shop.")
+        done = db.query(OnlineOrder).filter(OnlineOrder.status == "completed").count()
+        # Le total lu distingue « rien à signaler » de « rien de lisible ».
+        print(f"{len(rows)} vente(s) Online absente(s) des chiffres du Shop, sur {done} commande(s) terminée(s).")
     finally:
         db.rollback()
         db.close()
