@@ -9,6 +9,8 @@ from app.domains.online.internal.catalog_models import OnlineProductImage, Onlin
 from app.domains.online.internal.store_service import get_public_store, get_store_capabilities
 from app.domains.online.internal.catalog_service import list_online_catalog, search_online_catalog
 from app.domains.online.public import seo_rollout
+from app.domains.online.public.service_requests import service_payload
+from app.domains.core.public.service_desk import services_of
 from app.domains.online.foundation import require_business_type, require_capability
 from app.domains.online.foundation.seo import SeoProfile
 from app.models.category import Category
@@ -153,6 +155,7 @@ def read_public_product(
         category = db.query(Category).filter(
             Category.id == product.category_id, Category.merchant_id == store.merchant_id).first()
 
+    info = services_of(merchant_id=store.merchant_id, db=db, product_id=product.id).get(product.id)
     current_available = online_available_stock(product=product, db=db)
     return {
         "id": product.id,
@@ -170,6 +173,7 @@ def read_public_product(
         "image_url": image.image_url if image else None,
         "images": [item.image_url for item in images],
         "currency": store.currency,
+        "service": service_payload(info=info, merchant_id=store.merchant_id, db=db) if info else None,
         "seo_slug": publication.seo_slug,
         "seo_title": publication.seo_title or product.name,
         "seo_description": publication.seo_description or publication.description,

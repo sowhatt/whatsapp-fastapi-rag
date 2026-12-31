@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -14,6 +16,7 @@ from app.domains.online.public import (
     checkout_cart,
     read_public_order,
 )
+from app.domains.online.public.service_requests import SlotTaken, read_free_days, request_appointment, request_quote
 from app.domains.online.public.phone import normalize_customer_phone
 
 
@@ -89,6 +92,49 @@ def storefront_product(
     if payload is None:
         raise HTTPException(status_code=404, detail="Produit introuvable")
     return payload
+
+
+def _service_answer(command, **kwargs):
+    try:
+        payload = command(**kwargs)
+    except SlotTaken as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if payload is None:
+        raise HTTPException(status_code=404, detail="Prestation introuvable")
+    return payload
+
+
+class AppointmentPayload(BaseModel):
+    starts_at: datetime
+    customer_name: str = Field(min_length=1, max_length=100)
+    customer_phone: str = Field(min_length=1, max_length=30)
+    place: str | None = Field(default=None, max_length=10)
+    address: str | None = Field(default=None, max_length=255)
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class QuotePayload(BaseModel):
+    customer_name: str = Field(min_length=1, max_length=100)
+    customer_phone: str = Field(min_length=1, max_length=30)
+    details: dict[str, str | int | float | None] = Field(default_factory=dict, max_length=20)
+    notes: str | None = Field(default=None, max_length=500)
+
+
+@router.get("/{slug}/services/{product_id}/slots")
+def storefront_free_slots(slug: str, product_id: int, db: Session = Depends(get_db)):
+    return _service_answer(read_free_days, slug=slug, product_id=product_id, db=db)
+
+
+@router.post("/{slug}/services/{product_id}/appointments", status_code=201)
+def storefront_request_appointment(slug: str, product_id: int, payload: AppointmentPayload, db: Session = Depends(get_db)):
+    return _service_answer(request_appointment, slug=slug, product_id=product_id, db=db, **payload.model_dump())
+
+
+@router.post("/{slug}/services/{product_id}/quotes", status_code=201)
+def storefront_request_quote(slug: str, product_id: int, payload: QuotePayload, db: Session = Depends(get_db)):
+    return _service_answer(request_quote, slug=slug, product_id=product_id, db=db, **payload.model_dump())
 
 
 class CartItemPayload(BaseModel):

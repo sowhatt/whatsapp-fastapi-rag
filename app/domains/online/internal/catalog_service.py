@@ -4,6 +4,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.domains.core.public.service_desk import ServiceInfo, services_of
 from app.domains.online.internal.stock_policy import (
     availability, low_stock_threshold, online_available_stock,
 )
@@ -33,6 +34,9 @@ def publish_product(
     ).first()
     if product is None:
         raise ValueError("Produit introuvable pour ce commerce.")
+    service = services_of(merchant_id=merchant_id, db=db, product_id=product_id).get(product_id)
+    if service is not None and service.is_quote_line:
+        raise ValueError("Cet article sert aux devis : il ne se publie pas.")
 
     publication = db.query(OnlineProductPublication).filter(
         OnlineProductPublication.merchant_id == merchant_id,
@@ -68,7 +72,7 @@ def publish_product(
     publication.seo_slug = candidate_slug
     publication.seo_title = (seo_title or product.name)[:180]
     publication.seo_description = (
-        seo_description or description or f"Achetez {product.name} en ligne."
+        seo_description or description or f"{'Réservez' if service else 'Achetez'} {product.name} en ligne."
     )[:320]
 
     if publication.published_at is None:
@@ -142,7 +146,8 @@ def _catalog_query(*, merchant_id: int, db: Session):
     )
 
 
-def _serialize_product(*, product: Product, publication: OnlineProductPublication, merchant_id: int, db: Session) -> dict[str, Any]:
+def _serialize_product(*, product: Product, publication: OnlineProductPublication, merchant_id: int, db: Session,
+                       service: ServiceInfo | None = None) -> dict[str, Any]:
     image = db.query(OnlineProductImage).filter(
         OnlineProductImage.merchant_id == merchant_id,
         OnlineProductImage.product_id == product.id,
@@ -178,6 +183,7 @@ def _serialize_product(*, product: Product, publication: OnlineProductPublicatio
         "seo_slug": publication.seo_slug,
         "seo_title": publication.seo_title,
         "seo_description": publication.seo_description,
+        "service": service and {"duration_minutes": service.minutes, "place": service.place, "price_from": service.price_from},
     }
 
 
@@ -198,12 +204,14 @@ def list_online_catalog(
         Product.name,
     ).offset(offset).limit(limit).all()
 
+    services = services_of(merchant_id=merchant_id, db=db)
     return [
         _serialize_product(
             product=product,
             publication=publication,
             merchant_id=merchant_id,
             db=db,
+            service=services.get(product.id),
         )
         for product, publication in rows
     ]
@@ -230,12 +238,14 @@ def search_online_catalog(
     found = [pid for pid, name in names if all(word in _plain(name) for word in words)][:limit]
     rows = _catalog_query(merchant_id=merchant_id, db=db).filter(Product.id.in_(found)).order_by(Product.name).all()
 
+    services = services_of(merchant_id=merchant_id, db=db)
     return [
         _serialize_product(
             product=product,
             publication=publication,
             merchant_id=merchant_id,
             db=db,
+            service=services.get(product.id),
         )
         for product, publication in rows
     ]

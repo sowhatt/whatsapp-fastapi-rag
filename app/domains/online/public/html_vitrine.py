@@ -12,6 +12,7 @@ from urllib.parse import quote
 from app.domains.online.internal.store_service import normalize_store_slug
 from app.domains.online.public import seo_content, seo_rollout
 from app.domains.online.public.demo_credits import CREDITS, LICENSE
+from app.domains.online.public.html_service import SERVICE_HEAD, SERVICE_SCRIPT, all_services, card_action, service_block, shown_price
 from app.domains.online.public.html_storefront import (
     _CART_BAR, ASSET_VERSION, _availability_state, _badge, _head, _theme_style, _whatsapp_url,
 )
@@ -39,7 +40,7 @@ def _price(product: dict[str, Any], store: dict[str, Any]) -> str:
     price = product.get("price")
     if price is None:
         return "Prix sur demande"
-    return seo_content.money(price, product.get("currency") or store.get("currency") or "XOF")
+    return shown_price(product, seo_content.money(price, product.get("currency") or store.get("currency") or "XOF"))
 
 
 def _chat_url(store: dict[str, Any], message: str) -> str | None:
@@ -65,13 +66,14 @@ def _card(store: dict[str, Any], product: dict[str, Any]) -> str:
     price = product.get("price")
     disabled = "" if product.get("available") and price is not None else "disabled"
     # « En stock » est l'état normal : on ne signale que ce qui change la décision.
-    badge = "" if _availability_state(product) == "in_stock" else _badge(product)
+    badge = "" if product.get("service") or _availability_state(product) == "in_stock" else _badge(product)
+    action = card_action(product, url) if product.get("service") else f'''<div class="card-actions" data-product-id="{product_id}"><button class="add-to-cart" data-product-id="{product_id}" aria-label="Ajouter {_e(product["name"])} au panier" {disabled}>Ajouter</button>
+<div class="qty-stepper" hidden><button type="button" class="qty-minus" aria-label="Retirer une unité">−</button><span class="qty-value">0</span><button type="button" class="qty-plus" aria-label="Ajouter une unité">+</button></div></div>'''
     return f'''<article class="product-card" data-price="{'' if price is None else int(price)}" data-available="{int(bool(product.get('available')))}">
 <a class="product-image" href="{url}" tabindex="-1" aria-hidden="true">{_picture(store, product, "product-placeholder", 'loading="lazy"')}</a>
 <div class="product-body"><a class="product-name" href="{url}">{_e(product["name"])}</a>
 <div class="product-meta"><span class="product-price">{_e(_price(product, store))}</span>{badge}</div>
-<div class="card-actions" data-product-id="{product_id}"><button class="add-to-cart" data-product-id="{product_id}" aria-label="Ajouter {_e(product["name"])} au panier" {disabled}>Ajouter</button>
-<div class="qty-stepper" hidden><button type="button" class="qty-minus" aria-label="Retirer une unité">−</button><span class="qty-value">0</span><button type="button" class="qty-plus" aria-label="Ajouter une unité">+</button></div></div></div></article>'''
+{action}</div></article>'''
 
 
 def _credits(main: str) -> str:
@@ -85,7 +87,11 @@ def _credits(main: str) -> str:
             f'<a href="{LICENSE[1]}" rel="noopener nofollow" target="_blank">{LICENSE[0]}</a>.</p><ul>{rows}</ul></details>')
 
 
-def _document(*, store: dict[str, Any], head: str, main: str, chat: str | None, query: str = "") -> str:
+def _document(*, store: dict[str, Any], head: str, main: str, chat: str | None, query: str = "",
+              products: list[dict[str, Any]] = ()) -> str:
+    services, only_services = any(p.get("service") for p in products), all_services(products) and not query
+    what = "Chercher une prestation" if only_services else "Chercher un produit"
+    cart = "" if only_services else '<button id="cart-button" class="cart-button">Panier <span id="cart-count">0</span></button>'
     slug = _e(store["slug"])
     demo = '<p class="demo-strip">Boutique de démonstration : prix et stocks fictifs, aucune vente réelle. Marques montrées sans partenariat.</p>' if seo_rollout.is_demo(str(store["slug"])) else ""
     bubble = f'<a class="wa-float" href="{_e(chat)}" rel="noopener" target="_blank" aria-label="Écrire à la boutique sur WhatsApp">{_WHATSAPP_ICON.format(30)}</a>' if chat else ""
@@ -93,15 +99,15 @@ def _document(*, store: dict[str, Any], head: str, main: str, chat: str | None, 
     logo = f'<img class="store-logo" src="{_e(store["logo_url"])}" alt="">' if store.get("logo_url") else ""
     return f'''<!doctype html>
 <html lang="fr">
-<head>{head}<link rel="stylesheet" href="/shop/assets/vitrine.css?v={VITRINE_VERSION}"></head>
+<head>{head}<link rel="stylesheet" href="/shop/assets/vitrine.css?v={VITRINE_VERSION}">{SERVICE_HEAD if services else ""}</head>
 <body class="vitrine" data-store-slug="{slug}" data-currency-label="{label}">
 {demo}<header class="store-header"><div class="header-inner">{logo}<a class="store-name" href="/shop/{slug}">{_e(store.get("display_name") or "Boutique")}</a>
-<form class="search" method="get" action="/shop/{slug}" role="search"><input type="search" name="q" value="{_e(query)}" placeholder="Chercher un produit" aria-label="Chercher un produit"><button type="submit">Chercher</button></form>
-<button id="cart-button" class="cart-button">Panier <span id="cart-count">0</span></button>{bubble}</div></header>
+<form class="search" method="get" action="/shop/{slug}" role="search"><input type="search" name="q" value="{_e(query)}" placeholder="{what}" aria-label="{what}"><button type="submit">Chercher</button></form>
+{cart}{bubble}</div></header>
 <main class="wrap">{main}</main>
 <footer class="store-footer">Boutique propulsée par <strong>Whatzabi</strong>{_credits(main) if demo else ""}</footer>
 {_CART_BAR}<div id="toast" class="toast" role="status" hidden></div>
-<script src="/shop/assets/storefront.js?v={ASSET_VERSION}" defer></script><script src="/shop/assets/vitrine.js?v={VITRINE_VERSION}" defer></script>
+<script src="/shop/assets/storefront.js?v={ASSET_VERSION}" defer></script><script src="/shop/assets/vitrine.js?v={VITRINE_VERSION}" defer></script>{SERVICE_SCRIPT if services else ""}
 </body></html>'''
 
 
@@ -117,7 +123,7 @@ def _front_photos(store: dict[str, Any], products: list[dict[str, Any]], *, bann
     return f'<div class="front-photos n{len(urls)}{kind}">' + "".join(f'<img src="{_e(url)}" alt="">' for url in urls) + "</div>"
 
 
-def _shelf(store: dict[str, Any], categories: list[str], current: str | None, count: int) -> str:
+def _shelf(store: dict[str, Any], categories: list[str], current: str | None, products: list[dict[str, Any]]) -> str:
     links = [(name, category_slug(name)) for name in categories]
     links = [(name, slug) for name, slug in links if slug]
     base = f"/shop/{_e(store['slug'])}"
@@ -127,8 +133,9 @@ def _shelf(store: dict[str, Any], categories: list[str], current: str | None, co
         nav = f'<nav aria-label="Rayons"><a href="{base}"{here if current is None else ""}>Tous</a>' + "".join(
             f'<a href="{base}/rayon/{slug}"{here if name == current else ""}>{_e(name)}</a>' for name, slug in links) + "</nav>"
     tools = ""
-    if count >= 2:
-        tools = ('<div class="tools"><label><input type="checkbox" id="dispo"> En stock</label>'
+    if len(products) >= 2:
+        # Une prestation n'est jamais « en rupture » : le filtre n'a de sens que pour des marchandises.
+        tools = (f'<div class="tools"><label{" hidden" if all_services(products) else ""}><input type="checkbox" id="dispo"> En stock</label>'
                  '<label>Trier <select id="tri"><option value="">Choix de la boutique</option>'
                  '<option value="asc">Prix croissant</option><option value="desc">Prix décroissant</option></select></label></div>')
     return f'<div class="shelf">{nav}{tools}</div>' if nav or tools else ""
@@ -139,7 +146,10 @@ def render_vitrine(*, store: dict[str, Any], products: list[dict[str, Any]], cat
     """Accueil de la boutique, page d'un rayon (`category`) ou résultat de recherche (`query`)."""
     slug, name = str(store["slug"]), str(store.get("display_name") or "Boutique")
     store_url = (store.get("canonical_domain") or f"{base_url}/shop/{slug}").rstrip("/")
-    count = f"{len(products)} produit{'s' if len(products) > 1 else ''}"
+    noun = "prestation" if all_services(products) else "produit"
+    count = f"{len(products)} {noun}{'s' if len(products) > 1 else ''}"
+    if noun == "produit" and any(p.get("service") for p in products):
+        count = f"{len(products)} prestations et produits"
     chat = _chat_url(store, f"Bonjour {name}, j'ai une question sur votre boutique.")
     if category:
         url = f"{base_url}/shop/{slug}/rayon/{category_slug(category)}"
@@ -156,7 +166,7 @@ def render_vitrine(*, store: dict[str, Any], products: list[dict[str, Any]], cat
         intro = f'<h1>{_e(name)}</h1>'
         if store.get("description"):
             intro += f'<p>{_e(store["description"])}</p>'
-        place = " · ".join(x for x in (_where(store), seo_content.fulfilment(store)) if x)
+        place = " · ".join(x for x in (_where(store), "" if all_services(products) else seo_content.fulfilment(store)) if x)
         if place:
             intro += f'<p class="place">{_e(place)}</p>'
     if query:
@@ -169,12 +179,12 @@ def render_vitrine(*, store: dict[str, Any], products: list[dict[str, Any]], cat
         front = f'<section class="front{"" if photos else " no-photo"}"><div class="front-text">{intro}<div class="actions">{actions}</div></div>{photos}</section>'
     empty = "Aucun produit ne correspond. Essayez un autre mot." if query else "Aucun produit publié pour le moment."
     grid = "".join(_card(store, p) for p in products) or f'<p class="catalog-empty">{empty}</p>'
-    main = (front + _shelf(store, categories, category, len(products))
+    main = (front + _shelf(store, categories, category, products)
             + f'<section id="produits" class="catalog-grid" aria-label="Produits">{grid}</section>'
             + '<p id="aucun" class="catalog-empty" hidden>Aucun produit disponible en ce moment dans cette sélection.</p>')
     image = store.get("banner_url") or next((p["image_url"] for p in products if p.get("image_url")), None)
     head = _head(title, description, url, seo_content._absolute(image, base_url), json_ld, _theme_style(store))
-    return _document(store=store, head=head, main=main, chat=chat, query=query or "")
+    return _document(store=store, head=head, main=main, chat=chat, query=query or "", products=products)
 
 
 def _gallery(store: dict[str, Any], product: dict[str, Any]) -> str:
@@ -198,31 +208,35 @@ def render_vitrine_product(*, store: dict[str, Any], product: dict[str, Any], ot
     category, trail = product.get("category"), f'<a href="/shop/{_e(slug)}">{_e(store.get("display_name") or "Boutique")}</a> › '
     if category_slug(category):
         trail += f'<a href="/shop/{_e(slug)}/rayon/{category_slug(category)}">{_e(category)}</a> › '
-    facts = "".join(f"<div><dt>{label}</dt><dd>{_e(value)}</dd></div>" for label, value in (
+    service = product.get("service")
+    rows = (*service["details"], ("Adresse", _where(store) if service["place"] != "home" else None),
+            ("Paiement", "Directement à la boutique")) if service else (
         ("Retrait", _where(store)),
         ("Livraison", "Possible, à voir avec la boutique" if "delivery" in (store.get("capabilities") or []) else None),
-        ("Paiement", "À la livraison ou au retrait")) if value)
+        ("Paiement", "À la livraison ou au retrait"))
+    facts = "".join(f"<div><dt>{_e(label)}</dt><dd>{_e(value)}</dd></div>" for label, value in rows if value)
     low = '<p class="stock-note">Quantité limitée : le commerçant confirme votre commande avant préparation.</p>' if _availability_state(product) == "low_stock" else ""
     disabled = "" if product.get("available") and product.get("price") is not None else "disabled"
     links = f'<a href="{_e(chat)}" rel="noopener" target="_blank">{_WHATSAPP_ICON.format(20)}Écrire sur WhatsApp</a>' if chat else ""
     if category_slug(category):
         links += f'<a href="/shop/{_e(slug)}/rayon/{category_slug(category)}">Voir le rayon {_e(category)}</a>'
     links += f'<button type="button" id="partager" data-url="{_e(url)}">Partager</button>'
-    unit = f'<p class="unit">Prix pour 1 {_e(str(product["unit"]).lower())}</p>' if product.get("unit") else ""
+    unit = f'<p class="unit">Prix pour 1 {_e(str(product["unit"]).lower())}</p>' if product.get("unit") and not service else ""
     product_id = int(product["id"])
     text = f'<p class="text">{_e(product["description"])}</p>' if product.get("description") else ""
     others = sorted((o for o in others if o["id"] != product["id"] and o.get("seo_slug")),
                     key=lambda o: o.get("category") != category)[:4]
     more = (f'<section class="more"><h2>Aussi chez {_e(store.get("display_name") or "ce commerçant")}</h2>'
             f'<div class="catalog-grid">{"".join(_card(store, o) for o in others)}</div></section>') if others else ""
+    buying = service_block(product) if service else f'''<div class="pick"><label for="quantite">Quantité</label><div><button type="button" data-step="-1" aria-label="Une unité de moins">−</button><input id="quantite" type="number" inputmode="numeric" min="1" max="999" value="1"><button type="button" data-step="1" aria-label="Une unité de plus">+</button></div></div>
+<button class="add-to-cart primary-action" data-product-id="{product_id}" data-quantity-from="quantite" data-open-cart="1" {disabled}>Acheter maintenant</button>
+<button class="add-to-cart second-action" data-product-id="{product_id}" data-quantity-from="quantite" {disabled}>Ajouter au panier</button>'''
     main = f'''<nav class="trail" aria-label="Fil d'Ariane">{trail}<span aria-current="page">{_e(product["name"])}</span></nav>
 <div class="product">{_gallery(store, product)}
-<div class="buy"><h1>{_e(product["name"])}</h1><p class="price">{_e(_price(product, store))}</p>{unit}{_badge(product)}{low}{text}
-<div class="pick"><label for="quantite">Quantité</label><div><button type="button" data-step="-1" aria-label="Une unité de moins">−</button><input id="quantite" type="number" inputmode="numeric" min="1" max="999" value="1"><button type="button" data-step="1" aria-label="Une unité de plus">+</button></div></div>
-<button class="add-to-cart primary-action" data-product-id="{product_id}" data-quantity-from="quantite" data-open-cart="1" {disabled}>Acheter maintenant</button>
-<button class="add-to-cart second-action" data-product-id="{product_id}" data-quantity-from="quantite" {disabled}>Ajouter au panier</button>
+<div class="buy"><h1>{_e(product["name"])}</h1><p class="price">{_e(_price(product, store))}</p>{unit}{"" if service else _badge(product)}{low}{text}
+{buying}
 <dl class="facts">{facts}</dl><div class="links">{links}</div></div></div>{more}'''
     json_ld = seo_content.product_json_ld(store, product, url=url, store_url=store_url, base_url=base_url)
     head = _head(seo_content.product_title(store, product), seo_content.product_description(store, product), url,
                  seo_content._absolute(product.get("image_url"), base_url), json_ld, _theme_style(store))
-    return _document(store=store, head=head, main=main, chat=chat)
+    return _document(store=store, head=head, main=main, chat=chat, products=[product, *others])

@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.domains.core.public.service_desk import services_of
 from app.domains.online.foundation import require_business_type, require_capability
 
 from app.domains.online.internal.catalog_models import OnlineProductImage, OnlineProductPublication
@@ -154,6 +155,8 @@ def set_cart_item(
     product, publication = product_row
     if not publication.show_price:
         raise ValueError("Ce produit ne peut pas être commandé en ligne sans prix public.")
+    if quantity and services_of(merchant_id=store.merchant_id, db=db, product_id=product.id):
+        raise ValueError("Une prestation se réserve depuis sa page, elle ne va pas dans le panier.")
     current_available = online_available_stock(product=product, db=db)
     if quantity > current_available:
         raise ValueError(

@@ -7,7 +7,9 @@ import {cutoutsView} from './cutouts.js';
 const MODES = [['tracked', 'Je suis mon stock', 'Le nombre restant vient de Whatzabi Shop.'], ['daily', 'Quantité du jour', 'Un nombre à vendre, remis à neuf chaque jour.'], ['unlimited', 'Sur commande', 'Toujours disponible, vous préparez à la demande.']];
 const FILTERS = [['tous', 'Tous', () => true], ['en-ligne', 'En ligne', i => i.is_published], ['hors-ligne', 'Hors ligne', i => !i.is_published], ['sans-photo', 'Sans photo', i => !i.image_url]];
 export const thumb = item => item.image_url ? el('img', {class:'thumb', src:item.image_url, alt:'', loading:'lazy'}) : el('span', {class:'thumb blank', 'aria-hidden':'true'}, initials(item.name)[0]);
+export const minutes = n => n < 60 ? `${n} min` : `${Math.floor(n / 60)} h${n % 60 ? ' ' + String(n % 60).padStart(2, '0') : ''}`;
 export const stockText = item => {
+  if (item.service_minutes) return `Prestation de ${minutes(item.service_minutes)}`;
   if (item.stock_mode === 'unlimited') return 'Sur commande';
   if (!item.stock_left) return item.stock_mode === 'daily' ? 'Épuisé pour aujourd’hui' : 'Épuisé';
   return item.stock_mode === 'daily' ? `Reste ${item.stock_left} aujourd’hui` : `Reste ${item.stock_left}`;
@@ -84,7 +86,7 @@ export function catalogView(initial, asked = null, start = null) {
       item.image_url ? el('button', {type:'button', class:'link-danger', onclick:async () => { try { await removePhoto('product', item.product_id); setPhoto(null); } catch (e) { message = e.message; draw(); } }}, 'Retirer') : null) : null;
     const detail = open ? el('div', {class:'catalog-detail'}, photo, data.media_enabled ? whiteBackground(item) : null,
       message ? el('p', {role:'alert', class:'form-error'}, message) : null,
-      !item.is_published ? el('p', {class:'muted'}, 'Mettez ce produit en ligne pour régler son stock.') : [
+      !item.is_published ? el('p', {class:'muted'}, item.service_minutes ? 'Mettez cette prestation en ligne pour que vos clients la voient.' : 'Mettez ce produit en ligne pour régler son stock.') : item.service_minutes ? el('p', {class:'muted'}, 'Vos clients demandent un rendez-vous ou un devis depuis sa page. Les demandes arrivent dans Whatzabi Shop, dans « Plus ».') : [
         el('p', {class:'eyebrow'}, 'Comment gérer le stock ?'),
         MODES.map(([mode, label, hint]) => el('button', {type:'button', class:`mode${item.stock_mode === mode ? ' active' : ''}`, 'aria-pressed':String(item.stock_mode === mode),
           onclick:() => save(item.product_id, mode === 'daily' ? {stock_mode:mode, daily_quantity:item.daily_quantity || 10} : {stock_mode:mode})}, label, el('small', {}, hint))),

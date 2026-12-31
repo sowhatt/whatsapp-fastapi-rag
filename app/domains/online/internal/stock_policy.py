@@ -12,6 +12,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from app.domains.core.public.detail_links import detail_links, family, family_available
+from app.domains.core.public.service_desk import services_of
 from app.domains.core.public.stock import StockPolicy, available_stock, business_day_start, reserved_quantities
 from app.domains.online.internal.catalog_models import OnlineProductPublication
 from app.domains.online.internal.models import OnlineStore
@@ -34,6 +35,8 @@ def _untracked(merchant_id: int, db: Session) -> frozenset[int]:
 
 
 def resolve_stock_policy(*, merchant_id: int, product_id: int | None, db: Session) -> StockPolicy:
+    if product_id is not None and product_id in services_of(merchant_id=merchant_id, db=db, product_id=product_id):
+        return StockPolicy(mode="unlimited")  # une prestation n'a pas de stock
     store = _store_for(merchant_id, db)
     mode, daily_quantity = "tracked", None
     if product_id is not None:
@@ -110,13 +113,14 @@ def stock_left_by_product(*, merchant_id: int, db: Session) -> dict[int, int | N
     today = reserved_quantities(merchant_id=merchant_id, db=db, since=business_day_start())
     shelf = dict(db.query(ShopInventory.product_id, ShopInventory.stock).filter(
         ShopInventory.merchant_id == merchant_id, ShopInventory.shop_id == policy.shop_id)) if policy.shop_id else None
+    services = services_of(merchant_id=merchant_id, db=db)
     result: dict[int, int | None] = {}
     products = db.query(Product.id, Product.stock).filter(Product.merchant_id == merchant_id).all()
     levels = dict(products) if shelf is None else shelf
     tracked_held = {pid: total for pid, total in held.items() if pid not in policy.untracked}
     for product_id, stock in products:
         pub = pubs.get(product_id)
-        if pub is not None and pub.stock_mode == "unlimited":
+        if product_id in services or (pub is not None and pub.stock_mode == "unlimited"):
             result[product_id] = None
         elif pub is not None and pub.stock_mode == "daily":
             result[product_id] = max(0, int(pub.daily_quantity or 0) - today.get(product_id, 0) - store_buffer)

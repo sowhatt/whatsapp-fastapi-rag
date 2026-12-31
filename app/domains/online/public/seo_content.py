@@ -91,7 +91,7 @@ def product_title(store: dict[str, Any], product: dict[str, Any]) -> str:
 def product_description(store: dict[str, Any], product: dict[str, Any]) -> str:
     name, own = _clean(product.get("name")), _clean(product.get("description"))
     custom = _clean(product.get("seo_description"))
-    if custom and custom not in (own, f"Achetez {name} en ligne."):
+    if custom and custom not in (own, f"Achetez {name} en ligne.", f"Réservez {name} en ligne."):
         return custom
     price = product.get("price")
     offer = name + (f" à {money(price, product.get('currency') or 'XOF')}" if price is not None else "")
@@ -102,8 +102,10 @@ def product_description(store: dict[str, Any], product: dict[str, Any]) -> str:
     parts = [_sentence(offer)]
     if own:
         parts.append(_sentence(own))
-    if fulfilment(store):
-        parts.append(_sentence(fulfilment(store)))
+    service = product.get("service")
+    how = f"{service['duration']}, {service['place_label'].lower()}" if service else fulfilment(store)
+    if how:
+        parts.append(_sentence(how))
     return _shorten(" ".join(parts))
 
 
@@ -178,6 +180,10 @@ def product_json_ld(store: dict[str, Any], product: dict[str, Any], *, url: str,
             "availability": "https://schema.org/" + ("InStock" if product.get("available") else "OutOfStock"),
             "seller": _place(store, store_url),
         }
+    if product.get("service"):
+        item["@type"] = "Service"
+        del item["sku"]
+        item["provider"] = _place(store, store_url)
     trail = {
         "@type": "BreadcrumbList",
         "itemListElement": [

@@ -3,7 +3,7 @@ import {stockText, thumb} from './catalog.js';
 
 // Lecture seule : ce qui reste à vendre en ligne, le plus urgent d'abord. Le réglage se fait dans « Mes produits ».
 export function stockView(data) {
-  const online = data.items.filter(i => i.is_published);
+  const online = data.items.filter(i => i.is_published && !i.service_minutes);
   const out = i => i.stock_mode !== 'unlimited' && !i.stock_left;
   const low = i => i.stock_mode !== 'unlimited' && i.stock_left > 0 && i.stock_left <= data.low_stock_threshold;
   const groups = [

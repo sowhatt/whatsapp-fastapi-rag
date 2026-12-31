@@ -14,6 +14,7 @@ from app.domains.online.public import seo_rollout
 from app.domains.online.public.seo_content import currency_label
 from app.domains.online.public.html_storefront import render_product_page, render_store_page
 from app.domains.online.public.html_vitrine import category_slug, render_vitrine, render_vitrine_product
+from app.domains.online.public.service_assets import SERVICE_CSS, SERVICE_JS
 from app.domains.online.public.vitrine_assets import VITRINE_CSS, VITRINE_JS
 from app.domains.online.public.html_order_tracking import render_order_tracking_page
 from app.domains.online.public.storefront_assets import STOREFRONT_CSS, STOREFRONT_JS
@@ -162,6 +163,16 @@ def online_vitrine_css():
 @router.get("/shop/assets/vitrine.js")
 def online_vitrine_js():
     return Response(content=VITRINE_JS, media_type="application/javascript", headers={"Cache-Control": "public, max-age=3600"})
+
+
+@router.get("/shop/assets/services.css")
+def online_services_css():
+    return Response(content=SERVICE_CSS, media_type="text/css", headers={"Cache-Control": "public, max-age=3600"})
+
+
+@router.get("/shop/assets/services.js")
+def online_services_js():
+    return Response(content=SERVICE_JS, media_type="application/javascript", headers={"Cache-Control": "public, max-age=3600"})
 
 
 _DEMO_IMAGES = {path.stem: path for path in (Path(__file__).parents[1] / "domains/online/public/demo_images").glob("*.jpg")}

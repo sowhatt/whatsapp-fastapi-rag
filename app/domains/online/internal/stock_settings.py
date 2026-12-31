@@ -13,6 +13,7 @@ from datetime import datetime
 from sqlalchemy.orm import Session
 
 from app.domains.core.internal.stock_reservation_model import StockReservation
+from app.domains.core.public.service_desk import services_of
 from app.domains.online.internal.catalog_models import OnlineProductPublication
 from app.domains.online.internal.models import OnlineStore
 from app.domains.online.internal.mutation import tenant_mutation
@@ -58,16 +59,20 @@ def read_stock_settings(*, merchant_id: int, db: Session) -> dict:
             OnlineProductPublication.merchant_id == merchant_id
         )
     }
+    services = services_of(merchant_id=merchant_id, db=db)
     products = []
     for product in (
         db.query(Product).filter(Product.merchant_id == merchant_id).order_by(Product.name)
     ):
-        pub = pubs.get(product.id)
+        pub, service = pubs.get(product.id), services.get(product.id)
+        if service is not None and service.is_quote_line:
+            continue  # article interne des devis : il ne se publie pas
         products.append({
+            "service_minutes": service.minutes if service else None,
             "product_id": product.id,
             "name": product.name,
             "is_published": bool(pub and pub.is_published),
-            "stock_mode": (pub.stock_mode if pub and pub.stock_mode in STOCK_MODES else "tracked"),
+            "stock_mode": "unlimited" if service else (pub.stock_mode if pub and pub.stock_mode in STOCK_MODES else "tracked"),
             "daily_quantity": pub.daily_quantity if pub else None,
             "stock_buffer_override": pub.stock_buffer_override if pub else None,
         })

@@ -1,6 +1,6 @@
 """Habillage des boutiques enrichies, chargé après storefront.css (jamais par les autres boutiques)."""
 
-VITRINE_VERSION = "20261231c"
+VITRINE_VERSION = "20261231d"
 
 VITRINE_CSS = r'''
 body.vitrine{--ink:#1d1a17;--soft:#6a635b;--line:#e6e1da;background:#fff;color:var(--ink);line-height:1.5}
@@ -27,7 +27,7 @@ body.vitrine{--ink:#1d1a17;--soft:#6a635b;--line:#e6e1da;background:#fff;color:v
 .front-photos.whole{background:var(--tint);min-height:0;height:auto;align-self:stretch;align-content:center;grid-template-columns:2fr 1fr;grid-template-rows:none}.front-photos.whole img{object-fit:contain;height:auto;aspect-ratio:1;mix-blend-mode:multiply}
 .shelf{display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px;margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid var(--line)}
 .shelf nav{display:flex;gap:8px;overflow-x:auto;flex:1 1 auto;scrollbar-width:none;padding:3px}.shelf nav a{flex:none;display:flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid #c9c2b8;border-radius:10px;color:var(--ink);text-decoration:none;font-weight:600}.shelf nav a[aria-current]{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
-.tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px}.tools label{display:flex;align-items:center;gap:8px;min-height:44px}.tools input{width:20px;height:20px;accent-color:var(--brand)}.tools select{min-height:44px;border:1px solid #8d857b;border-radius:10px;background:#fff;padding:0 10px;font:inherit;color:inherit}
+.tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px}.tools label{display:flex;align-items:center;gap:8px;min-height:44px}.tools label[hidden]{display:none}.tools input{width:20px;height:20px;accent-color:var(--brand)}.tools select{min-height:44px;border:1px solid #8d857b;border-radius:10px;background:#fff;padding:0 10px;font:inherit;color:inherit}
 .vitrine .catalog-grid{gap:32px 20px}
 .vitrine .product-card{display:flex;flex-direction:column;border:0;border-radius:0;box-shadow:none;background:none;overflow:visible}.vitrine .product-card:hover{box-shadow:none;transform:none}
 .vitrine .product-image{border-radius:14px;overflow:hidden;background:#f4f1ec}.vitrine .product-image img{transition:transform .35s ease}.vitrine .product-card:hover .product-image img{transform:scale(1.035)}

@@ -480,7 +480,7 @@ def catalog_view(ctx):
               "image_url": images.get(p["product_id"]), "white_background": images.get(p["product_id"]) in white,
               "currency": ctx.store.currency, "is_published": p["is_published"], "stock_mode": p["stock_mode"],
               "stock_mode_label": STOCK_MODE_LABELS[p["stock_mode"]], "daily_quantity": p["daily_quantity"],
-              "stock_left": left.get(p["product_id"])}
+              "stock_left": left.get(p["product_id"]), "service_minutes": p["service_minutes"]}
              for p in settings]
     return {"items": items, "total_count": len(items), "media_enabled": media_storage.get_storage() is not None,
             "cutout": cutout, "low_stock_threshold": low_stock_threshold(merchant_id=merchant_id, db=ctx.db),
@@ -524,9 +524,11 @@ def publish_all(ctx: MerchantContext = Depends(merchant_context)):
     """Publie d'un geste les produits complets (nom et prix) pas encore en ligne."""
     require_module(ctx, "catalog")
     merchant_id = ctx.identity.merchant_id
-    published = {p["product_id"] for p in read_stock_settings(merchant_id=merchant_id, db=ctx.db)["products"] if p["is_published"]}
+    products = read_stock_settings(merchant_id=merchant_id, db=ctx.db)["products"]
+    published = {p["product_id"] for p in products if p["is_published"]}
+    offered = {p["product_id"] for p in products}
     todo = [pid for pid, name, price in ctx.db.query(Product.id, Product.name, Product.price).filter(Product.merchant_id == merchant_id).all()
-            if pid not in published and (name or "").strip() and (price or 0) > 0]
+            if pid in offered - published and (name or "").strip() and (price or 0) > 0]
     for product_id in todo:
         publish_product(merchant_id=merchant_id, product_id=product_id, db=ctx.db)
     return {**catalog_view(ctx), "newly_published": len(todo)}

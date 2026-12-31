@@ -5,6 +5,7 @@ from html import escape
 from typing import Any
 from urllib.parse import quote
 
+from app.domains.online.public.html_service import SERVICE_HEAD, SERVICE_SCRIPT, card_action, service_block, shown_price
 from app.domains.online.foundation.theme import is_light as _is_light, safe_color as _color, store_theme
 
 # Change à chaque évolution du CSS/JS de la vitrine : contourne le cache navigateur (1 h).
@@ -168,19 +169,20 @@ def render_store_page(*, store: dict[str, Any], products: list[dict[str, Any]], 
             image_html = f'<div class="product-placeholder" role="img" aria-label="Photo bientôt disponible"><span>{initial}</span></div>'
         disabled = "" if product.get("available") and product.get("price") is not None else "disabled"
         category = escape(str(product.get("category") or ""), quote=True)
+        action = card_action(product, product_url) if product.get("service") else f'''<div class="card-actions" data-product-id="{int(product["id"])}">
+      <button class="add-to-cart" data-product-id="{int(product["id"])}" {disabled}>Ajouter au panier</button>
+      <div class="qty-stepper" hidden><button type="button" class="qty-minus" aria-label="Retirer une unité">−</button><span class="qty-value">0</span><button type="button" class="qty-plus" aria-label="Ajouter une unité">+</button></div>
+    </div>'''
         cards.append(f'''
 <article class="product-card" data-category="{category}">
   <a class="product-image" href="{product_url}">{image_html}</a>
   <div class="product-body">
     <a class="product-name" href="{product_url}">{escape(str(product["name"]))}</a>
     <div class="product-meta">
-      <span class="product-price">{escape(_money(product.get("price"), store.get("currency") or "XOF"))}</span>
-      {_badge(product)}
+      <span class="product-price">{escape(shown_price(product, _money(product.get("price"), store.get("currency") or "XOF")))}</span>
+      {"" if product.get("service") else _badge(product)}
     </div>
-    <div class="card-actions" data-product-id="{int(product["id"])}">
-      <button class="add-to-cart" data-product-id="{int(product["id"])}" {disabled}>Ajouter au panier</button>
-      <div class="qty-stepper" hidden><button type="button" class="qty-minus" aria-label="Retirer une unité">−</button><span class="qty-value">0</span><button type="button" class="qty-plus" aria-label="Ajouter une unité">+</button></div>
-    </div>
+    {action}
   </div>
 </article>
 ''')
@@ -188,7 +190,7 @@ def render_store_page(*, store: dict[str, Any], products: list[dict[str, Any]], 
     logo_html = f'<img class="store-logo" src="{escape(logo, quote=True)}" alt="Logo">' if logo else ""
     return f'''<!doctype html>
 <html lang="fr">
-<head>{_head(title, description, canonical, store.get("banner_url") or logo, json_ld, _theme_style(store))}</head>
+<head>{_head(title, description, canonical, store.get("banner_url") or logo, json_ld, _theme_style(store))}{SERVICE_HEAD if any(p.get("service") for p in products) else ""}</head>
 <body data-store-slug="{escape(slug, quote=True)}">
 <header class="store-header on-home"><div class="header-inner">{logo_html}<div class="store-name">{escape(str(store.get("display_name") or "Boutique"))}</div><button id="cart-button" class="cart-button">Panier <span id="cart-count">0</span></button></div></header>
 <main class="store-main">
@@ -218,16 +220,25 @@ def render_product_page(*, store: dict[str, Any], product: dict[str, Any], base_
     initial = escape(str(product.get("name") or "").strip()[:1].upper() or "·")
     image_html = f'<img class="detail-image" src="{escape(image, quote=True)}" alt="{escape(str(product["name"]), quote=True)}">' if image else f'<div class="detail-placeholder" role="img" aria-label="Photo bientôt disponible"><span>{initial}</span></div>'
     disabled = "" if product.get("available") and price is not None else "disabled"
+    service = product.get("service")
+    if service:
+        json_ld["@type"] = "Service"
+        buying = service_block(product)
+        state = ""
+    else:
+        buying = f'<button class="add-to-cart primary-action" data-product-id="{int(product["id"])}" {disabled}>Ajouter au panier</button>'
+        low = '<p class="stock-note">Quantité limitée : le commerçant confirme votre commande avant préparation.</p>' if _availability_state(product) == "low_stock" else ""
+        state = f'<div class="detail-stock">{_badge(product)}{low}</div>'
     ask_url = _whatsapp_url(store, f"Bonjour, je suis intéressé(e) par « {product.get('name') or ''} » ({canonical}).")
     ask = f'<a class="ask-whatsapp" href="{escape(ask_url, quote=True)}" rel="noopener" target="_blank">💬 Poser une question sur WhatsApp</a>' if ask_url else ""
     return f'''<!doctype html>
 <html lang="fr">
-<head>{_head(title, description, canonical, image, json_ld, _theme_style(store))}</head>
+<head>{_head(title, description, canonical, image, json_ld, _theme_style(store))}{SERVICE_HEAD if service else ""}</head>
 <body data-store-slug="{escape(slug, quote=True)}">
 <header class="store-header"><div class="header-inner"><a class="back-link" href="/shop/{escape(slug)}">← Boutique</a><div class="store-name">{escape(str(store.get("display_name") or ""))}</div><button id="cart-button" class="cart-button">Panier <span id="cart-count">0</span></button></div></header>
-<main class="product-detail"><div class="detail-media">{image_html}</div><div class="detail-content"><h1>{escape(str(product.get("name") or ""))}</h1><div class="detail-price">{escape(_money(price, currency))}</div><div class="detail-stock">{_badge(product)}{'<p class="stock-note">Quantité limitée : le commerçant confirme votre commande avant préparation.</p>' if _availability_state(product) == "low_stock" else ""}</div><p>{escape(str(product.get("description") or ""))}</p><button class="add-to-cart primary-action" data-product-id="{int(product["id"])}" {disabled}>Ajouter au panier</button>{ask}</div></main>
+<main class="product-detail"><div class="detail-media">{image_html}</div><div class="detail-content"><h1>{escape(str(product.get("name") or ""))}</h1><div class="detail-price">{escape(shown_price(product, _money(price, currency)))}</div>{state}<p>{escape(str(product.get("description") or ""))}</p>{buying}{ask}</div></main>
 {_FOOTER}
 {_CART_BAR}
 <div id="toast" class="toast" hidden></div>
-<script src="/shop/assets/storefront.js?v={ASSET_VERSION}" defer></script>
+<script src="/shop/assets/storefront.js?v={ASSET_VERSION}" defer></script>{SERVICE_SCRIPT if service else ""}
 </body></html>'''
