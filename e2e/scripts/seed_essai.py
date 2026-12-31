@@ -64,3 +64,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+    from e2e.scripts import seed_essai_salon
+    seed_essai_salon.main()
