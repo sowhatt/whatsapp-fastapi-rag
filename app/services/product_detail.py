@@ -50,8 +50,11 @@ def ancestors(db: Session, product: Product) -> list[tuple[ProductDetailLink, Pr
 
 def sellable_stock(db: Session, product: Product) -> int:
     """Stock vendable : le détail déjà ouvert plus ce que contiennent les unités fermées."""
+    from app.services.service_desk import ALWAYS_AVAILABLE, is_service
     from app.services.shop_context_service import get_effective_stock
 
+    if is_service(db, product.id):
+        return ALWAYS_AVAILABLE
     total = int(get_effective_stock(product, db) or 0)
     factor = 1
     for link, parent in ancestors(db, product):

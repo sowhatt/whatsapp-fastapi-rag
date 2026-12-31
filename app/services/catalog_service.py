@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.models.category import Category
 from app.models.product import Product
+from app.services.service_desk import service_ids
 from app.models.sale_item import SaleItem
 from app.services.sales_service import find_product_candidates
 
@@ -214,7 +215,7 @@ def render_product_price(product_name: str, db: Session) -> str:
 
 
 def render_stock_overview(db: Session) -> str:
-    products = db.query(Product).order_by(Product.name).all()
+    products = db.query(Product).filter(~Product.id.in_(service_ids(db))).order_by(Product.name).all()
     if not products:
         return "Aucun produit au catalogue pour l'instant."
 

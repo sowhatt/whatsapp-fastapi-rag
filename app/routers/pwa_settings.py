@@ -24,6 +24,11 @@ BusinessType = Literal[
     "hardware",
     "electronics",
     "other",
+    # Métiers de service : voir app/services/trades.py
+    "hairdressing",
+    "tailoring",
+    "plumbing",
+    "other_service",
 ]
 
 

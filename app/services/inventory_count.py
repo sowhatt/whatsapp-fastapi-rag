@@ -34,6 +34,7 @@ from app.models.inventory_count import (
     InventorySession,
 )
 from app.models.product import Product
+from app.services.service_desk import service_ids
 from app.models.shop_inventory import ShopInventory
 from app.models.shop_operation import ShopOperation
 from app.models.stock_movement import StockMovement
@@ -131,7 +132,8 @@ def create_session(
     if merchant_id is None:
         raise ValueError("Commerçant requis pour un comptage.")
 
-    stocked = db.query(ShopInventory.product_id).filter(ShopInventory.shop_id == shop_id)
+    stocked = db.query(ShopInventory.product_id).filter(
+        ShopInventory.shop_id == shop_id, ~ShopInventory.product_id.in_(service_ids(db)))
     if category_id is not None:
         stocked = stocked.join(Product, Product.id == ShopInventory.product_id).filter(
             Product.category_id == category_id
@@ -358,7 +360,7 @@ def pick_daily_products(db: Session, *, size: int, today: datetime) -> list[int]
     rows = (
         db.query(ShopInventory.product_id, ShopInventory.stock, ShopInventory.last_counted_at, Product.purchase_price)
         .join(Product, Product.id == ShopInventory.product_id)
-        .filter(ShopInventory.shop_id == shop_id)
+        .filter(ShopInventory.shop_id == shop_id, ~ShopInventory.product_id.in_(service_ids(db)))
         .all()
     )
     if not rows:

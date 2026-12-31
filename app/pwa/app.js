@@ -66,6 +66,7 @@ function fmtDueDate(value) {
 
 // ---------- Vente au détail (1 sac = 50 kg) ----------
 // `stock` = ce qui est ouvert sur la fiche ; vendable = ouvert + contenu des sacs fermés.
+const SERVICE_STOCK = 1_000_000;
 function productById(id) {
   return (state.products || []).find((p) => Number(p.id) === Number(id)) || null;
 }
@@ -73,6 +74,7 @@ function productById(id) {
 function takeStock(levels, id, qty) {
   const product = productById(id);
   if (!product) return false;
+  if (product.service) return true;
   let have = levels.get(product.id) ?? Number(product.stock || 0);
   if (have < qty && product.detail_parent_id && productById(product.detail_parent_id)) {
     const count = Math.ceil((qty - have) / product.detail_units);
@@ -86,6 +88,7 @@ function takeStock(levels, id, qty) {
 /** Stock vendable d'un produit, une fois retirées les quantités déjà prises (levels). */
 function sellableStock(product, levels = new Map()) {
   if (!product) return 0;
+  if (product.service) return SERVICE_STOCK; // une prestation n'a pas de stock
   const own = levels.get(product.id) ?? Number(product.stock || 0);
   const parent = product.detail_parent_id ? productById(product.detail_parent_id) : null;
   return parent ? own + Number(product.detail_units) * sellableStock(parent, levels) : own;
@@ -120,6 +123,7 @@ function openedStockText(root) {
   return unitCount(Number(root.stock || 0), root.unit) + (opened.length ? ' + ' + opened.join(' + ') + ' déjà ouverts' : '');
 }
 function stockText(product) {
+  if (product.service) return window.whatzabiServices?.summary(product) || 'Service';
   const parent = product.detail_parent_id ? productById(product.detail_parent_id) : null;
   const base = unitCount(sellableStock(product), product.unit);
   return parent && !parent.detail_parent_id
@@ -771,6 +775,10 @@ function renderFinanceOverview(data) {
   $('financeGrossMargin').textContent =
     activity.gross_margin == null ? 'Indisponible — coûts non qualifiés' : financeFmt(activity.gross_margin);
 
+  const labour = Number(activity.labour_value || 0);
+  $('financeLabour').hidden = !labour;
+  $('financeLabour').textContent = labour ? `La marge retire déjà ${financeFmt(labour)} pour la valeur de votre temps. Cet argent n’est pas sorti de la caisse : si vous notez aussi un salaire dans les dépenses, ne le retirez pas deux fois.` : '';
+
   $('financeMarginRate').textContent =
     activity.gross_margin_rate == null ? '—' : financePercent(activity.gross_margin_rate);
 
@@ -913,6 +921,7 @@ function lockProductFields(editing) {
 }
 
 function fillProductForm(values = {}) {
+  window.whatzabiServices?.mode('product');
   $('productName').value = values.name || '';
   $('productUnit').value = values.unit ?? (window.whatzabiBusiness?.unit || 'unité');
   $('productType').value = values.product_type || '';
@@ -951,6 +960,8 @@ window.whatzabiEditProduct = function(productId) {
     toast('Produit introuvable dans la boutique active.');
     return;
   }
+
+  if (product.service) { window.whatzabiServices?.edit(product); return; }
 
   editingProductId = product.id;
   $('productBarcodeBtn').hidden = !can('product.barcode');
@@ -1299,8 +1310,8 @@ function render() {
         .join('')
     : '<p class="muted empty-state">Aucune activité récente.</p>';
 
-  $('activityStock').innerHTML = products.length
-    ? products
+  $('activityStock').innerHTML = products.some((product) => !product.service)
+    ? products.filter((product) => !product.service)
         .map((product) => {
           const stock = sellableStock(product);
           const threshold = Number(product.threshold || 0);
@@ -1371,16 +1382,16 @@ function render() {
             <div class="item-main">
               <div class="item-title">${esc(product.name)}</div>
               <div class="item-meta">
-                ${product.category_id && window.whatzabiProductCats?.label(product) ? `<span class="pcat-tag">${esc(window.whatzabiProductCats.label(product))}</span> · ` : ''}Stock boutique: ${esc(stockText(product))}
-                · Seuil: ${product.threshold}
+                ${product.category_id && window.whatzabiProductCats?.label(product) ? `<span class="pcat-tag">${esc(window.whatzabiProductCats.label(product))}</span> · ` : ''}${product.service ? esc(stockText(product)) : `Stock boutique: ${esc(stockText(product))}
+                · Seuil: ${product.threshold}`}
                 ${window.whatzabiRetail?.meta(product) || ''}
               </div>
             </div>
 
             <div class="product-stock-end">
-              <div class="money">${fmt(product.price)}</div>
+              <div class="money">${product.service?.price_from ? 'dès ' : ''}${fmt(product.price)}</div>
 
-              ${can('stock.adjust') ? `
+              ${product.service ? (window.whatzabiServices?.button(product) || '') : can('stock.adjust') ? `
                 <div class="product-stock-actions">
                   <button
                     type="button"
@@ -3243,6 +3254,7 @@ async function loadCommerceSettings() {
     tz.value = currentTz;
     $('settingsBusinessType').value =
       data.business_type || 'general_retail';
+    window.whatzabiServices?.explainTrade();
 
     const country = data.country_code || '';
     const countrySelect = $('settingsCountry');
@@ -3343,6 +3355,7 @@ $('commerceSettingsForm')?.addEventListener(
       }
 
       setSettingsStatus('✓ Paramètres enregistrés.');
+      window.whatzabiOnboarding?.apply(data.business_type);
       toast('Paramètres enregistrés');
 
       await loadCommerceSettings();

@@ -7,6 +7,8 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.db.session import get_db
 from app.db.tenant import get_current_merchant
 from app.models.category import Category
+from app.models.service_desk import ServiceSheet
+from app.services.service_desk import ALWAYS_AVAILABLE, is_service, sheet_view
 from app.models.product import Product
 from app.models.shop_inventory import ShopInventory
 from app.rbac import current_has_permission, require_permission
@@ -49,6 +51,12 @@ class ProductRestockRequest(BaseModel):
 
 
 def _apply_shop_stock_view(products: list[Product], db: Session) -> list[Product]:
+    sheets = {s.product_id: s for s in db.query(ServiceSheet).filter(
+        ServiceSheet.product_id.in_([p.id for p in products] or [0]))}
+    for product in products:
+        if product.id in sheets:
+            product.service = sheet_view(sheets[product.id])
+            product.sellable_stock = ALWAYS_AVAILABLE
     shop_id = get_current_shop_id(db)
     if shop_id is None:
         return products
@@ -66,6 +74,8 @@ def _apply_shop_stock_view(products: list[Product], db: Session) -> list[Product
         levels[product.id] = int(product.stock or 0)
         product.in_shop = product.id in managed
     for product in products:
+        if product.id in sheets:
+            continue
         link = links.get(product.id)
         if link is None:
             product.sellable_stock = levels[product.id]
@@ -92,6 +102,8 @@ def list_products(
     query = db.query(Product)
     if category_id is not None:
         query = query.filter(Product.category_id == category_id)
+    query = query.filter(~Product.id.in_(
+        db.query(ServiceSheet.product_id).filter(ServiceSheet.is_quote_line.is_(True))))
     products = query.order_by(Product.name.asc()).all()
     return _apply_shop_stock_view(products, db)
 
@@ -167,6 +179,9 @@ def restock_product(
     product = db.get(Product, product_id)
     if not product:
         raise HTTPException(status_code=404, detail="Produit introuvable")
+
+    if is_service(db, product.id):
+        raise HTTPException(status_code=400, detail="Un service n’a pas de stock à réapprovisionner.")
 
     quantity = int(payload.quantity)
 

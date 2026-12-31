@@ -263,7 +263,7 @@
       productSelect.innerHTML =
         '<option value="">Choisir un produit</option>' +
         state.products
-          .filter(product => product.name.toLocaleLowerCase().includes(($('purchaseProductSearch')?.value || '').trim().toLocaleLowerCase()))
+          .filter(product => !product.service && product.name.toLocaleLowerCase().includes(($('purchaseProductSearch')?.value || '').trim().toLocaleLowerCase()))
           .map((product) =>
             '<option value="' + product.id + '">' +
             esc(product.name) + ' · stock ' + sellableStock(product) +

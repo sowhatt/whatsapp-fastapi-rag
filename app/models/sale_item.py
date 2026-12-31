@@ -24,6 +24,9 @@ class SaleItem(Base):
     # Gérant ou propriétaire qui a validé la demande de prix d'un vendeur.
     price_approved_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    # Prestation : part du coût qui est du temps de travail (pas une sortie d'argent).
+    labour_cost_snapshot: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     line_total: Mapped[int] = mapped_column(Integer, default=0)
     paid_amount: Mapped[int] = mapped_column(Integer, default=0)
     remaining_amount: Mapped[int] = mapped_column(Integer, default=0)

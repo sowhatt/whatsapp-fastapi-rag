@@ -30,6 +30,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from app.db.tenant import get_current_merchant
 from app.models.product import Product
+from app.services.service_desk import is_service
 from app.models.stock_movement import StockMovement
 from app.services.product_detail import ancestors, link_of
 from app.services.shop_context_service import (
@@ -152,6 +153,9 @@ def apply_stock_movement(
     """
     delta = int(delta)
     db.flush()
+    if is_service(db, product.id):
+        # Une prestation n'a pas de stock : la vendre ou l'annuler ne bouge rien.
+        return StockChange(before=0, after=0, delta=0, movement=None)
     before = get_effective_stock(product, db, lock=True)
     merchant_id = get_current_merchant(db) or getattr(product, "merchant_id", None)
     if idempotency_key:

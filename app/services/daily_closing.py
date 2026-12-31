@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.services.service_desk import NOT_SERVICE_SQL
 from app.models.cash_session import CashSession
 from app.models.merchant import Merchant
 from app.models.shop import Shop
@@ -50,7 +51,7 @@ def build_closing(db: Session, session: CashSession) -> dict:
         WHERE o.shop_id = :shop AND s.status <> 'cancelled' AND s.remaining_amount > 0"""), params).one()
 
     out_names = [r[0] for r in db.execute(text(
-        "SELECT name FROM products WHERE merchant_id = :merchant AND stock <= 0 ORDER BY name LIMIT 50"), params)]
+        "SELECT name FROM products WHERE merchant_id = :merchant AND stock <= 0" + NOT_SERVICE_SQL + " ORDER BY name LIMIT 50"), params)]
 
     closed_day = (session.closed_at or datetime.now(timezone.utc)).date()
     lines = [f"🧾 Clôture de caisse — {(shop.name if shop else None) or (merchant.shop_name if merchant else None) or 'Boutique'}",

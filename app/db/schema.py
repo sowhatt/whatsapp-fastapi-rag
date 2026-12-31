@@ -32,6 +32,7 @@ from app.models import (  # noqa: F401 - register every table in Base.metadata
     purchase_item,
     sale,
     sale_item,
+    service_desk,
     shop,
     shop_inventory,
     shop_operation,

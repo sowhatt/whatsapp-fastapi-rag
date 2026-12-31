@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.services.service_desk import NOT_SERVICE_SQL
 from app.models.push_daily_digest import PushDailyDigest
 from app.models.push_subscription import PushSubscription
 from app.models.shop import Shop
@@ -23,7 +24,7 @@ DEFAULT_TZ = "Africa/Porto-Novo"
 
 
 # Un kilo à zéro n'est pas une rupture : c'est le sac dont il sort qui compte.
-_NOT_DETAIL = " AND NOT EXISTS (SELECT 1 FROM product_detail_links l WHERE l.product_id = products.id)"
+_NOT_DETAIL = " AND NOT EXISTS (SELECT 1 FROM product_detail_links l WHERE l.product_id = products.id)" + NOT_SERVICE_SQL
 
 
 def shop_tz(shop: Shop) -> ZoneInfo:

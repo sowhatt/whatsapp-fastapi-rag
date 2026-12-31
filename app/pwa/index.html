@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Whatzabi</title>
   <link rel="manifest" href="/auth/manifest.webmanifest">
-  <link rel="stylesheet" href="/auth/styles.css?v=70-boutique-20261230">
+  <link rel="stylesheet" href="/auth/styles.css?v=71-metiers-20261231">
   <link rel="stylesheet" href="/auth/express-sale.css?v=7-categories-20261208">
 </head>
 <body>
@@ -469,6 +469,24 @@
         <article class="card more-menu">
           <h2>Gestion</h2>
 
+          <button id="moreAgenda" data-open-tab="agenda" type="button" class="more-menu-item" hidden>
+            <span class="more-menu-icon" aria-hidden="true">📅</span>
+            <span>
+              <strong>Agenda</strong>
+              <small id="moreAgendaInfo">Vos rendez-vous</small>
+            </span>
+            <span aria-hidden="true">›</span>
+          </button>
+
+          <button id="moreQuotes" data-open-tab="quotes" type="button" class="more-menu-item" hidden>
+            <span class="more-menu-icon" aria-hidden="true">📝</span>
+            <span>
+              <strong>Devis</strong>
+              <small id="moreQuotesInfo">Proposer un prix avant le travail</small>
+            </span>
+            <span aria-hidden="true">›</span>
+          </button>
+
           <button id="moreProducts" data-open-tab="products" class="more-menu-item">
             <span class="more-menu-icon">📦</span>
             <span>
@@ -702,6 +720,13 @@
               <span>Secteur d'activité</span>
               <select id="settingsBusinessType" required>
                 <option value="">Choisir un secteur</option>
+                <optgroup label="Je rends un service">
+                  <option value="hairdressing">Coiffure</option>
+                  <option value="tailoring">Couture</option>
+                  <option value="plumbing">Plomberie</option>
+                  <option value="other_service">Autre service</option>
+                </optgroup>
+                <optgroup label="Je vends des produits">
                 <option value="general_retail">Commerce général</option>
                 <option value="grocery">Alimentation / Supérette</option>
                 <option value="pharmacy">Pharmacie / Parapharmacie</option>
@@ -710,10 +735,11 @@
                 <option value="beauty">Beauté / Cosmétique</option>
                 <option value="hardware">Quincaillerie</option>
                 <option value="electronics">Électronique / Téléphonie</option>
-                <option value="other">Autre</option>
+                <option value="other">Autre commerce</option>
+                </optgroup>
               </select>
-              <small class="muted">
-                Whatzabi adaptera progressivement ses outils à ton activité.
+              <small class="muted" id="settingsTradeHelp" role="status">
+                Whatzabi adapte ses écrans à votre activité.
               </small>
             </label>
 
@@ -828,6 +854,38 @@
         </div>
         <p id="priceRequestsStatus" class="muted small" role="status" aria-live="polite"></p>
         <div id="priceRequestsList" class="staff-list"></div>
+      </section>
+
+      <section id="agenda" class="panel desk-panel">
+        <div class="panel-heading">
+          <div><span class="eyebrow">Mes rendez-vous</span><h2>Agenda</h2></div>
+          <button id="agendaHours" type="button" class="ghost">Horaires</button>
+        </div>
+        <p id="agendaStatus" class="muted desk-status" role="status" aria-live="polite"></p>
+        <section id="agendaRequests" class="desk-block" hidden>
+          <h3>À confirmer</h3><div class="list" id="agendaRequestList"></div>
+        </section>
+        <article class="card agenda-week">
+          <div class="agenda-nav">
+            <button type="button" class="ghost" data-agenda-week="-7" aria-label="Semaine précédente">‹</button>
+            <strong id="agendaMonth"></strong>
+            <button type="button" class="ghost" data-agenda-week="7" aria-label="Semaine suivante">›</button>
+          </div>
+          <div id="agendaDays" class="agenda-days"></div>
+        </article>
+        <section class="desk-block">
+          <div class="panel-heading"><h3 id="agendaDayTitle"></h3><button id="agendaToday" type="button" class="ghost" hidden>Aujourd’hui</button></div>
+          <div id="agendaList" class="list"></div>
+          <button id="agendaAdd" type="button" class="primary-action">Ajouter un rendez-vous</button>
+        </section>
+      </section>
+
+      <section id="quotes" class="panel desk-panel">
+        <div class="panel-heading"><div><span class="eyebrow">Avant le travail</span><h2>Devis</h2></div></div>
+        <button id="quoteAdd" type="button" class="primary-action">Nouveau devis</button>
+        <div id="quoteFilters" class="desk-chips" role="group" aria-label="Filtrer les devis"></div>
+        <p id="quoteStatus" class="muted desk-status" role="status" aria-live="polite"></p>
+        <div id="quoteList" class="list"></div>
       </section>
 
       <section id="onlineShop" class="panel online-shop-panel">
@@ -1255,6 +1313,7 @@
         <label>Date de référence des périodes<input id="financeAsOf" type="date"></label>
         <p id="financeTimezone"></p>
         <h2 id="financeCurrentLabel">Encours actuel</h2>
+        <p id="financeLabour" class="muted small" hidden></p>
         <p id="financeQuality" role="status" hidden></p>
         <article class="card">
           <p>Restitutions dues <strong id="financeRefundsDue">0</strong></p>
@@ -1632,6 +1691,11 @@
       </section>
 
       <section id="products" class="panel">
+        <div id="serviceSwitch" class="desk-switch" role="group" aria-label="Que voulez-vous ajouter ?" hidden>
+          <button type="button" data-service-mode="service" aria-pressed="true">Un service</button>
+          <button type="button" data-service-mode="product" aria-pressed="false">Un produit</button>
+        </div>
+        <article id="serviceCard" class="card" hidden></article>
         <article id="productCreateCard" class="card">
           <h2 id="productFormTitle">Ajouter un produit</h2>
           <form id="productForm" class="product-form">
@@ -2122,20 +2186,20 @@
   <script src="/auth/quick-auth.js?v=2" defer></script>
   <script src="/auth/passkeys.js?v=1" defer></script>
   <script src="/auth/offline-start.js?v=1-horsligne-20261229" defer></script>
-  <script src="/auth/app.js?v=88-icone-20261229" defer></script>
+  <script src="/auth/app.js?v=89-metiers-20261231" defer></script>
   <script src="/auth/categories.js?v=1-categories-20261208" defer></script>
   <script src="/auth/product-categories.js?v=1-classement-20261215" defer></script>
   <script src="/auth/customer-statement.js?v=1-releve-20261216" defer></script>
-  <script src="/auth/onboarding.js?v=1-demarrage-20261208" defer></script>
+  <script src="/auth/onboarding.js?v=2-metiers-20261231" defer></script>
   <script src="/auth/offline-sales.js?v=5-recu-20261229" defer></script>
   <script src="/auth/retail.js?v=1-detail-20261229" defer></script>
   <script src="/auth/smart-catalog.js?v=51-categories-20261208" defer></script>
-  <script src="/auth/express-sale.js?v=28-unites-20261229" defer></script>
+  <script src="/auth/express-sale.js?v=29-metiers-20261231" defer></script>
   <script src="/auth/pending-sales.js?v=1-recu-20261229" defer></script>
   <script src="/auth/unit-picker.js?v=1-unites-20261119" defer></script>
   <script src="/auth/labels.js?v=2-roles-20261121" defer></script>
   <script src="/auth/calculator.js?v=2-calculatrice-20261119" defer></script>
-  <script src="/auth/purchases.js?v=33-detail-20261229" defer></script>
+  <script src="/auth/purchases.js?v=34-metiers-20261231" defer></script>
   <script src="/auth/team.js?v=1-equipe-20261123" defer></script>
   <script src="/auth/price-changes.js?v=2-prix-20261125" defer></script>
   <script src="/auth/price-requests.js?v=1-demandes-20261125" defer></script>
@@ -2143,6 +2207,9 @@
   <script src="/auth/cash-register.js?v=4-accueil-20261123" defer></script>
   <script src="/auth/inventory.js?v=5-scanner-20261220" defer></script>
   <script src="/auth/activity.js?v=1-journal-20261219" defer></script>
+  <script src="/auth/services.js?v=1-metiers-20261231" defer></script>
+  <script src="/auth/agenda.js?v=1-metiers-20261231" defer></script>
+  <script src="/auth/quotes.js?v=1-metiers-20261231" defer></script>
   <script src="/auth/online-shop.js?v=1-boutique-20261230" defer></script>
 
 

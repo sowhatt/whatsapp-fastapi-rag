@@ -296,6 +296,8 @@ def get_inventory_intelligence(
               ON sw.product_id = p.id
 
             WHERE p.merchant_id = :merchant_id
+              -- Une prestation n'a pas de stock.
+              AND NOT EXISTS (SELECT 1 FROM service_sheets sv WHERE sv.product_id = p.id)
               -- En boutique : seulement les produits référencés dans
               -- cette boutique. Tous boutiques : tout le catalogue.
               AND (:all_shops OR inv.product_id IS NOT NULL)

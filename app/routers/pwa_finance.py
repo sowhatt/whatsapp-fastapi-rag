@@ -1,5 +1,6 @@
 from datetime import date, timedelta, datetime, timezone
 from app.services.finance_time import zone
+from app.services.service_desk import labour_value
 from app.services.customer_refunds import RefundCreate,create_refund,due_rows
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -146,6 +147,8 @@ def finance_overview(
             "customer_credit_generated": (
                 overview.customer_credit_generated
             ),
+            # Part du coût qui est du temps de travail : comptée dans la marge, jamais sortie de la caisse.
+            "labour_value": labour_value(db, int(shop_id), since, until, tz),
             "cogs": overview.cogs,
             "gross_margin": None if overview.unknown_cost_lines else overview.gross_margin,
             "gross_margin_rate": None if overview.unknown_cost_lines else float(

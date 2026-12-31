@@ -543,12 +543,12 @@
           aria-disabled="${out ? 'true' : 'false'}"
         >
           <span class="express-product-name">${esc(p.name)}</span>
-          <strong>${money(p.price)}</strong>
+          <strong>${p.service?.price_from ? 'dès ' : ''}${money(p.price)}</strong>
 
           <small>
             ${out
               ? 'Rupture'
-              : `Stock ${esc(unitCount(sellableStock(p), p.unit))}`}
+              : `${p.service ? esc(stockText(p)) : 'Stock ' + esc(unitCount(sellableStock(p), p.unit))}`}
           </small>
 
           ${!out && qty
@@ -584,7 +584,7 @@
                   ${
                     out
                       ? 'Rupture'
-                      : `Stock ${esc(unitCount(sellableStock(product), product.unit))}`
+                      : (product.service ? esc(stockText(product)) : `Stock ${esc(unitCount(sellableStock(product), product.unit))}`)
                   }
                 </small>
               </span>
@@ -641,9 +641,9 @@
               <strong>${esc(product.name)}</strong>
               <small>${money(unitPrice ?? product.price)} × ${quantity}</small>
 
-              <small class="${left(product) <= Math.max(0, Number(product.threshold || 0)) ? 'express-stock-low' : 'express-stock-left'}">
+              ${product.service ? `<small>${esc(stockText(product))}</small>` : `<small class="${left(product) <= Math.max(0, Number(product.threshold || 0)) ? 'express-stock-low' : 'express-stock-left'}">
                 Stock : ${esc(unitCount(sellableStock(product), product.unit))} · reste ${left(product)} après cette vente
-              </small>
+              </small>`}
 
               ${unitPrice !== undefined && unitPrice !== Number(product.price)
                 ? `<small>Prix catalogue : ${money(product.price)}</small>`
@@ -1251,6 +1251,19 @@
     $('expressDueDate').value='';$('expressTendered').value='';expressStep='payment';
     $('saleForm').closest('details').open=false;persistDraft();renderExpressSale();
     $('expressCheckout').focus();toast('Vente préparée. Vérifiez la situation et l’échéance avant confirmation.');
+  };
+  // Rendez-vous terminé : le service est au panier, la cliente ou le client déjà choisi.
+  window.whatzabiExpressFromAppointment = (productId, customerId) => {
+    if (sent()) { toast('Terminez d’abord la vente en cours.'); return false; }
+    const before = cart.get(Number(productId))?.quantity || 0;
+    add(productId);
+    if ((cart.get(Number(productId))?.quantity || 0) === before) return false;
+    if (customerId) $('expressCustomer').value = String(customerId);
+    expressStep = 'cart';
+    showTab('sales');
+    persistDraft();
+    renderExpressSale();
+    return true;
   };
   window.whatzabiExpressAddScannedProduct = function(productId) {
     add(productId);

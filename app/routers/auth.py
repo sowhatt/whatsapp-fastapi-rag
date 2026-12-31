@@ -255,6 +255,21 @@ def pwa_activity_script():
     )
 
 
+@router.get("/services.js", include_in_schema=False)
+def pwa_services_script():
+    return FileResponse(PWA_DIR / "services.js", media_type="application/javascript")
+
+
+@router.get("/agenda.js", include_in_schema=False)
+def pwa_agenda_script():
+    return FileResponse(PWA_DIR / "agenda.js", media_type="application/javascript")
+
+
+@router.get("/quotes.js", include_in_schema=False)
+def pwa_quotes_script():
+    return FileResponse(PWA_DIR / "quotes.js", media_type="application/javascript")
+
+
 @router.get("/online-shop.js", include_in_schema=False)
 def pwa_online_shop_script():
     return FileResponse(PWA_DIR / "online-shop.js", media_type="application/javascript")

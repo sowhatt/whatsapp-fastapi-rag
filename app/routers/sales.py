@@ -36,6 +36,7 @@ from app.schemas.sale import (
     SaleCreate,
     SaleRead,
 )
+from app.models.service_desk import ServiceSheet
 from app.services.product_detail import sellable_stock
 from app.services.shop_context_service import (
     get_current_shop_id,
@@ -580,6 +581,8 @@ def create_sale(
     price_author_id = db.info.get("pwa_user_id")
     # Verrous de stock dans un ordre fixe : deux ventes [A, B] et [B, A] ne se bloquent pas.
     lock_stock_rows(db, [resolved[0] for resolved in resolved_items])
+    labour_costs = dict(db.query(ServiceSheet.product_id, ServiceSheet.labour_cost)
+                        .filter(ServiceSheet.product_id.in_([resolved[0].id for resolved in resolved_items])).all())
     for (
         product,
         quantity,
@@ -629,6 +632,7 @@ def create_sale(
             quantity=quantity,
             unit_price=unit_price,
             unit_cost_snapshot=unit_cost_snapshot,
+            labour_cost_snapshot=labour_costs.get(product.id),
             catalog_price_snapshot=catalog_price_snapshot,
             price_changed_by_user_id=(
                 price_author_id if unit_price != catalog_price_snapshot else None

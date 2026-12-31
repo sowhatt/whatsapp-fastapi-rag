@@ -54,6 +54,8 @@ class ProductRead(BaseModel):
     detail_units: int | None = None
     # Stock vendable : le détail ouvert plus le contenu des unités en gros fermées.
     sellable_stock: int | None = None
+    # Prestation : durée, coût, champs du métier. None = produit avec stock.
+    service: dict | None = None
 
     model_config = {"from_attributes": True}
 

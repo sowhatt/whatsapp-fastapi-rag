@@ -2,17 +2,25 @@
 // le type d'activité qui adapte catégories suggérées, unité par défaut et vocabulaire.
 (() => {
   const TYPES = [
+    ['hairdressing', '💇', 'Coiffure'],
+    ['tailoring', '🧵', 'Couture'],
+    ['plumbing', '🔧', 'Plomberie'],
+    ['other_service', '🧰', 'Autre service'],
     ['fashion', '👗', 'Mode / Vêtements'],
     ['grocery', '🛒', 'Alimentation / Supérette'],
     ['restaurant_bar', '🍻', 'Restaurant / Bar'],
     ['pharmacy', '💊', 'Pharmacie / Parapharmacie'],
     ['beauty', '💄', 'Beauté / Cosmétiques'],
-    ['hardware', '🔧', 'Quincaillerie'],
+    ['hardware', '🔩', 'Quincaillerie'],
     ['electronics', '📱', 'Électronique'],
     ['general_retail', '🏪', 'Commerce général'],
     ['other', '✨', 'Autre'],
   ];
   const PRESETS = {
+    hairdressing: { unit: 'pièce', products: 'Services, produits', cats: ['Tresses', 'Coupes', 'Soins', 'Mèches', 'Produits de beauté'] },
+    tailoring: { unit: 'pièce', products: 'Services, produits', cats: ['Sur mesure', 'Retouches', 'Tissus', 'Mercerie'] },
+    plumbing: { unit: 'pièce', products: 'Services, produits', cats: ['Dépannage', 'Installation', 'Pièces'] },
+    other_service: { unit: 'pièce', products: 'Services, produits', cats: [] },
     fashion: { unit: 'pièce', products: 'Articles', cats: ['Femme', 'Homme', 'Garçon', 'Fille', 'Accessoires', 'Chaussures'] },
     grocery: { unit: 'unité', products: 'Produits', cats: ['Boissons', 'Épicerie', 'Produits frais', 'Hygiène', 'Ménage'] },
     restaurant_bar: { unit: 'bouteille', products: 'Produits', cats: ['Boissons', 'Bières', 'Plats', 'Snacks'] },
@@ -38,6 +46,7 @@
     const title = document.querySelector('#moreProducts strong');
     if (title) title.textContent = `${preset.products} & stock`;
     // Formulaire « Ajouter un produit » encore vierge : on y met l'unité du métier.
+    void window.whatzabiServices?.load(true);
     const unit = document.getElementById('productUnit');
     const name = document.getElementById('productName');
     if (unit && name && !name.value && typeof editingProductId !== 'undefined' && !editingProductId) unit.value = preset.unit;
@@ -146,7 +155,7 @@
       { key: 'type', label: 'Choisir mon activité', done: read('type') === '1', run: openTypeSheet },
       { key: 'cats', label: 'Mes catégories', done: (state.categories || []).length > 0,
         run: () => (read('type') === '1' ? openCategorySheet() : openTypeSheet()) },
-      { key: 'products', label: 'Ajouter mes produits', done: products.length > 0,
+      { key: 'products', label: window.whatzabiServices?.active() ? 'Ajouter mes services' : 'Ajouter mes produits', done: products.length > 0,
         run: () => document.querySelector('[data-open-tab="products"]')?.click() },
       { key: 'push', label: 'Activer le bilan de 19h',
         done: typeof Notification !== 'undefined' && Notification.permission === 'granted',
@@ -181,6 +190,6 @@
     if (stepButton) steps().find((s) => s.key === stepButton.dataset.onbStep)?.run();
   });
 
-  window.whatzabiOnboarding = { render, openTypeSheet, openCategorySheet };
+  window.whatzabiOnboarding = { render, apply, openTypeSheet, openCategorySheet };
   render();
 })();

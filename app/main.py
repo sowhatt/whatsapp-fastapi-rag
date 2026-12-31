@@ -5,6 +5,8 @@ from app.db.compatibility import check_schema_compatibility
 from app.db.session import engine
 from app.routers.health import router as health_router
 from app.routers.auth import router as auth_router
+from app.routers.public_quote import router as public_quote_router
+from app.routers.service_desk import router as service_desk_router
 from app.routers.quick_auth import router as quick_auth_router
 from app.routers.passkeys import router as passkeys_router
 from app.routers.pwa_voice import router as pwa_voice_router
@@ -93,6 +95,7 @@ app.include_router(health_router)
 app.include_router(whatsapp_webhook_router)
 app.include_router(auth_router)
 app.include_router(quick_auth_router)
+app.include_router(public_quote_router)
 app.include_router(passkeys_router)
 
 # Authentification du Web Admin.
@@ -129,6 +132,7 @@ for pwa_router in (
     pwa_inventory_router,
     pwa_activity_router,
     pwa_online_shop_router,
+    service_desk_router,
     suppliers_router,
     purchases_router,
     supplier_payments_router,
