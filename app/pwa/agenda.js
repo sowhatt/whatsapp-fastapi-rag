@@ -106,10 +106,10 @@
 
   // ---------- Ajouter ou modifier ----------
 
-  function openForm(item = {}, { after } = {}) {
+  function openForm(item = {}, { after, fresh } = {}) {
     const t = S.trade();
     const services = S.list();
-    const at = item.starts_at || `${day || today()}T`;
+    const at = item.starts_at || `${(!fresh && day) || today()}T`;
     const minutes = item.duration_minutes || services.find((p) => p.id === item.product_id)?.service.duration_minutes || t.default_minutes;
     const box = S.dialog(item.id ? 'Modifier le rendez-vous' : 'Nouveau rendez-vous', `
       ${S.customerFields(item.customer_name, item.customer_phone || '')}
@@ -188,17 +188,22 @@
   async function status(id, value) {
     await api(`/pwa/agenda/${id}/status`, { method: 'POST', body: JSON.stringify({ status: value }) });
     await load();
+    window.dispatchEvent(new Event('whatzabi:agenda'));
   }
 
-  $('agenda').addEventListener('click', async (event) => {
+  $('agenda').addEventListener('click', (event) => {
     const week = event.target.closest('[data-agenda-week]');
     if (week) return void load(shift(day, Number(week.dataset.agendaWeek)));
     const picked = event.target.closest('[data-agenda-day]');
     if (picked) { day = picked.dataset.agendaDay; render(); $('agendaDays').querySelector('.on')?.focus(); return; }
+    void act(event, [...data.items, ...data.requests]);
+  });
+  /** Boutons d'une carte de rendez-vous, dans l'agenda comme sur l'écran « Aujourd'hui ». */
+  async function act(event, items) {
     const button = event.target.closest('[data-do]');
     if (!button) return;
     const id = Number(button.closest('[data-appointment]').dataset.appointment);
-    const item = [...data.items, ...data.requests].find((a) => a.id === id);
+    const item = items.find((a) => a.id === id);
     if (!item) return;
     if (button.dataset.do === 'edit') return openForm(item);
     if (button.dataset.do === 'cancel') return confirmCancel(item);
@@ -217,7 +222,7 @@
         await status(id, 'done');
       } else await status(id, 'done');
     } catch (error) { toast(error.message || 'Action impossible.'); } finally { button.disabled = false; }
-  });
+  }
   $('agendaAdd').addEventListener('click', () => openForm());
   $('agendaHours').addEventListener('click', openHours);
   $('agendaToday').addEventListener('click', () => { void load(today()); });
@@ -228,5 +233,5 @@
     if (name === 'agenda') { $('agendaHours').hidden = !can('settings.update'); void S.load().then(() => load()); }
     if (name === 'more') void info();
   };
-  window.whatzabiAgenda = { openForm, load };
+  window.whatzabiAgenda = { openForm, load, card, act };
 })();

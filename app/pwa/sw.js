@@ -1,8 +1,8 @@
-const CACHE = 'whatzabi-pwa-v132-metiers-20261231';
+const CACHE = 'whatzabi-pwa-v133-services-20261231';
 const ASSETS = [
   '/auth/express-sale.css?v=7-categories-20261208',
   '/auth/app',
-  '/auth/styles.css?v=71-metiers-20261231',
+  '/auth/styles.css?v=72-services-20261231',
   '/auth/offline-start.js?v=1-horsligne-20261229',
   '/auth/retail.js?v=1-detail-20261229',
   '/auth/app.js?v=89-metiers-20261231',
@@ -25,15 +25,24 @@ const ASSETS = [
   '/auth/price-requests.js?v=1-demandes-20261125',
   '/auth/push.js?v=2-bilan-20261204',
   '/auth/cash-register.js?v=4-accueil-20261123',
-  '/auth/inventory.js?v=5-scanner-20261220',
+  '/auth/inventory.js?v=6-services-20261231',
   '/auth/activity.js?v=1-journal-20261219',
-  '/auth/services.js?v=1-metiers-20261231',
-  '/auth/agenda.js?v=1-metiers-20261231',
+  '/auth/services.js?v=2-services-20261231',
+  '/auth/agenda.js?v=2-services-20261231',
   '/auth/quotes.js?v=1-metiers-20261231',
+  '/auth/metiers.js?v=1-services-20261231',
   '/auth/online-shop.js?v=1-boutique-20261230',
   '/auth/manifest.webmanifest',
   '/auth/icon.svg',
+  // Whatzabi Services : même application, autre accueil et autres couleurs.
+  '/auth/metiers',
+  '/auth/styles.css?v=72-services-20261231&app=metiers',
+  '/auth/express-sale.css?v=7-categories-20261208&app=metiers',
+  '/auth/metiers.webmanifest',
+  '/auth/metiers-icon.svg',
 ];
+// Pages qui s'ouvrent sans réseau, chacune avec sa propre copie.
+const PAGES = ['/auth/app', '/auth/metiers'];
 
 
 // CacheStorage is only an asset store. Never touch IndexedDB or client outboxes.
@@ -85,7 +94,7 @@ self.addEventListener('fetch', (event) => {
   event.waitUntil(cleanup);
   const url = new URL(event.request.url);
   // L'icône ou un lien peut ouvrir l'application avec des paramètres : c'est la même page.
-  const shell = event.request.mode === 'navigate' && url.pathname === '/auth/app';
+  const shell = event.request.mode === 'navigate' && PAGES.includes(url.pathname);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin ||
       event.request.headers.has('Authorization') ||
       url.pathname.startsWith('/auth/quick/') || url.pathname === '/auth/passkeys' ||
@@ -94,7 +103,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   // Vary (Origin, Accept-Encoding) ne change pas le contenu : l'ignorer évite un refus sur iPhone.
-  const copy = async () => (await caches.open(CACHE)).match(shell ? '/auth/app' : event.request, { ignoreVary: true });
+  const copy = async () => (await caches.open(CACHE)).match(shell ? url.pathname : event.request, { ignoreVary: true });
   event.respondWith((async () => {
     // Fichiers versionnés : leur contenu ne change jamais. Mode avion : inutile d'attendre un échec.
     if (url.search.startsWith('?v=') || !navigator.onLine) {

@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,7 @@ from app.models.merchant_user import MerchantUser
 from app.models.shop import Shop
 from app.models.user_phone import UserPhone
 from app.models.user_shop_membership import UserShopMembership
+from app.services.pwa_apps import services_css, services_page
 from app.services.merchant_service import _find_user_phone, phone_lookup_candidates
 from app.services.subscription_access_service import evaluate_subscription_access
 from app.services.activation_invitation_service import (
@@ -79,8 +80,36 @@ def pwa_app():
     return FileResponse(PWA_DIR / "index.html", media_type="text/html")
 
 
+@router.get("/metiers", include_in_schema=False)
+def pwa_services_app():
+    """Whatzabi Services : mêmes compte, boutique et stock ; nom, icône, couleur et accueil à part."""
+    return HTMLResponse(services_page(), headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/metiers.webmanifest", include_in_schema=False)
+def pwa_services_manifest():
+    return FileResponse(PWA_DIR / "metiers.webmanifest", media_type="application/manifest+json")
+
+
+@router.get("/metiers-icon.svg", include_in_schema=False)
+def pwa_services_icon():
+    return FileResponse(PWA_DIR / "metiers-icon.svg", media_type="image/svg+xml")
+
+
+@router.get("/metiers-icon.png", include_in_schema=False)
+def pwa_services_touch_icon():
+    return FileResponse(PWA_DIR / "metiers-icon.png", media_type="image/png")
+
+
+@router.get("/metiers.js", include_in_schema=False)
+def pwa_services_js():
+    return FileResponse(PWA_DIR / "metiers.js", media_type="application/javascript")
+
+
 @router.get("/styles.css", include_in_schema=False)
-def pwa_styles():
+def pwa_styles(app: str | None = None):
+    if app == "metiers":
+        return Response(services_css("styles.css"), media_type="text/css")
     return FileResponse(PWA_DIR / "styles.css", media_type="text/css")
 
 
@@ -160,7 +189,9 @@ def pwa_express_sale_script():
 
 
 @router.get("/express-sale.css", include_in_schema=False)
-def pwa_express_sale_styles():
+def pwa_express_sale_styles(app: str | None = None):
+    if app == "metiers":
+        return Response(services_css("express-sale.css"), media_type="text/css")
     return FileResponse(
         PWA_DIR / "express-sale.css",
         media_type="text/css",

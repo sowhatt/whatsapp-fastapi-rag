@@ -2717,3 +2717,30 @@ body.offline-started .express-voice-hint{display:none}
 .badge.quote-refused{background:#fdecea;color:#912018}
 .badge.quote-accepted,.badge.quote-sold{background:#0f766e;color:#fff}
 @media(max-width:360px){.desk-supply,.desk-pair,.desk-days{grid-template-columns:1fr}}
+
+/* Whatzabi Services : écran « Aujourd'hui » */
+.today-main{display:grid;gap:14px}
+.today-hero h2{margin:0;font-size:24px}
+.today-money{margin:16px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:14px 12px;font-variant-numeric:tabular-nums}
+.today-money div:first-child{grid-column:1/-1}
+.today-money dt{font-size:14px;color:#4b5f5c}
+.today-money dd{margin:2px 0 0;font-weight:800;font-size:19px}
+.today-money div:first-child dd:nth-child(2){font-size:32px;line-height:1.1;color:#0f766e}
+.today-money .today-count{font-size:14px;font-weight:600;color:#4b5f5c}
+.today-panel .today-walk-in{display:flex;align-items:center;gap:14px;min-height:76px;padding:14px 18px;border-radius:18px;text-align:left}
+.today-walk-in>span:last-child{display:grid;gap:2px}
+.today-walk-in strong{font-size:18px}
+.today-walk-in small{font-size:14px;font-weight:500}
+.today-walk-icon{font-size:30px;line-height:1}
+.today-actions{display:flex;flex-wrap:wrap;gap:10px}
+.today-actions button{flex:1 1 150px;min-height:48px}
+.today-notice{display:flex;justify-content:space-between;gap:12px;background:#fff4d6;color:#4a3500;text-align:left}
+.more-menu-link{text-decoration:none;font-weight:750}
+.walk-in-list{display:grid;gap:8px}
+.walk-in-list .walk-in-item{margin:0;display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:60px;background:#f3f8f7;color:#17302d;text-align:left}
+.walk-in-item>span{display:grid;gap:2px;min-width:0}
+.walk-in-item small{font-size:13px;font-weight:500;color:#526966}
+.walk-in-item b{text-align:right;font-variant-numeric:tabular-nums;flex:none;max-width:45%}
+.walk-in-item[hidden]{display:none}
+.walk-in-help{margin:0}
+.walk-in button.ghost[type=submit]{background:#e8f3f1;color:#0f766e}
