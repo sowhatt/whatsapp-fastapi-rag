@@ -11,8 +11,25 @@ from app.domains.online.internal.models import OnlineStore
 from app.shared.tenancy.rls import apply_rls_context
 
 
+def _former_origin(request: Request) -> str | None:
+    """Ancienne adresse encore ouverte (ONLINE_FORMER_BASE_URLS, séparées par des virgules), si la requête y arrive.
+
+    Une icône posée sur un téléphone garde l'adresse du jour de son installation : l'espace commerçant doit
+    continuer d'y fonctionner. Chaque adresse n'accepte que sa propre origine, jamais celle d'une autre.
+    """
+    host = (request.headers.get("host") or "").lower()
+    for url in (os.getenv("ONLINE_FORMER_BASE_URLS") or "").split(","):
+        parts = urlsplit(url.strip())
+        if parts.scheme in {"http", "https"} and parts.netloc and parts.netloc.lower() == host:
+            return f"{parts.scheme}://{parts.netloc.lower()}"
+    return None
+
+
 def expected_origin(request: Request) -> str:
     """Origine publique du service : ONLINE_PUBLIC_BASE_URL si définie (derrière un proxy TLS), sinon celle de la requête."""
+    former = _former_origin(request)
+    if former:
+        return former
     configured = (os.getenv("ONLINE_PUBLIC_BASE_URL") or "").strip()
     if configured:
         parts = urlsplit(configured)

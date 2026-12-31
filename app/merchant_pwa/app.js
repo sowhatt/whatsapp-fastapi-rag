@@ -7,6 +7,7 @@ import {home} from './views/home.js';
 import {orders} from './views/orders.js';
 import {notifications} from './views/notifications.js';
 import {catalogView} from './views/catalog.js';
+import {stockView} from './views/stock.js';
 import {shopSettingsView} from './views/shop-settings.js';
 import {moduleView} from './views/module-placeholder.js';
 let revision = 0;
@@ -32,7 +33,8 @@ async function render() {
       const page = Math.max(0, Math.min(10000, Number.parseInt(params.get('page') || '0') || 0));
       const query = id ? `?order_id=${encodeURIComponent(id)}` : `?limit=25&offset=${page*25}`;
       view = orders(await api(`/orders${query}`), page, !!id);
-    } else if (module?.enabled && module.key === 'catalog') view = catalogView(await api('/catalog'));
+    } else if (module?.enabled && module.key === 'catalog') view = catalogView(await api('/catalog'), Number(new URLSearchParams(location.search).get('product')) || null);
+    else if (module?.enabled && module.key === 'stock') view = stockView(await api('/catalog'));
     else if (module?.enabled && module.key === 'notifications') view = notifications(await api('/notifications'), render);
     else if (module?.enabled && module.key === 'profile') view = shopSettingsView(await api('/store'));
     else view = moduleView(module, bootstrap);
@@ -40,6 +42,7 @@ async function render() {
     content.replaceChildren(view); content.removeAttribute('aria-busy');
     document.title = `${module?.label || 'Espace commerçant'} — Whatzabi`;
     content.focus({preventScroll:true}); window.scrollTo(0,0);
+    content.querySelector('.catalog-row.asked')?.scrollIntoView({block:'center'});
   } catch (error) {
     if (current !== revision) return;
     if (error.status === 401 || !navigator.onLine) { clearState(); content = shell(null); }

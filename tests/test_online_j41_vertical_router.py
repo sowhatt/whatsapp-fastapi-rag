@@ -26,3 +26,9 @@ def test_unknown_vertical_is_generic():
     assert config['configuration_required'] and config['business_label'] == 'Configuration à compléter'
     assert config['capabilities'] == []
     assert not any(n['key'] == 'orders' for n in config['navigation'])
+
+
+def test_stock_ouvert_au_commerce_seulement_avec_le_catalogue():
+    stock = lambda caps: next(n for n in configuration(SimpleNamespace(business_type='commerce', capabilities_json=caps))['navigation'] if n['key'] == 'stock')
+    assert stock(None)['enabled'] and stock(None)['href'] == '/merchant/module/stock'
+    assert not stock('[]')['enabled']

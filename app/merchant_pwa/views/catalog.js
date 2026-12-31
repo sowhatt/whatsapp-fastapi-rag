@@ -5,15 +5,16 @@ import {hold} from '../store.js';
 import {cutoutsView} from './cutouts.js';
 
 const MODES = [['tracked', 'Je suis mon stock'], ['daily', 'Quantité du jour'], ['unlimited', 'Sur commande']];
-const stockText = item => {
+export const stockText = item => {
   if (item.stock_mode === 'unlimited') return 'Sur commande';
   if (!item.stock_left) return item.stock_mode === 'daily' ? 'Épuisé pour aujourd’hui' : 'Épuisé';
   return item.stock_mode === 'daily' ? `Reste ${item.stock_left} aujourd’hui` : `Reste ${item.stock_left}`;
 };
 const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
-export function catalogView(initial) {
-  let data = initial; let openId = null; let message = '';
+// `asked` : produit à ouvrir d'emblée (lien venu de l'écran Stock).
+export function catalogView(initial, asked = null) {
+  let data = initial; let openId = initial.items.some(i => i.product_id === asked) ? asked : null; let message = '';
   let trial = null; // essai de fond blanc en attente de réponse : {productId, cutout_id, before_url, after_url}
   let busy = false;
   const root = el('section', {});
@@ -80,7 +81,7 @@ export function catalogView(initial) {
           el('strong', {}, String(item.daily_quantity ?? 10)),
           el('button', {type:'button', class:'step', 'aria-label':'Plus', onclick:() => save(item.product_id, {stock_mode:'daily', daily_quantity:(item.daily_quantity || 10) + 5})}, '+')) : null
       ]) : null;
-    return el('li', {class:'catalog-row'}, el('div', {class:'catalog-main'},
+    return el('li', {class:`catalog-row${item.product_id === asked ? ' asked' : ''}`}, el('div', {class:'catalog-main'},
       item.image_url ? el('img', {class:'thumb', src:item.image_url, alt:'', loading:'lazy'}) : null,
       el('button', {type:'button', class:'catalog-name', 'aria-expanded':String(open), onclick:() => { openId = open ? null : item.product_id; message = ''; draw(); }},
         el('strong', {}, item.name), el('span', {class:'muted'}, `${money(item.price, item.currency)} · ${stockText(item)}`)), toggle), detail);
