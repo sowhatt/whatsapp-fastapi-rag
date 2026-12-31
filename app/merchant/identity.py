@@ -82,6 +82,10 @@ async def authorized_identity(
             fields = {"active", "phone"}
         elif path == "/merchant-api/photo-cutouts":
             fields = {"product_id"}
+        elif path == "/merchant-api/photo-cutouts/batch":
+            fields = {"product_ids"}
+        elif path == "/merchant-api/photo-cutouts/decisions":
+            fields = {"cutout_ids", "keep"}
         elif path.startswith("/merchant-api/photo-cutouts/"):
             fields = {"keep"}
         elif path.startswith("/merchant-api/media"):

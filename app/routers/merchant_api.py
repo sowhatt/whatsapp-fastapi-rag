@@ -3,7 +3,7 @@ import re
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import String, cast, exists
 
 from app.merchant.identity import MerchantContext, is_secure, merchant_context
@@ -252,6 +252,37 @@ def create_photo_cutout(payload: CutoutPayload, ctx: MerchantContext = Depends(m
     require_module(ctx, "catalog")
     return _cutout_call(ctx, lambda: photo_cutout.create_preview(
         merchant_id=ctx.identity.merchant_id, product_id=payload.product_id, db=ctx.db))
+
+
+class CutoutBatchPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    product_ids: list[int] = Field(max_length=500)
+
+
+class CutoutDecisionsPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    cutout_ids: list[int] = Field(min_length=1, max_length=20)
+    keep: bool
+
+
+@router.get("/photo-cutouts")
+def open_photo_cutouts(ctx: MerchantContext = Depends(merchant_context)):
+    require_module(ctx, "catalog")
+    return photo_cutout.list_open(merchant_id=ctx.identity.merchant_id, db=ctx.db)
+
+
+@router.post("/photo-cutouts/batch")
+def create_photo_cutout_batch(payload: CutoutBatchPayload, ctx: MerchantContext = Depends(merchant_context)):
+    """Lance plusieurs photos : le traitement continue même si le commerçant quitte l'écran."""
+    require_module(ctx, "catalog")
+    return {"queued": _cutout_call(ctx, lambda: photo_cutout.enqueue(
+        merchant_id=ctx.identity.merchant_id, product_ids=payload.product_ids, db=ctx.db))}
+
+
+@router.post("/photo-cutouts/decisions")
+def decide_photo_cutouts(payload: CutoutDecisionsPayload, ctx: MerchantContext = Depends(merchant_context)):
+    require_module(ctx, "catalog")
+    return photo_cutout.decide_many(merchant_id=ctx.identity.merchant_id, cutout_ids=payload.cutout_ids, keep=payload.keep, db=ctx.db)
 
 
 @router.post("/photo-cutouts/{cutout_id}")
