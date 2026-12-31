@@ -1,7 +1,7 @@
 """Pages des boutiques enrichies : grandes photos, rayons, WhatsApp.
 
 Tout vient de ce que le commerçant a déjà saisi (nom, ville, produits, photos) : sans bannière,
-l'image d'accueil est composée avec les photos de ses premiers produits.
+l'accueil montre le nom de la boutique, puis les photos de ses trois premiers produits s'il y en a assez.
 """
 from __future__ import annotations
 
@@ -111,7 +111,8 @@ def _front_photos(store: dict[str, Any], products: list[dict[str, Any]], *, bann
     else:  # photos de produits : montrées entières, jamais coupées
         kind = " whole"
         urls = [p["image_url"] for p in products if p.get("image_url")][:3]
-    if not urls:
+    # Une ou deux photos feraient passer un produit pour l'image de la boutique : le nom seul suffit.
+    if not urls or (kind and len(urls) < 3):
         return ""
     return f'<div class="front-photos n{len(urls)}{kind}">' + "".join(f'<img src="{_e(url)}" alt="">' for url in urls) + "</div>"
 
