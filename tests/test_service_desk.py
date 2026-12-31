@@ -210,3 +210,88 @@ def test_other_merchant_sees_nothing(db):
     db.commit()
     set_current_merchant(db, 999)
     assert db.query(Appointment).count() == 0 and db.query(Quote).count() == 0
+
+
+# ---------- Suivi d'une commande de couture, alertes ----------
+
+
+def order(db, **kw):
+    merchant = db.query(Merchant).first()
+    merchant.business_type = "tailoring"
+    db.commit()
+    q = quote(db, details={"garment": "Robe", "delivery_date": "2027-01-09"}, **kw)
+    return r.quote_status(q["id"], r.QuoteDecision(status="accepted"), db, None)
+
+
+def page_of(db, q):
+    return show_quote(q["public_path"].rsplit("/", 1)[1], db).body.decode()
+
+
+def test_accepted_order_is_tracked_until_delivery(db):
+    assert r.quote_status(quote(db)["id"], r.QuoteDecision(status="accepted"), db, None)["stage"] is None  # coiffure
+    q = order(db)
+    assert (q["stage"], q["due_date"]) == ("todo", "2027-01-09")
+    page = page_of(db, q)
+    assert "Prévue pour le samedi 9 janvier" in page and "Votre commande est bien notée" in page
+    assert [i["id"] for i in r.deliveries(db, None)["items"]] == [q["id"]]
+    assert r.deliveries(db, None)["items"][0]["remaining_amount"] == 13000
+    r.quote_to_sale(q["id"], r.QuoteSale(paid_amount=4000, due_date=date.today() + timedelta(10)), db, None)
+    item = r.deliveries(db, None)["items"][0]
+    assert (item["status"], item["stage"], item["remaining_amount"]) == ("sold", "todo", 9000)
+    moved = r.quote_progress(q["id"], r.Progress(stage="ready", due_date=date(2027, 1, 12)), db, None)
+    assert (moved["stage"], moved["due_date"]) == ("ready", "2027-01-12")
+    assert "vous pouvez venir la chercher" in page_of(db, q) and "mardi 12 janvier" in page_of(db, q)
+    with pytest.raises(HTTPException):
+        r.quote_progress(q["id"], r.Progress(stage="inconnue"), db, None)
+    r.quote_progress(q["id"], r.Progress(stage="delivered"), db, None)
+    assert r.deliveries(db, None)["items"] == [] and "Livrée" in page_of(db, q)
+
+
+def test_client_is_told_when_the_order_moves_forward(db, monkeypatch):
+    from app.models.service_desk import QuoteFollower
+    from app.routers import public_quote as pub
+    from app.services import push
+
+    q = order(db)
+    token = q["public_path"].rsplit("/", 1)[1]
+    keys = {"p256dh": "p" * 20, "auth": "a" * 10}
+    good = "https://fcm.googleapis.com/fcm/send/abc"
+    with pytest.raises(HTTPException):  # alertes éteintes
+        pub.follow(token, pub.FollowIn(endpoint=good, keys=keys), db)
+    assert "prevenir" not in page_of(db, q)
+    monkeypatch.setenv("VAPID_PUBLIC_KEY", "pub"); monkeypatch.setenv("VAPID_PRIVATE_KEY", "priv")
+    assert 'id="prevenir"' in page_of(db, q)
+    for bad in ("https://169.254.169.254/latest", "http://fcm.googleapis.com/x", "https://fcm.googleapis.com.pirate.net/x",
+                "https://fcm.googleapis.com@pirate.net/x", "https://fcm.googleapis.com:8080/x"):
+        with pytest.raises(HTTPException):
+            pub.follow(token, pub.FollowIn(endpoint=bad, keys=keys), db)
+    for n in range(7):
+        pub.follow(token, pub.FollowIn(endpoint=good + str(n), keys=keys), db)
+    pub.follow(token, pub.FollowIn(endpoint=good + "6", keys=keys), db)
+    assert db.query(QuoteFollower).count() == 5
+    sent = []
+    monkeypatch.setattr(push, "notify_followers", lambda quote_id, payload: sent.append(payload["body"]))
+    r.quote_progress(q["id"], r.Progress(stage="fitting"), db, None)
+    r.quote_progress(q["id"], r.Progress(stage="doing"), db, None)  # correction : pas de message
+    r.quote_progress(q["id"], r.Progress(due_date=date(2027, 1, 11)), db, None)
+    assert sent == ["Votre tenue est prête pour l’essayage.", "Nouvelle date prévue : lundi 11 janvier."]
+
+
+def test_online_requests_ring_once(db, monkeypatch):
+    from app.services import push, request_alert
+
+    monkeypatch.setenv("VAPID_PUBLIC_KEY", "pub"); monkeypatch.setenv("VAPID_PRIVATE_KEY", "priv")
+    rung = []
+    monkeypatch.setattr(push, "notify_deciders", lambda _db, merchant_id, payload: rung.append((payload["title"], payload["body"], payload["tab"])))
+    shop, merchant = db.query(Shop).first(), db.query(Merchant).first()
+    service = braids(db)
+    base = dict(merchant_id=merchant.id, shop_id=shop.id, kind="Rendez-vous", product_id=service.id, customer_name="Afi",
+                starts_at=datetime(2027, 1, 9, 10), duration_minutes=60, status="requested")
+    db.add_all([Appointment(**base, source="online"), Appointment(**base, source="shop"),
+                Appointment(**base, source="online", created_at=datetime.utcnow() - timedelta(hours=3)),
+                Quote(merchant_id=merchant.id, shop_id=shop.id, number=9, trade="hairdressing", customer_name="Bola", currency_code="XOF",
+                      status="requested", source="online", public_token="t9", notes="Demande en ligne : Tresses.")])
+    db.commit()
+    assert request_alert.run_once(db) == 2 and request_alert.run_once(db) == 0
+    assert rung == [("Nouvelle réservation", "Afi : Tresses, samedi 9 janvier à 10:00. À confirmer.", "agenda"),
+                    ("Demande de devis", "Bola. Demande en ligne : Tresses.", "quotes")]

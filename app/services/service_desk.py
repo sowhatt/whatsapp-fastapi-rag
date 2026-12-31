@@ -14,6 +14,7 @@ from app.models.product import Product
 from app.models.service_desk import Appointment, Quote, ServiceSettings, ServiceSheet
 from app.models.shop import Shop
 from app.services import agenda_slots
+from app.services.trades import stages_of
 
 # Une prestation n'a pas de stock : elle est toujours vendable.
 ALWAYS_AVAILABLE = 1_000_000
@@ -132,6 +133,26 @@ def new_token() -> str:
 
 def quote_expired(quote: Quote, today: date) -> bool:
     return quote.status == "sent" and quote.valid_until is not None and quote.valid_until < today
+
+
+def start_job(quote: Quote) -> None:
+    """Commande acceptée d'un métier à délai : elle entre dans le suivi, avec la date demandée par le client."""
+    stages = stages_of(quote.trade)
+    if not stages or quote.stage is not None:
+        return
+    quote.stage, quote.stage_at = stages[0]["key"], datetime.utcnow()
+    try:
+        quote.due_date = date.fromisoformat(str((quote.details or {}).get("delivery_date") or ""))
+    except ValueError:
+        quote.due_date = None
+
+
+_WEEK = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+_MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
+
+
+def long_day(day: date) -> str:
+    return f"{_WEEK[day.weekday()]} {'1er' if day.day == 1 else day.day} {_MONTHS[day.month - 1]}"
 
 
 def quote_line_product(db: Session, shop_id: int) -> Product:

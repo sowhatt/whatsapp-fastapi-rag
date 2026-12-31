@@ -68,6 +68,15 @@ TRADES: dict[str, dict[str, Any]] = {
             _field("delivery_date", "À livrer pour le", "date", online=True),
         ],
         "appointments": ["Prise de mesures", "Essayage", "Livraison"],
+        # Travail à délai : une commande acceptée avance d'étape en étape jusqu'à la livraison.
+        "job": {"one": "tenue", "many": "tenues"},
+        "stages": [
+            {"key": "todo", "label": "À commencer", "client": "Votre commande est bien notée."},
+            {"key": "doing", "label": "En couture", "client": "Votre tenue est en couture."},
+            {"key": "fitting", "label": "À essayer", "client": "Votre tenue est prête pour l’essayage."},
+            {"key": "ready", "label": "Prête", "client": "Votre tenue est prête, vous pouvez venir la chercher."},
+            {"key": "delivered", "label": "Livrée", "client": "Votre tenue est livrée. Merci !"},
+        ],
     },
     "plumbing": {
         "label": "Plomberie",
@@ -119,6 +128,11 @@ def trade_of(business_type: str | None) -> str | None:
 def config_for(trade: str | None) -> dict[str, Any]:
     """Les champs du métier ; un commerce qui rend un service à l'occasion a la version générale."""
     return TRADES.get(trade or "", TRADES["other_service"])
+
+
+def stages_of(trade: str | None) -> list[dict[str, str]]:
+    """Étapes d'une commande ; vide pour un métier qui n'a pas de livraison à suivre."""
+    return config_for(trade).get("stages", [])
 
 
 def clean_details(values: dict[str, Any] | None, fields: list[dict[str, Any]]) -> dict[str, Any]:

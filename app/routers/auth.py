@@ -296,6 +296,11 @@ def pwa_agenda_script():
     return FileResponse(PWA_DIR / "agenda.js", media_type="application/javascript")
 
 
+@router.get("/deliveries.js", include_in_schema=False)
+def pwa_deliveries_javascript():
+    return FileResponse(PWA_DIR / "deliveries.js", media_type="application/javascript")
+
+
 @router.get("/quotes.js", include_in_schema=False)
 def pwa_quotes_script():
     return FileResponse(PWA_DIR / "quotes.js", media_type="application/javascript")

@@ -8,6 +8,7 @@
   const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   let busy = false;
+  let available = null;
   let lastToken = '';
 
   const say = (text) => { if (statusEl) statusEl.textContent = text; };
@@ -52,7 +53,7 @@
         try { await sendToServer(sub); } catch (e) { /* hors ligne : on réessaiera */ }
         say('Activées sur cet appareil. Touche pour désactiver.');
       } else {
-        say('Désactivées. Touche pour recevoir les demandes de prix.');
+        say('Désactivées. Touche pour recevoir les alertes.');
       }
     } catch (e) {
       say('Indisponibles pour le moment.');
@@ -145,6 +146,16 @@
 
   // Appelé par logout() : retire cet appareil du compte qui se déconnecte.
   window.whatzabiPush = {
+    /** 'on', 'off', 'install' (iPhone sans icône), ou null quand rien ne peut être proposé. */
+    async state() {
+      if (isIOS && !standalone) return 'install';
+      if (!supported || Notification.permission === 'denied') return null;
+      if (available === null) available = await api('/pwa/push/public-key').then((info) => Boolean(info?.enabled)).catch(() => null);
+      if (!available) return null;
+      const reg = await navigator.serviceWorker.getRegistration('/auth/');
+      return Notification.permission === 'granted' && await reg?.pushManager.getSubscription() ? 'on' : 'off';
+    },
+    async toggle() { await toggle(); return statusEl?.textContent || ''; },
     async forget(sessionToken) {
       try {
         const { sub } = await currentSubscription();

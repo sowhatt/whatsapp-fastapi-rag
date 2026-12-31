@@ -79,7 +79,30 @@ class Quote(Base):
     public_token: Mapped[str] = mapped_column(String(64), nullable=False)
     sale_id: Mapped[int | None] = mapped_column(ForeignKey("sales.id"), nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Suivi d'une commande acceptée (métiers à délai) : date promise et étape, voir trades.stages_of.
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    stage: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    stage_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Demande en ligne : heure à laquelle le téléphone du commerçant a été prévenu.
+    alerted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow, server_default=func.now())
+
+
+class QuoteFollower(Base):
+    """Téléphone d'un client qui suit sa commande : il est prévenu quand l'étape change."""
+
+    __tablename__ = "quote_followers"
+    __table_args__ = (UniqueConstraint("quote_id", "endpoint", name="uq_quote_followers_device"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    merchant_id: Mapped[int] = mapped_column(ForeignKey("merchants.id"), nullable=False, index=True)
+    quote_id: Mapped[int] = mapped_column(ForeignKey("quotes.id"), nullable=False)
+    endpoint: Mapped[str] = mapped_column(String(1000), nullable=False)
+    p256dh: Mapped[str] = mapped_column(String(255), nullable=False)
+    auth: Mapped[str] = mapped_column(String(255), nullable=False)
+    failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow, server_default=func.now())
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class Appointment(Base):
@@ -104,3 +127,4 @@ class Appointment(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="confirmed")
     source: Mapped[str] = mapped_column(String(10), nullable=False, default="shop")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow, server_default=func.now())
+    alerted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

@@ -13,16 +13,17 @@ from app.db.tenant import get_current_merchant
 from app.models.category import Category
 from app.models.merchant import Merchant
 from app.models.product import Product
+from app.models.sale import Sale
 from app.models.sale_item import SaleItem
-from app.models.service_desk import Appointment, Quote, ServiceSheet
+from app.models.service_desk import Appointment, Quote, QuoteFollower, ServiceSheet
 from app.rbac import current_has_permission, require_permission
 from app.routers.products import _apply_shop_stock_view
 from app.schemas.product import ProductRead
-from app.services import service_desk as desk
+from app.services import push, service_desk as desk
 from app.services.debt_reminder import whatsapp_number
 from app.services.operation_currency import operation_currency
 from app.services.shop_context_service import get_current_shop_id, set_initial_shop_stock
-from app.services.trades import TRADES, clean_details, config_for, trade_of
+from app.services.trades import TRADES, clean_details, config_for, stages_of, trade_of
 
 router = APIRouter(tags=["métiers de service"])
 
@@ -380,6 +381,7 @@ def _quote_view(db: Session, q: Quote, today: date) -> dict:
         "currency_code": q.currency_code, "status": q.status, "expired": desk.quote_expired(q, today),
         "valid_until": q.valid_until.isoformat() if q.valid_until else None, "notes": q.notes, "source": q.source,
         "public_path": f"/devis/{q.public_token}", "sale_id": q.sale_id,
+        "stage": q.stage, "due_date": q.due_date.isoformat() if q.due_date else None,
         "created_at": q.created_at.isoformat() if q.created_at else None,
     }
 
@@ -481,8 +483,73 @@ def quote_status(quote_id: int, payload: QuoteDecision, db: Session = Depends(ge
         raise HTTPException(409, "Ajoutez d’abord vos prix à ce devis.")
     quote.status = payload.status
     quote.decided_at = datetime.utcnow() if payload.status in ("accepted", "refused") else None
+    if payload.status == "accepted":
+        desk.start_job(quote)
+    else:
+        quote.stage = quote.stage_at = quote.due_date = None
     db.commit()
     return _quote_view(db, quote, _today(db))
+
+
+# ---------- Livraisons (métiers à délai) ----------
+
+
+class Progress(BaseModel):
+    stage: str | None = Field(default=None, max_length=20)
+    due_date: date | None = None
+
+
+def _job_views(db: Session, rows: list[Quote]) -> list[dict]:
+    """Ce qu'il reste à payer vient de la vente si l'acompte est encaissé, sinon du devis."""
+    today, ids = _today(db), [q.sale_id for q in rows if q.sale_id]
+    sales = {s.id: s for s in db.query(Sale).filter(Sale.id.in_(ids))} if ids else {}
+    followed = {row[0] for row in db.query(QuoteFollower.quote_id).filter(QuoteFollower.quote_id.in_([q.id for q in rows]))} if rows else set()
+    views = []
+    for q in rows:
+        sale = sales.get(q.sale_id)
+        if sale is not None and sale.status == "cancelled":
+            continue
+        views.append({**_quote_view(db, q, today), "remaining_amount": sale.remaining_amount if sale else q.total_amount,
+                      "client_follows": q.id in followed})
+    return views
+
+
+@router.get("/quotes/deliveries", dependencies=[Depends(service_trade)])
+def deliveries(db: Session = Depends(get_db), _allowed: None = Depends(require_permission(QUOTE_RIGHT))):
+    rows = (db.query(Quote).filter(Quote.shop_id == _shop(db), Quote.stage.isnot(None), Quote.stage != "delivered",
+                                   Quote.status.in_(("accepted", "sold")))
+            .order_by(Quote.due_date.is_(None), Quote.due_date, Quote.id).limit(300).all())
+    return {"today": _today(db).isoformat(), "items": _job_views(db, rows)}
+
+
+@router.post("/quotes/{quote_id}/progress", dependencies=[Depends(service_trade)])
+def quote_progress(quote_id: int, payload: Progress, db: Session = Depends(get_db),
+                   _allowed: None = Depends(require_permission(QUOTE_RIGHT))):
+    """Change l'étape ou la date promise. Le client qui suit sa commande est prévenu quand elle avance."""
+    quote = _quote(db, quote_id, lock=True)
+    stages = stages_of(quote.trade)
+    keys = [s["key"] for s in stages]
+    if quote.stage is None or quote.status not in ("accepted", "sold"):
+        raise HTTPException(409, "Cette commande n’est pas en cours.")
+    if payload.stage is not None and payload.stage not in keys:
+        raise HTTPException(422, "Étape inconnue.")
+    news = None
+    if "due_date" in payload.model_fields_set and payload.due_date != quote.due_date:
+        quote.due_date = payload.due_date
+        if payload.due_date:
+            news = f"Nouvelle date prévue : {desk.long_day(payload.due_date)}."
+    if payload.stage is not None and payload.stage != quote.stage:
+        # Revenir en arrière corrige une erreur : le client n'est pas dérangé.
+        if keys.index(payload.stage) > keys.index(quote.stage):
+            news = stages[keys.index(payload.stage)]["client"]
+        quote.stage, quote.stage_at = payload.stage, datetime.utcnow()
+    db.commit()
+    view = (_job_views(db, [quote]) or [_quote_view(db, quote, _today(db))])[0]
+    if news and view.get("client_follows"):
+        name = db.query(Merchant.shop_name).filter(Merchant.id == quote.merchant_id).scalar()
+        push.notify_followers(quote.id, {"title": name or "Votre commande", "body": news,
+                                         "url": view["public_path"], "tag": f"commande-{quote.id}"})
+    return view
 
 
 @router.post("/quotes/{quote_id}/sale", dependencies=[Depends(service_trade)])
@@ -509,6 +576,7 @@ def quote_to_sale(quote_id: int, payload: QuoteSale, db: Session = Depends(get_d
     # Même transaction que la vente : un devis ne peut pas être vendu deux fois.
     quote.status, quote.customer_id = "sold", customer.id
     quote.decided_at = quote.decided_at or datetime.utcnow()
+    desk.start_job(quote)
     sale = create_sale(SaleCreate(customer_id=customer.id, items=lines, paid_amount=payload.paid_amount,
                                   payment_channel=payload.payment_channel, due_date=payload.due_date), db, None)
     quote = _quote(db, quote_id)

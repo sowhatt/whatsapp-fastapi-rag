@@ -4,6 +4,7 @@ import logging
 import os
 import threading
 from datetime import datetime
+from urllib.parse import urlsplit
 
 from sqlalchemy.orm import Session
 
@@ -140,6 +141,40 @@ def notify_background(merchant_id: int, payload: dict, exclude_user_id: int | No
             db.close()
 
     _spawn(job)
+
+
+def notify_followers(quote_id: int, payload: dict) -> None:
+    """Prévient, hors de la requête, les téléphones qui suivent cette commande."""
+    if not enabled():
+        return
+
+    def job():
+        from app.db.session import SessionLocal
+        from app.models.service_desk import QuoteFollower
+
+        db = SessionLocal()
+        try:
+            send_to_subscriptions(db, db.query(QuoteFollower).filter(QuoteFollower.quote_id == quote_id).all(), payload)
+        except Exception:  # noqa: BLE001
+            log.exception("notify_followers")
+        finally:
+            db.close()
+
+    _spawn(job)
+
+
+# Services de notification des navigateurs. L'adresse vient d'un visiteur sans compte : on n'en contacte pas d'autre.
+_PUSH_HOSTS = ("fcm.googleapis.com", ".push.services.mozilla.com", ".push.apple.com", ".notify.windows.com")
+
+
+def known_endpoint(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+        plain = parts.scheme == "https" and parts.port is None and parts.username is None and parts.password is None
+    except ValueError:
+        return False
+    return plain and any(host == h or (h.startswith(".") and host.endswith(h)) for h in _PUSH_HOSTS)
 
 
 def actor_name(db: Session, user_id: int | None) -> str:

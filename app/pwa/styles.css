@@ -2738,3 +2738,16 @@ body.offline-started .express-voice-hint{display:none}
 .walk-in-item[hidden]{display:none}
 .walk-in-help{margin:0}
 .walk-in button.ghost[type=submit]{background:#e8f3f1;color:#0f766e}
+
+/* Commandes à livrer (couture) */
+.delivery-card{display:grid;gap:6px}
+.delivery-card h3,.delivery-card p,.delivery-group{margin:0}
+.delivery-card.late{border-color:#e3b7b2}
+.delivery-card.late .delivery-when,.delivery-group.late{color:#b42318}
+.delivery-group{font-size:16px;margin-top:6px}
+.delivery-group b{font-weight:600;opacity:.75}
+.delivery-summary{margin:0;font-weight:700}
+.badge.delivery-ready{background:#0f766e;color:#fff}
+.home-panel .delivery-card button,.home-panel .delivery-card .desk-link,#servicesAlert button{min-height:44px}
+#servicesAlert h2,#servicesAlert p{margin:0}
+#servicesDeliveries .list{display:grid;gap:10px;margin-top:10px}

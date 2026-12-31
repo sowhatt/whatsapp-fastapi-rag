@@ -65,6 +65,14 @@ def start_daily_digest() -> None:
     start_scheduler()
 
 
+@app.on_event("startup")
+def start_request_alerts() -> None:
+    """Le téléphone du commerçant sonne quand une réservation ou une demande de devis arrive en ligne."""
+    from app.services.request_alert import start
+
+    start()
+
+
 @app.middleware("http")
 async def scraping_alert(request, call_next):
     """Compte les requêtes par compte/IP et alerte au-delà d'un seuil. Ne bloque jamais."""

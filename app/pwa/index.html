@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Whatzabi</title>
   <link rel="manifest" href="/auth/manifest.webmanifest">
-  <link rel="stylesheet" href="/auth/styles.css?v=74-services-20261231">
+  <link rel="stylesheet" href="/auth/styles.css?v=75-livraisons-20261231">
   <link rel="stylesheet" href="/auth/express-sale.css?v=7-categories-20261208">
 </head>
 <body>
@@ -113,6 +113,17 @@
         <button id="statQuotesCard" type="button" class="card home-stat home-stat-clickable" hidden>
           <span>Devis à traiter</span><strong id="statQuotes">—</strong><small id="statQuotesInfo">Voir les devis ›</small>
         </button>
+        <article id="servicesAlert" class="card desk-block" hidden>
+          <h2>Ne manquez aucune demande</h2>
+          <p id="servicesAlertText"></p>
+          <div class="desk-actions"><button id="servicesAlertOn" type="button">Activer les alertes</button><button id="servicesAlertLater" type="button" class="ghost">Plus tard</button></div>
+        </article>
+        <section id="servicesDeliveries" class="home-section" hidden>
+          <div class="home-section-heading"><h2 id="servicesDeliveriesTitle">À livrer</h2><button id="servicesDeliveriesAll" type="button" class="text-action">Tout voir</button></div>
+          <p id="servicesDeliveriesInfo" class="delivery-summary desk-status"></p>
+          <button id="servicesDeliveriesAdd" type="button" class="primary-action">Nouvelle commande</button>
+          <div id="servicesDeliveriesList" class="list"></div>
+        </section>
         <section id="servicesDay" class="home-section" hidden>
           <div class="home-section-heading"><h2>Rendez-vous du jour</h2><button id="servicesAgenda" type="button" class="text-action">Agenda</button></div>
           <p id="servicesStatus" class="muted desk-status" role="status" aria-live="polite"></p>
@@ -938,6 +949,7 @@
 
       <section id="quotes" class="panel desk-panel">
         <div class="panel-heading"><div><span class="eyebrow">Avant le travail</span><h2>Devis</h2></div></div>
+        <button id="quoteOrder" type="button" class="primary-action" hidden>Nouvelle commande</button>
         <button id="quoteAdd" type="button" class="primary-action">Nouveau devis</button>
         <div id="quoteFilters" class="desk-chips" role="group" aria-label="Filtrer les devis"></div>
         <p id="quoteStatus" class="muted desk-status" role="status" aria-live="polite"></p>
@@ -2260,14 +2272,15 @@
   <script src="/auth/team.js?v=1-equipe-20261123" defer></script>
   <script src="/auth/price-changes.js?v=2-prix-20261125" defer></script>
   <script src="/auth/price-requests.js?v=1-demandes-20261125" defer></script>
-  <script src="/auth/push.js?v=2-bilan-20261204" defer></script>
+  <script src="/auth/push.js?v=3-alertes-20261231" defer></script>
   <script src="/auth/cash-register.js?v=4-accueil-20261123" defer></script>
   <script src="/auth/inventory.js?v=6-services-20261231" defer></script>
   <script src="/auth/activity.js?v=1-journal-20261219" defer></script>
   <script src="/auth/services.js?v=3-services-20261231" defer></script>
   <script src="/auth/agenda.js?v=2-services-20261231" defer></script>
-  <script src="/auth/quotes.js?v=2-services-20261231" defer></script>
-  <script src="/auth/metiers.js?v=4-services-20261231" defer></script>
+  <script src="/auth/deliveries.js?v=1-livraisons-20261231" defer></script>
+  <script src="/auth/quotes.js?v=3-livraisons-20261231" defer></script>
+  <script src="/auth/metiers.js?v=5-livraisons-20261231" defer></script>
   <script src="/auth/online-shop.js?v=2-services-20261231" defer></script>
 
 

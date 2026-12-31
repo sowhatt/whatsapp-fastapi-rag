@@ -6,8 +6,9 @@
   let sequence = 0;
 
   const LABEL = { requested: 'Demande en ligne', draft: 'À envoyer', sent: 'Envoyé', accepted: 'Accepté', refused: 'Refusé', sold: 'Vendu' };
+  const D = window.whatzabiDeliveries;
   const FILTERS = {
-    todo: ['À traiter', (q) => ['requested', 'draft', 'accepted'].includes(q.status)],
+    todo: ['À traiter', (q) => ['requested', 'draft'].includes(q.status) || (q.status === 'accepted' && !q.stage)],
     sent: ['En attente du client', (q) => q.status === 'sent'],
     all: ['Tous', () => true],
   };
@@ -20,7 +21,7 @@
   async function load() {
     const current = ++sequence;
     try {
-      const result = await api('/pwa/quotes');
+      const [result] = await Promise.all([api('/pwa/quotes'), D.load()]);
       if (current !== sequence) return;
       quotes = result;
       say('');
@@ -80,8 +81,13 @@
   }
 
   function render() {
-    $('quoteFilters').innerHTML = Object.entries(FILTERS).map(([key, [label, test]]) =>
-      `<button type="button" data-quote-filter="${key}" aria-pressed="${key === filter}">${label} <b>${quotes.filter(test).length}</b></button>`).join('');
+    const jobs = D.active();
+    if (filter === 'deliver' && !jobs) filter = 'todo';
+    const chip = (key, label, n) => `<button type="button" data-quote-filter="${key}" aria-pressed="${key === filter}">${label} <b>${n}</b></button>`;
+    $('quoteOrder').hidden = !jobs;
+    $('quoteFilters').innerHTML = (jobs ? chip('deliver', 'À livrer', D.count()) : '')
+      + Object.entries(FILTERS).map(([key, [label, test]]) => chip(key, label, quotes.filter(test).length)).join('');
+    if (filter === 'deliver') { $('quoteList').innerHTML = D.html(); return; }
     const shown = quotes.filter(FILTERS[filter][1]);
     $('quoteList').innerHTML = shown.length ? shown.map(card).join('')
       : `<p class="card muted">${quotes.length ? 'Aucun devis ici.' : 'Aucun devis. Préparez-en un avant un travail dont le prix dépend du client.'}</p>`;
@@ -89,22 +95,25 @@
 
   // ---------- Écrire un devis ----------
 
-  function openForm(quote = null) {
+  /** `order` : le client est d'accord tout de suite, sa commande entre dans le suivi sans attendre une réponse. */
+  function openForm(quote = null, { order = false } = {}) {
     const t = S.trade(quote?.trade);
     let lines = (quote?.items || []).map((l) => ({ ...l }));
     if (!lines.length) lines = [{ product_id: null, label: '', quantity: 1, unit_price: 0, unit_cost: 0 }];
     const services = S.list(), products = (state.products || []).filter((p) => !p.service);
-    const box = S.dialog(quote ? `Devis n° ${quote.number}` : 'Nouveau devis', `
+    const box = S.dialog(quote ? `Devis n° ${quote.number}` : order ? 'Nouvelle commande' : 'Nouveau devis', `
       ${S.customerFields(quote?.customer_name, quote?.customer_phone || '')}
       ${t.quote_fields.map((f) => S.fieldHtml(f, quote?.details?.[f.key])).join('')}
       <section class="field-wide desk-cost"><h3>Prix</h3><div data-lines></div>
         <button type="button" class="ghost" data-line-add>Ajouter une ligne</button><dl class="desk-sum" data-sum role="status"></dl></section>
-      <label class="field"><span>Acompte demandé</span><input name="deposit" type="number" min="0" step="1" inputmode="numeric" value="${quote?.deposit_amount || ''}"></label>
-      <label class="field"><span>Valable jusqu’au</span><input name="valid_until" type="date" min="${isoDay(0)}" value="${quote?.valid_until || isoDay(15)}"></label>
+      <label class="field"><span>Acompte${order ? '' : ' demandé'}</span><input name="deposit" type="number" min="0" step="1" inputmode="numeric" value="${quote?.deposit_amount || ''}"></label>
+      <label class="field"${order ? ' hidden' : ''}><span>Valable jusqu’au</span><input name="valid_until" type="date" min="${isoDay(0)}" value="${quote?.valid_until || isoDay(15)}"></label>
       <label class="field field-wide"><span>Précisions pour le client</span><textarea name="notes" rows="3" maxlength="1000" placeholder="Ex. ce qui est compris, le délai">${esc(quote?.notes || '')}</textarea></label>`,
-    { submit: 'Enregistrer le devis' });
+    { submit: order ? 'Enregistrer la commande' : 'Enregistrer le devis' });
     const f = box.querySelector('form').elements, holder = box.querySelector('[data-lines]');
     S.wireCustomer(box);
+    const due = box.querySelector('[data-trade-field=delivery_date]');
+    if (order && due) { due.required = true; due.min = isoDay(0); }
     const option = (p) => (l) => `<option value="${p.id}"${Number(l.product_id) === Number(p.id) ? ' selected' : ''}>${esc(p.name)}</option>`;
     const draw = () => {
       holder.innerHTML = lines.map((l, i) => `<div class="desk-supply" data-line="${i}">
@@ -146,25 +155,35 @@
       const saved = await api(quote ? `/pwa/quotes/${quote.id}` : '/pwa/quotes', { method: quote ? 'PUT' : 'POST', body: JSON.stringify({
         customer_name: f.customer_name.value, customer_phone: f.customer_phone.value || null, details: S.readFields(box),
         items: lines.map((l) => ({ product_id: l.product_id || null, label: l.label, quantity: num(l.quantity), unit_price: num(l.unit_price), unit_cost: num(l.unit_cost) })),
-        deposit_amount: num(f.deposit.value), valid_until: f.valid_until.value || null, notes: f.notes.value }) });
+        deposit_amount: num(f.deposit.value), valid_until: order ? null : f.valid_until.value || null, notes: f.notes.value }) });
+      if (order) return saveOrder(saved);
       filter = 'todo';
       await load();
       offerToSend(saved);
     });
   }
 
+  async function saveOrder(saved) {
+    const accepted = await api(`/pwa/quotes/${saved.id}/status`, { method: 'POST', body: JSON.stringify({ status: 'accepted' }) });
+    filter = 'deliver';
+    await load();
+    await D.changed();
+    if (accepted.deposit_amount) void sell(accepted.id, async () => { await D.changed(); D.tell(accepted.id); }, true);
+    else D.offerToTell({ ...accepted, remaining_amount: accepted.total_amount });
+  }
+
   // ---------- Vendre ----------
 
-  async function sell(id, after) {
+  async function sell(id, after, deposit = !after) {
     let q = quotes.find((x) => x.id === id);
     if (!q) { await load(); q = quotes.find((x) => x.id === id); }
     if (!q) return toast('Devis introuvable.');
     if (q.status === 'sold') { await after?.(); return toast('Ce devis est déjà vendu.'); }
     const box = S.dialog(`Vente du devis n° ${q.number}`, `
       <p class="field-wide">${esc(q.customer_name)} · Total ${fmt(q.total_amount)}</p>
-      <label class="field"><span>Reçu maintenant</span><input name="paid" type="number" min="0" max="${q.total_amount}" step="1" inputmode="numeric" required value="${q.deposit_amount && !after ? q.deposit_amount : q.total_amount}"></label>
+      <label class="field"><span>Reçu maintenant</span><input name="paid" type="number" min="0" max="${q.total_amount}" step="1" inputmode="numeric" required value="${q.deposit_amount && deposit ? q.deposit_amount : q.total_amount}"></label>
       <label class="field"><span>Moyen de paiement</span><select name="channel">${$('expressDepositChannel').innerHTML}</select></label>
-      <label class="field field-wide" data-due><span>Le reste est à payer avant le</span><input name="due" type="date" min="${isoDay(0)}" value="${isoDay(30)}"></label>`, { submit: 'Enregistrer la vente' });
+      <label class="field field-wide" data-due><span>Le reste est à payer avant le</span><input name="due" type="date" min="${isoDay(0)}" value="${q.due_date && q.due_date > isoDay(0) ? q.due_date : isoDay(30)}"></label>`, { submit: 'Enregistrer la vente' });
     const f = box.querySelector('form').elements;
     const sync = () => { const rest = num(f.paid.value) < q.total_amount; box.querySelector('[data-due]').hidden = !rest; f.due.required = rest; };
     f.paid.addEventListener('input', sync);
@@ -185,6 +204,7 @@
   }
 
   $('quotes').addEventListener('click', async (event) => {
+    if (event.target.closest('[data-delivery]')) return D.act(event);
     const chosen = event.target.closest('[data-quote-filter]');
     if (chosen) { filter = chosen.dataset.quoteFilter; render(); return; }
     const button = event.target.closest('[data-quote-do]');
@@ -210,15 +230,17 @@
       }
       if (action === 'sent') return await markSent(q);
       await decide(q.id, action);
-      if (action === 'accepted') toast('Devis accepté. Fixez le rendez-vous ou faites la vente.');
+      if (action === 'accepted') toast(q.stage || D.active() ? 'Devis accepté. La commande est dans « À livrer ».' : 'Devis accepté. Fixez le rendez-vous ou faites la vente.');
     } catch (error) { toast(error.message || 'Action impossible.'); }
   });
   $('quoteAdd').addEventListener('click', () => openForm());
+  $('quoteOrder').addEventListener('click', () => openForm(null, { order: true }));
+  window.addEventListener('whatzabi:deliveries', () => { if ($('quotes').classList.contains('active')) render(); });
 
   const baseShowTab = window.showTab;
   window.showTab = function (name) {
     baseShowTab(name);
     if (name === 'quotes') void S.load().then(load);
   };
-  window.whatzabiQuotes = { sell, openForm };
+  window.whatzabiQuotes = { sell, openForm, show: (name) => { filter = name; showTab('quotes'); } };
 })();

@@ -3,6 +3,7 @@
 (() => {
   if (document.body.dataset.app !== 'services') return;
   const S = window.whatzabiServices;
+  const D = window.whatzabiDeliveries;
   const home = $('dashboard');
   const greeting = home.querySelector('.home-hero p');
   const usualGreeting = greeting.textContent;
@@ -21,6 +22,8 @@
   home.querySelector('.home-hero').after($('servicesOther'), $('servicesWalkIn'));
   home.querySelector('.home-stats').prepend($('statAppointmentsCard'), $('statQuotesCard'));
   home.querySelector('.home-actions').closest('.home-section').before($('servicesDay'));
+  $('servicesWalkIn').after($('servicesDeliveries'));
+  home.querySelector('.home-hero').after($('servicesAlert'));
   $('quickAddSale').after($('quickAppointment'), $('quickQuote'));
   $('quickAddSale').parentElement.append($('quickOnline'));
 
@@ -58,16 +61,49 @@
     $('statAppointments').textContent = mine?.items ? String(items.length + done.length) : '—';
     $('statAppointmentsInfo').textContent = requests.length ? `Aujourd’hui · ${requests.length} à confirmer ›` : 'Aujourd’hui ›';
     const asked = (mine?.quotes || []).filter((q) => q.status === 'requested').length;
-    const accepted = (mine?.quotes || []).filter((q) => q.status === 'accepted').length;
+    const accepted = (mine?.quotes || []).filter((q) => q.status === 'accepted' && !q.stage).length;
     const drafts = (mine?.quotes || []).filter((q) => q.status === 'draft').length;
     $('statQuotes').textContent = mine?.quotes ? String(asked + accepted + drafts) : '—';
     $('statQuotesInfo').textContent = `${[asked && count(asked, 'demande', 'demandes'),
       accepted && count(accepted, 'accepté', 'acceptés')].filter(Boolean).join(' · ') || 'Voir les devis'} ›`;
 
+    const jobs = D.active();
+    $('servicesDeliveries').hidden = !jobs;
+    if (jobs) {
+      $('servicesDeliveriesTitle').textContent = D.title();
+      $('servicesDeliveriesInfo').textContent = mine ? D.summary() : '';
+      $('servicesDeliveriesList').innerHTML = mine ? D.html(true) : '';
+    }
+    void alertCard(on);
+
     $('servicesList').innerHTML = requests.map((a) => window.whatzabiAgenda.card(a, true)).join('')
       + ([...items, ...done].map((a) => window.whatzabiAgenda.card(a)).join('')
       || (mine?.items ? '<p class="card muted">Aucun rendez-vous aujourd’hui.</p>' : ''));
   }
+
+  /** Une réservation sans sonnerie est une cliente perdue : on propose l'alerte tant qu'elle n'est pas activée. */
+  async function alertCard(on) {
+    const box = $('servicesAlert'), later = 'whatzabi:alerte-plus-tard';
+    let wait = 0;
+    try { wait = Number(localStorage.getItem(later)) || 0; } catch { /* mémoire du navigateur fermée */ }
+    const state = on && can('sale.price_override') && Date.now() > wait ? await window.whatzabiPush?.state() : null;
+    box.hidden = !['off', 'install'].includes(state);
+    $('servicesAlertOn').hidden = state !== 'off';
+    $('servicesAlertText').textContent = state === 'install'
+      ? 'Sur iPhone, ajoutez d’abord Whatzabi Service à l’écran d’accueil : touchez « Partager », puis « Sur l’écran d’accueil ». Ouvrez-le ensuite depuis son icône.'
+      : 'Votre téléphone sonne dès qu’une réservation ou une demande de devis arrive de votre page.';
+  }
+  $('servicesAlertOn').addEventListener('click', async (event) => {
+    event.currentTarget.disabled = true;
+    const said = await window.whatzabiPush.toggle();
+    $('servicesAlertOn').disabled = false;
+    await alertCard(S.active());
+    toast(await window.whatzabiPush.state() === 'on' ? 'Alertes activées sur ce téléphone' : said || 'Alertes non activées');
+  });
+  $('servicesAlertLater').addEventListener('click', () => {
+    try { localStorage.setItem('whatzabi:alerte-plus-tard', String(Date.now() + 3 * 86400000)); } catch { /* idem */ }
+    $('servicesAlert').hidden = true;
+  });
 
   async function load() {
     if (!state.merchant?.id || !token || state.offline) return;
@@ -84,6 +120,7 @@
         agenda(day),
         can('report.read') ? quiet(api('/pwa/finance/overview?period=today')) : null,
         can('sale.price_override') ? quiet(api('/pwa/quotes')) : null,
+        quiet(D.load()),
       ]);
       // Téléphone réglé sur un autre fuseau : la journée est celle de la boutique.
       if (seen?.now && seen.now.slice(0, 10) !== day) { day = seen.now.slice(0, 10); seen = await agenda(day); }
@@ -132,6 +169,9 @@
 
   $('servicesWalkIn').addEventListener('click', walkIn);
   $('quickAppointment').addEventListener('click', () => window.whatzabiAgenda.openForm({}, { fresh: true }));
+  $('servicesDeliveriesList').addEventListener('click', (event) => void D.act(event));
+  $('servicesDeliveriesAll').addEventListener('click', () => window.whatzabiQuotes.show('deliver'));
+  $('servicesDeliveriesAdd').addEventListener('click', () => window.whatzabiQuotes.openForm(null, { order: true }));
   $('quickQuote').addEventListener('click', () => window.whatzabiQuotes.openForm());
   $('quickOnline').addEventListener('click', () => showTab('onlineShop'));
   window.addEventListener('whatzabi:online', () => { if (visible()) render(); });
@@ -147,7 +187,7 @@
     menu();
     if (name === 'dashboard') soon();
   };
-  ['whatzabi:trade', 'whatzabi:agenda'].forEach((name) => window.addEventListener(name, soon));
+  ['whatzabi:trade', 'whatzabi:agenda', 'whatzabi:deliveries'].forEach((name) => window.addEventListener(name, soon));
   document.addEventListener('visibilitychange', () => { if (!document.hidden && visible()) soon(); });
   render();
 })();
