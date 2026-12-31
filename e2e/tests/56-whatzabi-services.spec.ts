@@ -38,15 +38,17 @@ test.describe('Whatzabi Services', () => {
     await expect(page).toHaveTitle('Whatzabi Services');
     await page.screenshot(shot('s0-connexion'));
     await open(page);
-    await expect(page.locator('#today')).toBeVisible();
-    await expect(page.locator('#dashboard')).toBeHidden();
-    await expect(nav(page)).toHaveText([/Aujourd’hui/, /Caisse/, /./, /Agenda/, /Plus/]);
-    const item = page.locator('#todayList .agenda-item', { hasText: `Awa ${id}` });
+    await expect(page.locator('#dashboard')).toBeVisible();
+    await expect(page.locator('#dashboard .home-hero')).toContainText('Bonjour');
+    await expect(page.locator('#statRevenue')).toBeVisible();
+    await expect(page.locator('#recentActivity')).toBeVisible();
+    await expect(nav(page)).toHaveText([/Accueil/, /Caisse/, /./, /Agenda/, /Plus/]);
+    const item = page.locator('#servicesList .agenda-item', { hasText: `Awa ${id}` });
     await expect(item).toBeVisible();
-    await expect(page.locator('#todaySales')).toHaveText(/\d/);
+    await expect(page.locator('.home-hero p')).toContainText(/Aujourd’hui : .*\d/);
     await page.waitForTimeout(2000); // l'inventaire met le menu à jour après 1,5 s
-    await expect(nav(page)).toHaveText([/Aujourd’hui/, /Caisse/, /./, /Agenda/, /Plus/]);
-    await page.screenshot(shot('s1-aujourdhui'));
+    await expect(nav(page)).toHaveText([/Accueil/, /Caisse/, /./, /Agenda/, /Plus/]);
+    await page.screenshot({ ...shot('s1-accueil'), fullPage: true });
 
     await page.getByRole('button', { name: 'Cliente sans rendez-vous' }).click();
     await page.waitForTimeout(200);
@@ -64,7 +66,7 @@ test.describe('Whatzabi Services', () => {
     await page.getByRole('button', { name: 'Confirmer maintenant' }).click();
     await expect.poll(sold).toBe(before + 4000);
     await page.goto('/auth/metiers');
-    await expect.poll(async () => Number((await page.locator('#todaySales').textContent())!.replace(/\D/g, ''))).toBe(before + 4000);
+    await expect.poll(async () => Number((await page.locator('.home-hero p').textContent())!.split(',')[0].replace(/\D/g, ''))).toBe(before + 4000);
   });
 
   test('confirmer, encaisser et annuler un rendez-vous depuis la journée', async ({ page, request }) => {
@@ -73,25 +75,24 @@ test.describe('Whatzabi Services', () => {
     for (const who of ['Fatou', 'Mariam']) await apiPost(request, token, '/pwa/agenda', { kind: 'Rendez-vous', product_id: null, quote_id: null,
       customer_name: `${who} ${id}`, customer_phone: null, starts_at: `${now.slice(0, 10)}T11:00`, duration_minutes: 30, place: 'shop', address: null, notes: '', force: true });
     await open(page);
-    const of = (who: string) => page.locator('#todayList .agenda-item', { hasText: `${who} ${id}` });
+    const of = (who: string) => page.locator('#servicesList .agenda-item', { hasText: `${who} ${id}` });
     await of('Fatou').getByRole('button', { name: 'Terminé' }).click();
     await expect(of('Fatou')).toHaveClass(/done/);
     await of('Mariam').getByRole('button', { name: 'Annuler' }).click();
     await page.locator('.desk-dialog [type=submit]').click();
     await expect(of('Mariam')).toHaveCount(0);
-    await page.locator('#todayAdd').click();
+    await page.locator('#quickAppointment').click();
     await expect(page.locator('.desk-dialog [name=date]')).toHaveValue(now.slice(0, 10));
     await page.locator('[data-dialog-close]').click();
-    await page.locator('#todayQuote').click();
+    await page.locator('#quickQuote').click();
     await expect(page.locator('.desk-dialog [data-trade-field=style]')).toBeVisible();
     await page.locator('[data-dialog-close]').click();
     await page.locator('.bottom-nav [data-tab=more]').click();
     await page.screenshot({ ...shot('s4-plus'), fullPage: true });
     await expect(page.locator('#moreServicesApp')).toBeHidden();
-    await page.locator('#moreMonth').click();
-    await expect(page.locator('#dashboard')).toBeVisible();
-    await page.locator('.bottom-nav [data-tab=today]').click();
-    await expect(page.locator('#today')).toBeVisible();
+    await page.locator('.bottom-nav [data-tab=dashboard]').click();
+    await page.locator('#statAppointmentsCard').click();
+    await expect(page.locator('#agenda')).toBeVisible();
   });
 
   test('s’ouvre sans réseau sur sa propre page', async ({ page, context }) => {
@@ -113,23 +114,22 @@ test.describe('Whatzabi Services', () => {
     await page.goto('/auth/app');
     await page.locator('.bottom-nav [data-tab=more]').click();
     await expect(page.locator('#moreServicesApp')).toBeVisible();
-    await expect(page.locator('#moreMonth')).toBeHidden();
-    await expect(page.locator('#today')).toBeHidden();
+    await expect(page.locator('#servicesWalkIn')).toBeHidden();
     await setTrade(request, token, 'grocery');
     await page.goto('/auth/app');
     await expect(page.locator('#dashboard')).toBeVisible();
-    await expect(page.locator('#today')).toBeHidden();
+    await expect(page.locator('#servicesWalkIn')).toBeHidden();
     await page.locator('.bottom-nav [data-tab=more]').click();
     await page.waitForTimeout(500);
     await expect(page.locator('#moreServicesApp')).toBeHidden();
     await expect(page.locator('#navAgendaBtn')).toBeHidden();
     // Une supérette qui ouvre la mauvaise adresse est orientée.
     await page.goto('/auth/metiers');
-    await expect(page.locator('#todayOther')).toBeVisible();
-    await expect(page.locator('#todayMain')).toBeHidden();
+    await expect(page.locator('#servicesOther')).toBeVisible();
+    await expect(page.locator('#servicesWalkIn')).toBeHidden();
     await expect(page.locator('#navAgendaBtn')).toBeHidden();
     await page.screenshot(shot('s6-superette'));
-    await page.locator('#todayTrade').click();
+    await page.locator('#servicesTrade').click();
     await expect(page.locator('#settingsBusinessType')).toBeVisible();
   });
 });

@@ -1,10 +1,11 @@
-// Whatzabi Services (/auth/metiers) : accueil « Aujourd'hui » et menu du bas des métiers de service.
-// Même application, même compte et même stock que /auth/app, où ce fichier ne fait rien.
+// Whatzabi Services (/auth/metiers) : l'accueil de Whatzabi vente, avec les rendez-vous, les devis
+// et le client sans rendez-vous. Dans /auth/app, ce fichier ne fait rien.
 (() => {
   if (document.body.dataset.app !== 'services') return;
   const S = window.whatzabiServices;
-  const nav = document.querySelector('.bottom-nav');
-  const home = nav.querySelector('[data-tab="dashboard"]');
+  const home = $('dashboard');
+  const greeting = home.querySelector('.home-hero p');
+  const usualGreeting = greeting.textContent;
   let data = null;
   let sequence = 0;
   let timer = 0;
@@ -12,17 +13,15 @@
   const pad = (n) => String(n).padStart(2, '0');
   const phoneDay = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const scope = () => `${state.merchant?.shop_id}:${state.merchant?.user_id}:${state.merchant?.role}`;
-  const visible = () => $('today').classList.contains('active');
+  const visible = () => home.classList.contains('active');
   const count = (n, one, many) => `${n} ${n > 1 ? many : one}`;
   const walkInLabel = () => (S.desk()?.trade === 'hairdressing' ? 'Cliente sans rendez-vous' : 'Client sans rendez-vous');
 
-  // Le premier onglet devient « Aujourd'hui » ; l'accueil habituel reste ouvert depuis « Plus ».
-  home.dataset.tab = 'today';
-  home.querySelector('.nav-icon').textContent = '☀';
-  home.lastElementChild.textContent = 'Aujourd’hui';
-  $('dashboard').classList.remove('active');
-  $('today').classList.add('active');
-  $('moreMonth').hidden = false;
+  // Même accueil que la vente : on y ajoute seulement ce qui est propre au service.
+  home.querySelector('.home-hero').after($('servicesOther'), $('servicesWalkIn'));
+  home.querySelector('.home-stats').prepend($('statAppointmentsCard'), $('statQuotesCard'));
+  home.querySelector('.home-actions').closest('.home-section').before($('servicesDay'));
+  $('quickAddSale').after($('quickAppointment'), $('quickQuote'));
 
   function menu() {
     // Métier pas encore connu (démarrage, pas de réseau) : on garde le menu des services.
@@ -35,50 +34,37 @@
     $('moreActivity').hidden = !(agenda || counts);
     $('moreInventory').hidden = !(agenda && counts);
   }
-
   window.whatzabiServicesMenu = menu;
 
   function render() {
     menu();
-    const known = Boolean(S.desk()), on = S.active();
-    $('todayOther').hidden = !known || on;
-    $('todayMain').hidden = known && !on;
-    if (known && !on) { $('todayTrade').hidden = !can('settings.update'); return; }
+    const on = S.active(), sells = on && can('sale.create'), quotes = on && can('sale.price_override');
+    $('servicesOther').hidden = !S.desk() || on;
+    $('servicesTrade').hidden = !can('settings.update');
+    for (const id of ['servicesWalkIn', 'statAppointmentsCard', 'servicesDay', 'quickAppointment']) $(id).hidden = !sells;
+    for (const id of ['statQuotesCard', 'quickQuote']) $(id).hidden = !quotes;
+    $('servicesWalkIn').querySelector('strong').textContent = walkInLabel();
+
     const mine = data?.scope === scope() ? data : null;
-    const day = mine?.day || phoneDay();
-    const [y, m, d] = day.split('-').map(Number);
-    const date = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(y, m - 1, d));
-    $('todayDate').textContent = date.charAt(0).toUpperCase() + date.slice(1);
-
-    const sells = can('sale.create'), quotes = can('sale.price_override');
-    $('todayWalkIn').hidden = !sells;
-    $('todayWalkIn').querySelector('strong').textContent = walkInLabel();
-    $('todayAdd').hidden = !sells;
-    $('todayQuote').hidden = !quotes;
-    $('todayList').parentElement.hidden = !sells;
-
-    const money = mine?.money;
-    $('todayMoney').hidden = !can('report.read');
-    const activity = money?.activity;
-    $('todaySales').textContent = activity ? fmt(activity.sales_total) : '—';
-    $('todayCount').textContent = activity ? count(activity.sales_count, 'vente', 'ventes') : '';
-    $('todayPaid').textContent = activity ? fmt(activity.sales_paid) : '—';
-    $('todayProfit').textContent = activity?.gross_margin != null ? fmt(activity.gross_margin) : '—';
+    const today = on && can('report.read') ? mine?.money?.activity : null;
+    greeting.textContent = today
+      ? `Aujourd’hui : ${fmt(today.sales_total)}, ${count(today.sales_count, 'vente', 'ventes')}` : usualGreeting;
 
     const requests = mine?.requests || [];
-    $('todayRequests').hidden = !requests.length;
-    $('todayRequestList').innerHTML = requests.map((a) => window.whatzabiAgenda.card(a, true)).join('');
-    const asked = (mine?.quotes || []).filter((q) => q.status === 'requested').length;
-    const accepted = (mine?.quotes || []).filter((q) => q.status === 'accepted').length;
-    $('todayQuotes').hidden = !(asked || accepted);
-    $('todayQuotesText').textContent = [asked && count(asked, 'demande de devis', 'demandes de devis'),
-      accepted && count(accepted, 'devis accepté', 'devis acceptés')].filter(Boolean).join(' · ');
-
     const items = (mine?.items || []).filter((a) => a.status === 'confirmed');
     const done = (mine?.items || []).filter((a) => a.status === 'done');
-    $('todayTitle').textContent = items.length ? count(items.length, 'rendez-vous à venir', 'rendez-vous à venir') : 'Rendez-vous';
-    $('todayList').innerHTML = [...items, ...done].map((a) => window.whatzabiAgenda.card(a)).join('')
-      || (mine?.items ? '<p class="card muted">Aucun rendez-vous aujourd’hui.</p>' : '');
+    $('statAppointments').textContent = mine?.items ? String(items.length + done.length) : '—';
+    $('statAppointmentsInfo').textContent = requests.length ? `Aujourd’hui · ${requests.length} à confirmer ›` : 'Aujourd’hui ›';
+    const asked = (mine?.quotes || []).filter((q) => q.status === 'requested').length;
+    const accepted = (mine?.quotes || []).filter((q) => q.status === 'accepted').length;
+    const drafts = (mine?.quotes || []).filter((q) => q.status === 'draft').length;
+    $('statQuotes').textContent = mine?.quotes ? String(asked + accepted + drafts) : '—';
+    $('statQuotesInfo').textContent = `${[asked && count(asked, 'demande', 'demandes'),
+      accepted && count(accepted, 'accepté', 'acceptés')].filter(Boolean).join(' · ') || 'Voir les devis'} ›`;
+
+    $('servicesList').innerHTML = requests.map((a) => window.whatzabiAgenda.card(a, true)).join('')
+      + ([...items, ...done].map((a) => window.whatzabiAgenda.card(a)).join('')
+      || (mine?.items ? '<p class="card muted">Aucun rendez-vous aujourd’hui.</p>' : ''));
   }
 
   async function load() {
@@ -100,10 +86,10 @@
       if (seen?.now && seen.now.slice(0, 10) !== day) { day = seen.now.slice(0, 10); seen = await agenda(day); }
       if (current !== sequence || forScope !== scope()) return;
       data = { scope: forScope, day, items: seen?.items, requests: seen?.requests, money, quotes };
-      $('todayStatus').textContent = '';
+      $('servicesStatus').textContent = '';
     } catch {
       if (current !== sequence) return;
-      $('todayStatus').textContent = 'Pas de réseau. La caisse fonctionne ; les rendez-vous et les gains reviennent avec la connexion.';
+      $('servicesStatus').textContent = 'Pas de réseau. La caisse fonctionne ; les rendez-vous reviennent avec la connexion.';
     }
     render();
   }
@@ -141,24 +127,20 @@
     });
   }
 
-  $('todayWalkIn').addEventListener('click', walkIn);
-  $('todayAdd').addEventListener('click', () => window.whatzabiAgenda.openForm({}, { fresh: true }));
-  $('todayQuote').addEventListener('click', () => window.whatzabiQuotes.openForm());
-  $('todayQuotes').addEventListener('click', () => showTab('quotes'));
-  $('todayTrade').addEventListener('click', () => $('moreSettings').click());
-  $('today').addEventListener('click', (event) =>
+  $('servicesWalkIn').addEventListener('click', walkIn);
+  $('quickAppointment').addEventListener('click', () => window.whatzabiAgenda.openForm({}, { fresh: true }));
+  $('quickQuote').addEventListener('click', () => window.whatzabiQuotes.openForm());
+  $('statQuotesCard').addEventListener('click', () => showTab('quotes'));
+  for (const id of ['statAppointmentsCard', 'servicesAgenda']) $(id).addEventListener('click', () => showTab('agenda'));
+  $('servicesTrade').addEventListener('click', () => $('moreSettings').click());
+  $('servicesList').addEventListener('click', (event) =>
     void window.whatzabiAgenda.act(event, [...(data?.items || []), ...(data?.requests || [])]));
-  let asksMonth = false;
-  $('moreMonth').addEventListener('click', () => { asksMonth = true; showTab('dashboard'); });
 
   const baseShowTab = window.showTab;
   window.showTab = function (name) {
-    // Tout retour à l'accueil mène à « Aujourd'hui », sauf la demande faite depuis « Plus ».
-    const target = name === 'dashboard' && !asksMonth ? 'today' : name;
-    asksMonth = false;
-    baseShowTab(target);
+    baseShowTab(name);
     menu();
-    if (target === 'today') soon();
+    if (name === 'dashboard') soon();
   };
   ['whatzabi:trade', 'whatzabi:agenda'].forEach((name) => window.addEventListener(name, soon));
   document.addEventListener('visibilitychange', () => { if (!document.hidden && visible()) soon(); });

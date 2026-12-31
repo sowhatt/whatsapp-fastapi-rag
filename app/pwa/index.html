@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Whatzabi</title>
   <link rel="manifest" href="/auth/manifest.webmanifest">
-  <link rel="stylesheet" href="/auth/styles.css?v=72-services-20261231">
+  <link rel="stylesheet" href="/auth/styles.css?v=73-services-20261231">
   <link rel="stylesheet" href="/auth/express-sale.css?v=7-categories-20261208">
 </head>
 <body>
@@ -95,43 +95,36 @@
         </button>
       </nav>
 
-      <!-- Accueil de Whatzabi Services (/auth/metiers), voir metiers.js -->
-      <section id="today" class="panel desk-panel today-panel">
-        <article id="todayOther" class="card desk-block" hidden>
+      <!-- Whatzabi Services (/auth/metiers) : metiers.js place ces éléments dans l'accueil habituel -->
+      <div id="servicesParts" hidden>
+        <article id="servicesOther" class="card desk-block" hidden>
           <h2>Cette application est faite pour les métiers de service</h2>
           <p>Coiffure, couture, plomberie… Votre boutique est réglée sur une autre activité.</p>
-          <button id="todayTrade" type="button">Choisir mon métier</button>
+          <button id="servicesTrade" type="button">Choisir mon métier</button>
           <a class="desk-link" href="/auth/app">Ouvrir Whatzabi pour les boutiques</a>
         </article>
-        <div id="todayMain" class="today-main">
-          <article class="card today-hero">
-            <h2 id="todayDate"></h2>
-            <dl id="todayMoney" class="today-money">
-              <div><dt>Ventes du jour</dt><dd id="todaySales">—</dd><dd id="todayCount" class="today-count"></dd></div>
-              <div><dt>Argent reçu</dt><dd id="todayPaid">—</dd></div>
-              <div><dt>Bénéfice</dt><dd id="todayProfit">—</dd></div>
-            </dl>
-          </article>
-          <p id="todayStatus" class="muted desk-status" role="status" aria-live="polite"></p>
-          <button id="todayWalkIn" type="button" class="today-walk-in">
-            <span class="today-walk-icon" aria-hidden="true">＋</span>
-            <span><strong>Client sans rendez-vous</strong><small>Choisir le service et encaisser</small></span>
-          </button>
-          <div class="today-actions">
-            <button id="todayAdd" type="button" class="ghost">+ Rendez-vous</button>
-            <button id="todayQuote" type="button" class="ghost">+ Devis</button>
-          </div>
-          <button id="todayQuotes" type="button" class="today-notice" hidden>
-            <span id="todayQuotesText"></span><span aria-hidden="true">›</span>
-          </button>
-          <section id="todayRequests" class="desk-block" hidden>
-            <h3>À confirmer</h3><div id="todayRequestList" class="list"></div>
-          </section>
-          <section class="desk-block">
-            <h3 id="todayTitle">Rendez-vous</h3><div id="todayList" class="list"></div>
-          </section>
-        </div>
-      </section>
+        <button id="servicesWalkIn" type="button" class="services-walk-in" hidden>
+          <span class="services-walk-icon" aria-hidden="true">＋</span>
+          <span><strong>Client sans rendez-vous</strong><small>Choisir le service et encaisser</small></span>
+        </button>
+        <button id="statAppointmentsCard" type="button" class="card home-stat home-stat-clickable" hidden>
+          <span>Rendez-vous</span><strong id="statAppointments">—</strong><small id="statAppointmentsInfo">Aujourd’hui ›</small>
+        </button>
+        <button id="statQuotesCard" type="button" class="card home-stat home-stat-clickable" hidden>
+          <span>Devis à traiter</span><strong id="statQuotes">—</strong><small id="statQuotesInfo">Voir les devis ›</small>
+        </button>
+        <section id="servicesDay" class="home-section" hidden>
+          <div class="home-section-heading"><h2>Rendez-vous du jour</h2><button id="servicesAgenda" type="button" class="text-action">Agenda</button></div>
+          <p id="servicesStatus" class="muted desk-status" role="status" aria-live="polite"></p>
+          <div id="servicesList" class="list"></div>
+        </section>
+        <button id="quickAppointment" type="button" class="home-action" hidden>
+          <span class="home-action-icon">📅</span><span>Nouveau rendez-vous</span>
+        </button>
+        <button id="quickQuote" type="button" class="home-action" hidden>
+          <span class="home-action-icon">📝</span><span>Nouveau devis</span>
+        </button>
+      </div>
 
       <section id="dashboard" class="panel active home-panel">
         <article class="home-hero">
@@ -519,15 +512,6 @@
             </span>
             <span aria-hidden="true">›</span>
           </a>
-
-          <button id="moreMonth" type="button" class="more-menu-item" hidden>
-            <span class="more-menu-icon" aria-hidden="true">📊</span>
-            <span>
-              <strong>Mon activité du mois</strong>
-              <small>Ventes, dettes et stock à surveiller</small>
-            </span>
-            <span aria-hidden="true">›</span>
-          </button>
 
           <button id="moreAgenda" data-open-tab="agenda" type="button" class="more-menu-item" hidden>
             <span class="more-menu-icon" aria-hidden="true">📅</span>
@@ -2279,7 +2263,7 @@
   <script src="/auth/services.js?v=2-services-20261231" defer></script>
   <script src="/auth/agenda.js?v=2-services-20261231" defer></script>
   <script src="/auth/quotes.js?v=1-metiers-20261231" defer></script>
-  <script src="/auth/metiers.js?v=1-services-20261231" defer></script>
+  <script src="/auth/metiers.js?v=2-services-20261231" defer></script>
   <script src="/auth/online-shop.js?v=1-boutique-20261230" defer></script>
 
 

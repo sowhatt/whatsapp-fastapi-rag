@@ -1,8 +1,8 @@
-const CACHE = 'whatzabi-pwa-v133-services-20261231';
+const CACHE = 'whatzabi-pwa-v134-services-20261231';
 const ASSETS = [
   '/auth/express-sale.css?v=7-categories-20261208',
   '/auth/app',
-  '/auth/styles.css?v=72-services-20261231',
+  '/auth/styles.css?v=73-services-20261231',
   '/auth/offline-start.js?v=1-horsligne-20261229',
   '/auth/retail.js?v=1-detail-20261229',
   '/auth/app.js?v=89-metiers-20261231',
@@ -30,13 +30,13 @@ const ASSETS = [
   '/auth/services.js?v=2-services-20261231',
   '/auth/agenda.js?v=2-services-20261231',
   '/auth/quotes.js?v=1-metiers-20261231',
-  '/auth/metiers.js?v=1-services-20261231',
+  '/auth/metiers.js?v=2-services-20261231',
   '/auth/online-shop.js?v=1-boutique-20261230',
   '/auth/manifest.webmanifest',
   '/auth/icon.svg',
   // Whatzabi Services : même application, autre accueil et autres couleurs.
   '/auth/metiers',
-  '/auth/styles.css?v=72-services-20261231&app=metiers',
+  '/auth/styles.css?v=73-services-20261231&app=metiers',
   '/auth/express-sale.css?v=7-categories-20261208&app=metiers',
   '/auth/metiers.webmanifest',
   '/auth/metiers-icon.svg',
