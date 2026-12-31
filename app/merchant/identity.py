@@ -108,6 +108,8 @@ async def authorized_identity(
             fields = {"keep"}
         elif path.startswith("/merchant-api/media"):
             fields = {"kind", "product_id", "data"}
+        elif path.startswith("/merchant-api/gallery") and request.method in {"POST", "PUT"} and not path.endswith("/first"):
+            fields = {"title", "video_url", "product_id", "photo", "remove_photo"}
         elif path == "/merchant-api/store":
             fields = {"display_name", "description", "primary_color", "contact_whatsapp", "address", "city"}
         elif path.startswith("/merchant-api/catalog/") and not path.endswith("/publish-all"):

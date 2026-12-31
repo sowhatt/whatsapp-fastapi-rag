@@ -17,6 +17,19 @@ TRADES = {
 _DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
+# Ce que le métier montre : titre de la galerie, et le mot pour un seul.
+_SHOWCASE = {"hairdressing": ("Nos modèles", "modèle"), "tailoring": ("Nos modèles", "modèle")}
+
+
+def showcase(store: dict[str, Any]) -> tuple[str, str]:
+    return _SHOWCASE.get((store.get("service") or {}).get("trade"), ("Nos réalisations", "réalisation"))
+
+
+def model_alt(store: dict[str, Any], model: dict[str, Any]) -> str:
+    where = ", ".join(x for x in (_clean(store.get("display_name")), _clean(store.get("city"))) if x)
+    return f"{_clean(model['title'])} – {where}" if where else _clean(model["title"])
+
+
 def activity(store: dict[str, Any]) -> str:
     service = store.get("service")
     return TRADES[service["trade"]][1] if service else ""
@@ -235,9 +248,10 @@ def store_json_ld(store: dict[str, Any], *, url: str, base_url: str, description
     data = {"@context": "https://schema.org", **_place(store, url), "description": description}
     if store.get("service"):
         data.update(_service_offers(store, products, url))
-    image = _absolute(store.get("banner_url") or store.get("logo_url"), base_url)
-    if image:
-        data["image"] = image
+    models = [m["image_url"] for m in (store.get("service") or {}).get("models") or [] if m["image_url"]]
+    images = [url for url in (_absolute(x, base_url) for x in (store.get("banner_url") or store.get("logo_url"), *models[:6])) if url]
+    if images:
+        data["image"] = images if len(images) > 1 else images[0]
     return data
 
 

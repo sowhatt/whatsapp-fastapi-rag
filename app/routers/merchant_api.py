@@ -9,14 +9,15 @@ from sqlalchemy import String, and_, cast, exists, or_
 
 from app.merchant.identity import MerchantContext, expected_origin, is_secure, merchant_context
 from app.merchant.session_service import COOKIE_NAME, extend_session
-from app.merchant.verticals import configuration
+from app.merchant.verticals import SHOWCASE, configuration
 from app.domains.online.internal.order_service import get_order, list_orders, order_summary, revalidate_order_reservations, update_order_status
+from app.domains.core.public.service_desk import merchant_trade
 from app.domains.online.foundation.theme import store_theme
 from app.domains.online.internal.customer_service import get_customer, list_customers
 from app.domains.online.internal.payment_service import update_payment_status
 from app.domains.online.internal.order_models import OnlineOrder
 from app.domains.online.internal.catalog_service import publish_product, unpublish_product
-from app.domains.online.internal import media_service, media_storage, photo_cutout
+from app.domains.online.internal import gallery, media_service, media_storage, photo_cutout
 from app.domains.online.internal.store_settings import store_profile_view, update_store_profile
 from app.domains.online.internal.stock_settings import (
     _UNSET, read_stock_settings, update_product_stock_settings,
@@ -136,7 +137,7 @@ def bootstrap(request: Request, response: Response, ctx: MerchantContext = Depen
                             secure=is_secure(request), samesite="lax", path="/")
         # Le commit de la prolongation a clos la transaction : on rétablit l'isolation du commerçant.
         apply_rls_context(ctx.db, merchant_id=ctx.identity.merchant_id)
-    config = configuration(ctx.store)
+    config = configuration(ctx.store, merchant_trade(merchant_id=ctx.identity.merchant_id, db=ctx.db))
     name = ctx.store.display_name
     logo = ctx.store.logo_url or ""
     return {"merchant": {"display_name": name, "logo_url": logo if logo.startswith("/shop/media/") else None,
@@ -175,6 +176,10 @@ def setup_steps(ctx) -> list[dict]:
              ("Indiquer votre adresse", bool(ctx.store.address or ctx.store.city), "/merchant/module/profile")]
     if media_storage.get_storage() is not None:
         steps.insert(1, ("Ajouter des photos à vos produits", bool(online & set(images)), "/merchant/catalog?filtre=sans-photo"))
+        trade = merchant_trade(merchant_id=ctx.identity.merchant_id, db=ctx.db)
+        if trade:
+            steps.insert(2, (f"Montrer vos {SHOWCASE[trade][0].lower()} en photo ou en vidéo",
+                             gallery.count_items(merchant_id=ctx.identity.merchant_id, db=ctx.db) > 0, "/merchant/module/gallery"))
     if all(done for _, done, _ in steps):
         return []
     return [{"label": label, "done": done, "href": href} for label, done, href in steps]
@@ -308,6 +313,62 @@ def remove_media(payload: MediaPayload, ctx: MerchantContext = Depends(merchant_
         ctx.db.rollback()
         raise HTTPException(400, str(exc)) from None
     return {"ok": True}
+
+
+class GalleryPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(max_length=200)
+    video_url: str | None = Field(default=None, max_length=1000)
+    product_id: int | None = Field(default=None, ge=1)
+    photo: str | None = Field(default=None, max_length=2_100_000)
+    remove_photo: bool = False
+
+
+def gallery_view(ctx):
+    merchant_id = ctx.identity.merchant_id
+    trade = merchant_trade(merchant_id=merchant_id, db=ctx.db)
+    if trade is None:
+        raise HTTPException(403, "Module non activé.")
+    require_module(ctx, "catalog")
+    menu, word = SHOWCASE[trade]
+    return {"items": gallery.list_items(merchant_id=merchant_id, db=ctx.db), "services": gallery.service_choices(merchant_id=merchant_id, db=ctx.db),
+            "media_enabled": gallery.media_enabled(), "max": gallery.MAX_ITEMS, "word": word, "plural": menu.lower(), "trade": trade}
+
+
+def _gallery_change(ctx, task):
+    gallery_view(ctx)  # refuse avant toute écriture un commerce sans ce module
+    try:
+        task()
+    except (LookupError, ValueError) as exc:  # inclut MediaUnavailable
+        ctx.db.rollback()
+        raise HTTPException(404 if isinstance(exc, LookupError) else 400, str(exc)) from None
+    apply_rls_context(ctx.db, merchant_id=ctx.identity.merchant_id)
+    return gallery_view(ctx)
+
+
+@router.get("/gallery")
+def read_gallery(ctx: MerchantContext = Depends(merchant_context)):
+    return gallery_view(ctx)
+
+
+@router.post("/gallery")
+def add_gallery_item(payload: GalleryPayload, ctx: MerchantContext = Depends(merchant_context)):
+    return _gallery_change(ctx, lambda: gallery.save_item(store=ctx.store, db=ctx.db, **payload.model_dump()))
+
+
+@router.put("/gallery/{item_id}")
+def change_gallery_item(item_id: int, payload: GalleryPayload, ctx: MerchantContext = Depends(merchant_context)):
+    return _gallery_change(ctx, lambda: gallery.save_item(store=ctx.store, db=ctx.db, item_id=item_id, **payload.model_dump()))
+
+
+@router.delete("/gallery/{item_id}")
+def delete_gallery_item(item_id: int, ctx: MerchantContext = Depends(merchant_context)):
+    return _gallery_change(ctx, lambda: gallery.delete_item(store=ctx.store, item_id=item_id, db=ctx.db))
+
+
+@router.post("/gallery/{item_id}/first")
+def put_gallery_item_first(item_id: int, ctx: MerchantContext = Depends(merchant_context)):
+    return _gallery_change(ctx, lambda: gallery.put_first(store=ctx.store, item_id=item_id, db=ctx.db))
 
 
 class CutoutPayload(BaseModel):

@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.domains.core.public import service_desk as desk
+from app.domains.online.internal import gallery
 from app.domains.online.internal.catalog_models import OnlineProductPublication
 from app.domains.online.internal.stock_policy import resolve_stock_policy
 from app.domains.online.internal.store_service import get_public_store
@@ -108,6 +109,7 @@ def store_service(*, merchant_id: int, db: Session) -> dict[str, Any] | None:
     # Sans horaires enregistrés, l'agenda en suppose : on ne les publie pas comme s'ils étaient ceux du commerçant.
     hours = desk.saved_hours(shop_id=shop_id, db=db) if ready else None
     return {"trade": trade, "places": config_for(trade)["places"], "hours": hours, "hours_text": hours_text(hours) if hours else "",
+            "models": gallery.list_items(merchant_id=merchant_id, db=db),
             "booking": bool(ready and desk.agenda_settings(shop_id=shop_id, db=db)["online_booking"])}
 
 
@@ -166,6 +168,15 @@ def _text(value: Any, limit: int) -> str | None:
     return " ".join(str(value or "").split())[:limit] or None
 
 
+def _with_model(model: str | None, notes: str | None) -> str | None:
+    """Le modèle choisi sur la page passe en tête de la note que lit le commerçant dans le Shop."""
+    return " ".join(x for x in (f"Modèle choisi : « {model} »." if model else None, _text(notes, 500)) if x)[:500] or None
+
+
+def _model_words(model: str | None) -> str:
+    return f", modèle « {model} »" if model else ""
+
+
 def _person(store, name: str, phone: str) -> tuple[str, str]:
     clean = _text(name, 100)
     if not clean:
@@ -205,7 +216,7 @@ def _refuse_flood(db: Session, rows, shop_id: int) -> None:
 
 def request_appointment(*, slug: str, product_id: int, starts_at: datetime, customer_name: str, customer_phone: str,
                         db: Session, place: str | None = None, address: str | None = None,
-                        notes: str | None = None) -> dict[str, Any] | None:
+                        notes: str | None = None, model_id: int | None = None) -> dict[str, Any] | None:
     loaded = _load(slug, product_id, db)
     if loaded is None:
         return None
@@ -218,6 +229,8 @@ def request_appointment(*, slug: str, product_id: int, starts_at: datetime, cust
     address = _text(address, 255) if where == "home" else None
     if where == "home" and not address:
         raise ValueError("Écrivez l’adresse où venir.")
+    model = gallery.title_of(merchant_id=store.merchant_id, item_id=model_id, db=db)
+    notes = _with_model(model, notes)
     kind, minutes = first_appointment(info)
     starts_at = starts_at.replace(tzinfo=None, second=0, microsecond=0)
 
@@ -229,9 +242,9 @@ def request_appointment(*, slug: str, product_id: int, starts_at: datetime, cust
         c.status == "requested", c.starts_at >= now)).all()
     result = {
         "kind": kind, "service": product.name, "starts_at": starts_at.isoformat(timespec="minutes"),
-        "when": f"{day_label(starts_at.date())} à {starts_at:%H:%M}",
+        "when": f"{day_label(starts_at.date())} à {starts_at:%H:%M}", "model": model,
         "merchant_whatsapp_url": _chat(store, f"Bonjour, j’ai demandé un rendez-vous pour « {product.name} » "
-                                       f"le {day_label(starts_at.date())} à {starts_at:%H:%M}, au nom de {name}."),
+                                       f"le {day_label(starts_at.date())} à {starts_at:%H:%M}{_model_words(model)}, au nom de {name}."),
     }
     if any(row[0] == product_id and row[1] == starts_at for row in waiting):
         return result  # même demande renvoyée après une coupure du réseau
@@ -249,26 +262,28 @@ def request_appointment(*, slug: str, product_id: int, starts_at: datetime, cust
         notes=_text(notes, 500), status="requested", source="online", created_at=datetime.utcnow(),
     ).returning(c.id)).scalar_one()
     _tell_merchant(db, store, aggregate="appointment", row_id=row_id, title="Demande de rendez-vous",
-                   message=f"{name} demande « {product.name} » le {result['when']}. "
+                   message=f"{name} demande « {product.name} » le {result['when']}{_model_words(model)}. "
                            "À confirmer dans Whatzabi Shop : Plus, puis Agenda.")
     db.commit()
     return result
 
 
 def request_quote(*, slug: str, product_id: int, customer_name: str, customer_phone: str, details: dict[str, Any],
-                  db: Session, notes: str | None = None) -> dict[str, Any] | None:
+                  db: Session, notes: str | None = None, model_id: int | None = None) -> dict[str, Any] | None:
     loaded = _load(slug, product_id, db)
     if loaded is None:
         return None
     store, product, info, shop_id = loaded
     name, phone = _person(store, customer_name, customer_phone)
     fields = [f for f in config_for(info.trade)["quote_fields"] if f.get("online")]
-    details, notes = clean_details(details, fields), _text(notes, 500)
+    details = clean_details(details, fields)
+    model = gallery.title_of(merchant_id=store.merchant_id, item_id=model_id, db=db)
+    notes = _with_model(model, notes)
     if not details and not notes:
         raise ValueError("Décrivez en quelques mots ce que vous voulez.")
     notes = f"Demande en ligne : {product.name}." + (f" {notes}" if notes else "")
-    result = {"service": product.name, "merchant_whatsapp_url": _chat(
-        store, f"Bonjour, j’ai demandé un devis pour « {product.name} » au nom de {name}.")}
+    result = {"service": product.name, "model": model, "merchant_whatsapp_url": _chat(
+        store, f"Bonjour, j’ai demandé un devis pour « {product.name} »{_model_words(model)}, au nom de {name}.")}
 
     c = desk.quotes.c
     for attempt in range(3):
@@ -294,7 +309,7 @@ def request_quote(*, slug: str, product_id: int, customer_name: str, customer_ph
             if attempt == 2:
                 raise
     _tell_merchant(db, store, aggregate="quote", row_id=row_id, title="Demande de devis",
-                   message=f"{name} demande un devis pour « {product.name} ». "
+                   message=f"{name} demande un devis pour « {product.name} »{_model_words(model)}. "
                            "À préparer dans Whatzabi Shop : Plus, puis Devis.")
     db.commit()
     return result

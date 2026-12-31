@@ -10,6 +10,7 @@ import {notifications} from './views/notifications.js';
 import {catalogView} from './views/catalog.js';
 import {stockView} from './views/stock.js';
 import {shopSettingsView} from './views/shop-settings.js';
+import {galleryView} from './views/gallery.js';
 import {moduleView} from './views/module-placeholder.js';
 let revision = 0;
 let updateReady = false;
@@ -46,6 +47,7 @@ async function render() {
       const client = Number(new URLSearchParams(location.search).get('client')) || null;
       view = client ? customerView(await api(`/customers?client=${client}`)) : customersView(await api('/customers'));
     } else if (module?.enabled && module.key === 'notifications') view = notifications(await api('/notifications'), render);
+    else if (module?.enabled && module.key === 'gallery') view = galleryView(await api('/gallery'));
     else if (module?.enabled && module.key === 'profile') view = shopSettingsView(await api('/store'));
     else view = moduleView(module, bootstrap);
     if (current !== revision) return;

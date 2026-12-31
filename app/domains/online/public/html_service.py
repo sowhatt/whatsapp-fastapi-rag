@@ -5,6 +5,7 @@ from html import escape
 from typing import Any
 from urllib.parse import quote_plus
 
+from app.domains.online.public.seo_content import model_alt, showcase
 from app.domains.online.public.service_assets import SERVICE_VERSION
 from app.domains.online.public.service_requests import duration_label
 
@@ -85,6 +86,51 @@ def agenda_block(store: dict[str, Any], products: list[dict[str, Any]], price) -
     first = offers[0]
     return (f'<div id="prestation" class="home-agenda" data-home="1" data-product-id="{int(first["id"])}" data-place="{first["service"]["place"]}">'
             f'{form}</div>')
+
+
+def models_block(store: dict[str, Any], products: list[dict[str, Any]], chat_url, *, booking: bool, product: dict[str, Any] | None = None) -> str:
+    """Photos et vidéos du commerçant. « Je veux ce modèle » mène à l'agenda, au devis, ou à WhatsApp à défaut.
+
+    `booking` : l'agenda est sur cette page. `product` : page d'une prestation, seuls ses modèles y sont.
+    """
+    models = (store.get("service") or {}).get("models") or []
+    if product:
+        models = [m for m in models if m["product_id"] == product["id"]]
+    if not models:
+        return ""
+    title, word = showcase(store)
+    want = "Je veux ce modèle" if word == "modèle" else "Je veux la même chose"
+    services = {p["id"]: p for p in products if p.get("service")}
+    cards = []
+    for m in models:
+        name, linked = _e(m["title"]), services.get(m["product_id"])
+        quote_first = linked and linked["service"]["price_from"]
+        attrs = f'data-model="{int(m["id"])}" data-title="{name}"'
+        if product:
+            s = product["service"]
+            panel = "devis" if s["quote"] and (s["price_from"] or not s["booking"]) else "rdv" if s["booking"] else ""
+            target = f'href="#{panel}" {attrs} data-panel="{panel}"' if panel else ""
+        elif linked and (quote_first or not booking) and linked.get("seo_slug"):
+            target = f'href="/shop/{_e(store["slug"])}/p/{_e(linked["seo_slug"])}?modele={int(m["id"])}"'
+        elif booking:
+            target = f'href="#prestation" {attrs}' + (f' data-product="{int(linked["id"])}"' if linked else "")
+        else:
+            target = ""
+        if not target:
+            chat = chat_url(f'Bonjour, je voudrais ce modèle : « {m["title"]} ».' if word == "modèle" else f'Bonjour, je voudrais la même chose que « {m["title"]} ».')
+            target = f'href="{_e(chat)}" rel="noopener" target="_blank"' if chat else ""
+        video = f'href="{_e(m["video_url"])}" rel="noopener nofollow" target="_blank"' if m["video_url"] else ""
+        if m["image_url"]:
+            shot = (f'<a class="model-shot" href="{_e(m["image_url"])}" data-zoom aria-label="Agrandir la photo : {name}">'
+                    f'<img src="{_e(m["image_url"])}" alt="{_e(model_alt(store, m))}" loading="lazy"></a>')
+        else:
+            shot = f'<a class="model-shot video-only" {video} aria-label="Voir la vidéo sur {m["platform"]} : {name}"><span aria-hidden="true">▶</span></a>'
+        cards.append(f'<li>{shot}<h3>{name}</h3>'
+                     + (f'<p class="hint">{_e(linked["name"])}</p>' if linked and not product else "")
+                     + (f'<a class="model-video" {video}>Voir la vidéo sur {m["platform"]}</a>' if video else "")
+                     + (f'<a class="service-link" {target} aria-label="{want} : {name}">{want}</a>' if target else "") + "</li>")
+    return (f'<section class="models" id="modeles"><h2>{title}</h2>'
+            f'<ul class="model-strip" tabindex="0" aria-label="{title}">{"".join(cards)}</ul></section>')
 
 
 def practical_block(store: dict[str, Any], where: str) -> str:

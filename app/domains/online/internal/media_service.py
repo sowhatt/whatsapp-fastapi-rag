@@ -60,6 +60,27 @@ def _key_of(url: str | None) -> str | None:
     return None
 
 
+def put_photo(data: str) -> str:
+    """Contrôle et range une photo ; renvoie son adresse publique."""
+    storage = media_storage.get_storage()
+    if storage is None:
+        raise MediaUnavailable("Les photos ne sont pas encore activées sur votre boutique.")
+    blob = _decode(data)
+    ext, content_type = _sniff(blob)
+    key = f"{uuid4().hex}.{ext}"
+    try:
+        storage.put(key, blob, content_type)
+    except media_storage.StorageError as exc:
+        raise MediaUnavailable(str(exc)) from None
+    return f"{URL_PREFIX}{key}"
+
+
+def forget_photo(url: str | None) -> None:
+    storage, key = media_storage.get_storage(), _key_of(url)
+    if storage and key:
+        storage.delete(key)
+
+
 def save_image(*, store: OnlineStore, kind: str, data: str, product_id: int | None, db: Session) -> dict:
     if kind not in KINDS:
         raise ValueError("Type de photo inconnu.")
@@ -70,14 +91,8 @@ def save_image(*, store: OnlineStore, kind: str, data: str, product_id: int | No
         if type(product_id) is not int or db.query(Product.id).filter(
                 Product.id == product_id, Product.merchant_id == store.merchant_id).first() is None:
             raise ValueError("Produit introuvable.")
-    blob = _decode(data)
-    ext, content_type = _sniff(blob)
-    key = f"{uuid4().hex}.{ext}"
-    url = f"{URL_PREFIX}{key}"
-    try:
-        storage.put(key, blob, content_type)
-    except media_storage.StorageError as exc:
-        raise MediaUnavailable(str(exc)) from None
+    url = put_photo(data)
+    key = _key_of(url)
     old_keys: list[str] = []
     try:
         if kind == "product":

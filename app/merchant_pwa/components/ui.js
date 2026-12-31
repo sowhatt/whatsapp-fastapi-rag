@@ -19,6 +19,7 @@ const paths = {
   customers: 'M5 8a4 4 0 1 0 8 0 4 4 0 0 0-8 0 M2 21a7 7 0 0 1 14 0 M16 4.500a4 4 0 0 1 0 7 M18 14.500a7 7 0 0 1 4 6.5',
   settings: 'M4 7h9 M17 7h3 M13 7a2 2 0 1 0 4 0 2 2 0 0 0-4 0 M4 17h3 M11 17h9 M7 17a2 2 0 1 0 4 0 2 2 0 0 0-4 0',
   catalog: 'M4 4h7v7H4z M14 4h6v7h-6z M4 14h7v6H4z M14 14h6v6h-6z',
+  gallery: 'M4 5h16v14H4z M4 16l5-5 4 4 2-2 5 5 M15.500 8.500h.01',
   kitchen: 'M4 3v6c0 4 6 4 6 0V3 M7 3v18 M18 3v18 M18 3c-5 2-5 9 0 9',
 };
 export function icon(key) {

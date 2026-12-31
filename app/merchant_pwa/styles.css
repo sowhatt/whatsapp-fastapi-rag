@@ -906,3 +906,85 @@ a.stat:hover { border-color:var(--brand); }
 @media(min-width:1400px) { .stats { grid-template-columns:repeat(4,minmax(0,1fr)); } }
 .form-error:empty, .form-ok:empty, .feedback:empty { display:none; }
 .order-detail .panel .contact-row > * { margin:0; }
+
+/* --- Modèles d'un métier de service --- */
+.model-grid {
+  list-style:none;
+  margin:14px 0;
+  padding:0;
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(155px,1fr));
+  gap:14px;
+}
+.model-grid li {
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  padding:10px;
+  background:#fff;
+  border:1px solid var(--line);
+  border-radius:14px;
+}
+.model-grid strong {
+  overflow-wrap:anywhere;
+}
+.model-shot {
+  position:relative;
+  aspect-ratio:4/5;
+  border-radius:10px;
+  overflow:hidden;
+  background:var(--tint);
+  color:var(--brand);
+  display:grid;
+  place-items:center;
+  text-align:center;
+  font-weight:650;
+}
+.model-shot img {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+}
+.model-tag {
+  position:absolute;
+  left:8px;
+  bottom:8px;
+  padding:4px 9px;
+  border-radius:7px;
+  background:rgba(20,17,14,.82);
+  color:#fff;
+  font-size:12px;
+}
+.model-actions {
+  display:grid;
+  gap:6px;
+  margin-top:auto;
+  padding-top:6px;
+}
+.model-preview {
+  display:block;
+  width:auto;
+  max-width:100%;
+  max-height:280px;
+  align-self:flex-start;
+  border-radius:12px;
+}
+.model-rights {
+  margin:0 0 16px;
+  padding:12px 14px;
+  border-radius:10px;
+  background:var(--tint);
+  font-size:14px;
+}
+.shop-form select {
+  font:inherit;
+  min-height:44px;
+  padding:10px 12px;
+  border:1px solid #8d857b;
+  border-radius:10px;
+  width:100%;
+  background:#fff;
+  color:inherit;
+}

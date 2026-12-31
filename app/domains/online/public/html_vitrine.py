@@ -13,7 +13,7 @@ from app.domains.online.internal.store_service import normalize_store_slug
 from app.domains.online.public import seo_content, seo_rollout
 from app.domains.online.public.demo_credits import CREDITS, LICENSE
 from app.domains.online.public.html_service import (
-    SERVICE_HEAD, SERVICE_SCRIPT, agenda_block, all_services, card_action, practical_block, service_block, shown_price,
+    SERVICE_HEAD, SERVICE_SCRIPT, agenda_block, all_services, card_action, models_block, practical_block, service_block, shown_price,
 )
 from app.domains.online.public.html_storefront import (
     _CART_BAR, ASSET_VERSION, _availability_state, _badge, _head, _theme_style, _whatsapp_url,
@@ -174,6 +174,7 @@ def render_vitrine(*, store: dict[str, Any], products: list[dict[str, Any]], cat
         if place:
             intro += f'<p class="place">{_e(place)}</p>'
     agenda = agenda_block(store, products, lambda p: _price(p, store)) if not query and not category else ""
+    models = models_block(store, products, lambda text: _chat_url(store, text), booking=bool(agenda)) if not query and not category else ""
     if query:
         front = f'<h1>{_e(count)} pour « {_e(query)} »</h1>'
     else:
@@ -185,11 +186,12 @@ def render_vitrine(*, store: dict[str, Any], products: list[dict[str, Any]], cat
         front = f'<section class="front{"" if photos else " no-photo"}"><div class="front-text">{intro}<div class="actions">{actions}</div></div>{photos}</section>'
     empty = "Aucun produit ne correspond. Essayez un autre mot." if query else "Aucun produit publié pour le moment."
     grid = "".join(_card(store, p) for p in products) or f'<p class="catalog-empty">{empty}</p>'
-    main = (front + agenda + _shelf(store, categories, category, products)
+    main = (front + models + agenda + _shelf(store, categories, category, products)
             + f'<section id="produits" class="catalog-grid" aria-label="Produits">{grid}</section>'
             + '<p id="aucun" class="catalog-empty" hidden>Aucun produit disponible en ce moment dans cette sélection.</p>'
             + (practical_block(store, _where(store)) if not query else ""))
     image = store.get("banner_url") or next((p["image_url"] for p in products if p.get("image_url")), None)
+    image = image or next((m["image_url"] for m in (store.get("service") or {}).get("models") or [] if m["image_url"]), None)
     head = _head(title, description, url, seo_content._absolute(image, base_url), json_ld, _theme_style(store))
     return _document(store=store, head=head, main=main, chat=chat, query=query or "", products=products)
 
@@ -238,11 +240,12 @@ def render_vitrine_product(*, store: dict[str, Any], product: dict[str, Any], ot
     buying = service_block(product) if service else f'''<div class="pick"><label for="quantite">Quantité</label><div><button type="button" data-step="-1" aria-label="Une unité de moins">−</button><input id="quantite" type="number" inputmode="numeric" min="1" max="999" value="1"><button type="button" data-step="1" aria-label="Une unité de plus">+</button></div></div>
 <button class="add-to-cart primary-action" data-product-id="{product_id}" data-quantity-from="quantite" data-open-cart="1" {disabled}>Acheter maintenant</button>
 <button class="add-to-cart second-action" data-product-id="{product_id}" data-quantity-from="quantite" {disabled}>Ajouter au panier</button>'''
+    models = models_block(store, [product], lambda text: _chat_url(store, text), booking=False, product=product) if service else ""
     main = f'''<nav class="trail" aria-label="Fil d'Ariane">{trail}<span aria-current="page">{_e(product["name"])}</span></nav>
 <div class="product">{_gallery(store, product)}
 <div class="buy"><h1>{_e(product["name"])}</h1><p class="price">{_e(_price(product, store))}</p>{unit}{"" if service else _badge(product)}{low}{text}
 {buying}
-<dl class="facts">{facts}</dl><div class="links">{links}</div></div></div>{more}'''
+<dl class="facts">{facts}</dl><div class="links">{links}</div></div></div>{models}{more}'''
     json_ld = seo_content.product_json_ld(store, product, url=url, store_url=store_url, base_url=base_url)
     head = _head(seo_content.product_title(store, product), seo_content.product_description(store, product), url,
                  seo_content._absolute(product.get("image_url"), base_url), json_ld, _theme_style(store))

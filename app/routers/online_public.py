@@ -113,6 +113,7 @@ class AppointmentPayload(BaseModel):
     place: str | None = Field(default=None, max_length=10)
     address: str | None = Field(default=None, max_length=255)
     notes: str | None = Field(default=None, max_length=500)
+    model_id: int | None = Field(default=None, ge=1)
 
 
 class QuotePayload(BaseModel):
@@ -120,6 +121,7 @@ class QuotePayload(BaseModel):
     customer_phone: str = Field(min_length=1, max_length=30)
     details: dict[str, str | int | float | None] = Field(default_factory=dict, max_length=20)
     notes: str | None = Field(default=None, max_length=500)
+    model_id: int | None = Field(default=None, ge=1)
 
 
 @router.get("/{slug}/services/{product_id}/slots")
