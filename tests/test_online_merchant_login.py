@@ -213,3 +213,14 @@ def _open_at(client, row, origin):
                            headers={"content-type": "application/x-www-form-urlencoded", "origin": origin, "host": urlsplit(origin).netloc})
     assert response.status_code == 303, response.text
     return response.cookies.get("wz_merchant") or response.headers["set-cookie"].split("wz_merchant=")[1].split(";")[0]
+
+
+@pytest.mark.parametrize("asked, target", [("12", "/merchant/catalog?product=12"), ("//evil.test", "/merchant"), ("1&x=2", "/merchant/catalog?product=1"), ("", "/merchant")])
+def test_le_lien_ouvre_la_fiche_demandee_et_rien_d_autre(env, asked, target):
+    db, client = env
+    row, _ = merchant(db)
+    token = _link(client, row.id)
+    assert ('name="produit"' in client.get("/merchant/connexion", params={"t": token, "produit": asked}).text) == (asked == "12")
+    response = client.post("/merchant/connexion", content=f"t={token}&produit={asked}",
+                           headers={"content-type": "application/x-www-form-urlencoded"}, follow_redirects=False)
+    assert response.headers["location"] == target

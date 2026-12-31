@@ -43,14 +43,21 @@ def _same_origin(request: Request) -> bool:
     return origin in {None, expected_origin(request)}
 
 
+def _product_id(value: str | None) -> int | None:
+    """Fiche à ouvrir juste après la connexion : un numéro, jamais une adresse."""
+    return int(value) if value and value.isascii() and value.isdigit() and len(value) <= 9 else None
+
+
 @router.get("/merchant/connexion", include_in_schema=False)
 def login_page(request: Request):
     # Aucune consommation ici : les aperçus de lien (WhatsApp) ouvrent la page sans l'épuiser.
     token = escape(request.query_params.get("t", "")[:200], quote=True)
     from_shop = request.query_params.get("depuis") == "shop"
+    product = _product_id(request.query_params.get("produit"))
+    asked = f'<input type="hidden" name="produit" value="{product}">' if product else ""
     return _page(
         '<h1>Ouvrir mon espace</h1><p>Appuyez sur le bouton pour accéder à votre boutique Whatzabi sur cet appareil.</p>'
-        f'<form method="post" action="/merchant/connexion"><input type="hidden" name="t" value="{token}">'
+        f'<form method="post" action="/merchant/connexion"><input type="hidden" name="t" value="{token}">{asked}'
         '<button type="submit">Ouvrir mon espace</button></form>'
         + (f"<script>{AUTO_SUBMIT}</script>" if from_shop else ""),
         headers=AUTO_HEADERS if from_shop else HEADERS,
@@ -67,7 +74,8 @@ async def login(request: Request, db: Session = Depends(get_db)):
     session_secret = redeem_login_link(secret=(form.get("t") or [""])[0], db=db)
     if session_secret is None:
         return _page('<h1>Lien indisponible</h1><p>Ce lien a expiré ou a déjà été utilisé. Revenez dans Whatzabi Shop et ouvrez de nouveau votre boutique, ou demandez un nouveau lien.</p>', 400)
-    response = RedirectResponse("/merchant", status_code=303, headers=HEADERS)
+    product = _product_id((form.get("produit") or [""])[0])
+    response = RedirectResponse(f"/merchant/catalog?product={product}" if product else "/merchant", status_code=303, headers=HEADERS)
     response.set_cookie(COOKIE_NAME, session_secret, max_age=int(SESSION_TTL.total_seconds()), httponly=True,
                         secure=is_secure(request), samesite="lax", path="/")
     return response

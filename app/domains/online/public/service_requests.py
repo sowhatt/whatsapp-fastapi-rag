@@ -108,7 +108,8 @@ def store_service(*, merchant_id: int, db: Session) -> dict[str, Any] | None:
     ready = shop_id is not None and desk.tables_ready(db)
     # Sans horaires enregistrés, l'agenda en suppose : on ne les publie pas comme s'ils étaient ceux du commerçant.
     hours = desk.saved_hours(shop_id=shop_id, db=db) if ready else None
-    return {"trade": trade, "places": config_for(trade)["places"], "hours": hours, "hours_text": hours_text(hours) if hours else "",
+    return {"trade": trade, "places": config_for(trade)["places"], "hours": hours,
+            "location": desk.public_location(shop_id=shop_id, db=db) if ready else None, "hours_text": hours_text(hours) if hours else "",
             "models": gallery.list_items(merchant_id=merchant_id, db=db),
             "booking": bool(ready and desk.agenda_settings(shop_id=shop_id, db=db)["online_booking"])}
 

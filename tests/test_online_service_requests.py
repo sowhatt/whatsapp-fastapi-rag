@@ -352,3 +352,16 @@ def test_ouvrir_sa_page_publie_les_prestations_d_un_metier_de_service(db, monkey
     published = [p for (p,) in db.query(OnlineProductPublication.product_id).filter_by(is_published=True)]
     assert published == ([product.id] if business == "hairdressing" else [])
     assert db.query(OnlineStore).one().address == ("Akpakpa, Cotonou" if business == "hairdressing" else None)
+
+
+def test_l_itineraire_n_apparait_que_si_le_commercant_le_montre(db, monkeypatch):
+    _, shop, _, store = salon(db)
+    db.execute(text("CREATE TABLE shop_locations (id INTEGER PRIMARY KEY, shop_id INTEGER, latitude REAL, longitude REAL, landmark TEXT, is_public BOOLEAN)"))
+    db.execute(text("INSERT INTO shop_locations VALUES (1, :s, 6.365432, 2.4183, 'Face à la <pharmacie>', 0)"), {"s": shop.id})
+    db.commit()
+    page = _page(db, monkeypatch, f"/shop/{store.slug}").text
+    assert "6.365432" not in page and "pharmacie" not in page
+    db.execute(text("UPDATE shop_locations SET is_public = 1")); db.commit()
+    page = _page(db, monkeypatch, f"/shop/{store.slug}").text
+    assert "destination=6.365432,2.418300" in page and "Itinéraire" in page and "Face à la &lt;pharmacie&gt;" in page
+    assert _json_ld(page)["geo"] == {"@type": "GeoCoordinates", "latitude": 6.365432, "longitude": 2.4183}

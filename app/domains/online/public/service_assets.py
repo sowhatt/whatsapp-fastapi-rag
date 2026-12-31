@@ -1,6 +1,6 @@
 """Formulaires « Réserver » et « Demander un devis » de la page d'une prestation (les deux présentations)."""
 
-SERVICE_VERSION = "20261231c"
+SERVICE_VERSION = "20261231d"
 
 SERVICE_CSS = r'''
 #prestation [hidden]{display:none!important}
@@ -32,7 +32,7 @@ SERVICE_CSS = r'''
 .model-video{display:inline-flex;align-items:center;min-height:44px;color:var(--brand);font-weight:650}.model-strip .service-link{margin-top:auto;padding:0 12px;text-align:center}
 .model-chosen{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 8px 8px 14px;border-radius:10px;background:var(--tint,#f1efec);font-weight:600}.service-form .model-chosen button{min-height:44px;border:0;background:none;color:var(--brand);font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}
 #photo-modele{border:0;padding:0;background:none;max-width:min(94vw,640px);max-height:92vh}#photo-modele::backdrop{background:rgba(15,12,10,.86)}#photo-modele img{display:block;max-width:100%;max-height:78vh;margin:auto;border-radius:12px}#photo-modele button{display:block;margin:14px auto 0;min-height:48px;padding:0 26px;border:0;border-radius:12px;background:#fff;color:#1d1a17;font:inherit;font-weight:700;cursor:pointer}
-.practical{margin-top:40px;max-width:720px}.practical h2{font-size:1.5rem;margin:0 0 4px}.practical .facts{margin-top:12px}.practical .facts a{color:var(--brand)}
+.practical a.way{display:flex;width:fit-content;align-items:center;min-height:48px;margin-top:8px;padding:0 20px;border-radius:12px;border:1.5px solid currentColor;font-weight:700;text-decoration:none}.practical{margin-top:40px;max-width:720px}.practical h2{font-size:1.5rem;margin:0 0 4px}.practical .facts{margin-top:12px}.practical .facts a{color:var(--brand)}
 .service-time{margin:0 0 8px;color:#5f5850;font-size:.94rem}
 '''
 

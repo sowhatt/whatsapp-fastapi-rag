@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Integer, String, column, inspect, select, table, text
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, Integer, String, column, inspect, select, table, text
 from sqlalchemy.orm import Session
 
 from app.models.merchant import Merchant
@@ -18,9 +18,9 @@ from app.services import agenda_slots
 from app.services.trades import trade_of
 
 _KINDS = {"starts_at": DateTime, "created_at": DateTime, "valid_until": Date, "details": JSON, "items": JSON,
-          "price_from": Boolean, "is_quote_line": Boolean, "online_booking": Boolean}
+          "price_from": Boolean, "is_quote_line": Boolean, "online_booking": Boolean, "is_public": Boolean, "latitude": Float, "longitude": Float}
 _TEXT = {"trade", "place", "open_days", "kind", "customer_name", "customer_phone", "address", "notes", "status",
-         "source", "business_timezone", "currency_code", "public_token"}
+         "source", "business_timezone", "currency_code", "public_token", "landmark"}
 
 
 def _table(name: str, columns: str):
@@ -29,6 +29,7 @@ def _table(name: str, columns: str):
 
 sheets = _table("service_sheets", "merchant_id product_id trade duration_minutes place price_from is_quote_line details")
 settings = _table("service_settings", "merchant_id shop_id open_days opens_at closes_at capacity online_booking")
+locations = _table("shop_locations", "shop_id latitude longitude landmark is_public")
 appointments = _table("appointments", "id merchant_id shop_id kind product_id customer_name customer_phone starts_at "
                       "duration_minutes place address notes status source created_at")
 quotes = _table("quotes", "id merchant_id shop_id number trade customer_name customer_phone details items total_amount "
@@ -86,6 +87,23 @@ def agenda_settings(*, shop_id: int, db: Session) -> dict:
     row = db.execute(select(c.open_days, c.opens_at, c.closes_at, c.capacity, c.online_booking)
                      .where(c.shop_id == shop_id)).first()
     return dict(row._mapping) if row else {**agenda_slots.DEFAULT_HOURS, "online_booking": True}
+
+
+def public_location(*, shop_id: int, db: Session) -> dict | None:
+    """Position et repère, seulement si le commerçant a choisi de les montrer. La table vient de la migration 023 du Shop."""
+    key = f"{db.get_bind().engine.url}#locations"
+    if key not in _ready:
+        if db.get_bind().dialect.name == "postgresql":
+            found = db.execute(text("SELECT has_table_privilege(to_regclass('shop_locations'), 'SELECT')")).scalar()
+        else:
+            found = inspect(db.connection()).has_table("shop_locations")
+        if not found:
+            return None
+        if db.get_bind().dialect.name == "postgresql":
+            _ready.add(key)
+    c = locations.c
+    row = db.execute(select(c.latitude, c.longitude, c.landmark).where(c.shop_id == shop_id, c.is_public.is_(True))).first()
+    return dict(row._mapping) if row else None
 
 
 def saved_hours(*, shop_id: int, db: Session) -> dict | None:

@@ -139,9 +139,15 @@ def practical_block(store: dict[str, Any], where: str) -> str:
     if not service:
         return ""
     rows = []
-    if where:
+    place = service.get("location") or {}
+    if place.get("latitude") is not None:
+        way = f'https://www.google.com/maps/dir/?api=1&amp;destination={place["latitude"]:.6f},{place["longitude"]:.6f}'
+        rows.append(("Adresse", "<br>".join(_e(x) for x in (where, place["landmark"]) if x)
+                     + f'<a class="way" href="{way}" rel="noopener" target="_blank">Itinéraire</a>'))
+    elif where or place.get("landmark"):
         there = quote_plus(f'{store.get("display_name") or ""} {where}'.strip())
-        rows.append(("Adresse", f'{_e(where)}<br><a href="https://www.google.com/maps/search/?api=1&amp;query={there}" rel="noopener" target="_blank">Voir sur la carte</a>'))
+        rows.append(("Adresse", "<br>".join([_e(x) for x in (where, place.get("landmark")) if x]
+                     + ([f'<a href="https://www.google.com/maps/search/?api=1&amp;query={there}" rel="noopener" target="_blank">Voir sur la carte</a>'] if where else []))))
     if service["hours_text"]:
         rows.append(("Horaires", _e(service["hours_text"])))
     if service["booking"]:

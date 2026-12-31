@@ -233,7 +233,11 @@ def _place(store: dict[str, Any], url: str) -> dict[str, Any]:
     if phone:
         data["telephone"] = phone
     try:
-        latitude, longitude = float(store["latitude"]), float(store["longitude"])
+        # La position prise sur place par le commerçant passe avant celle saisie dans l'espace en ligne.
+        spot = (store.get("service") or {}).get("location") or {}
+        if spot.get("latitude") is None:
+            spot = store
+        latitude, longitude = float(spot["latitude"]), float(spot["longitude"])
     except (KeyError, TypeError, ValueError):
         pass
     else:
