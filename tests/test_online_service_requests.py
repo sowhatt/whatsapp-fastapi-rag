@@ -234,3 +234,12 @@ def test_l_agenda_calcule_pareil_que_la_caisse():
     hours = dict(open_days="2", opens_at=540, closes_at=720, now=NOW)
     assert free_slots(day, 60, busy, capacity=1, **hours) == ["09:00", "11:00"]
     assert free_slots(day, 60, busy, capacity=2, **hours) == ["09:00", "09:30", "10:00", "10:30", "11:00"]
+
+
+def test_l_heure_est_celle_de_la_boutique(db, monkeypatch):
+    monkeypatch.undo()
+    _, shop, _, _ = salon(db)
+    db.execute(text("ALTER TABLE shops ADD COLUMN business_timezone TEXT"))
+    db.execute(text("UPDATE shops SET business_timezone='Africa/Porto-Novo'"))
+    late = desk.shop_now(shop_id=shop.id, db=db) - datetime.utcnow()
+    assert timedelta(minutes=59) < late <= timedelta(minutes=60)

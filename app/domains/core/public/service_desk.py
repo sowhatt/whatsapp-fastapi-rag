@@ -14,14 +14,13 @@ from sqlalchemy import JSON, Boolean, Date, DateTime, Integer, String, column, i
 from sqlalchemy.orm import Session
 
 from app.models.merchant import Merchant
-from app.models.shop import Shop
 from app.services import agenda_slots
 from app.services.trades import trade_of
 
 _KINDS = {"starts_at": DateTime, "created_at": DateTime, "valid_until": Date, "details": JSON, "items": JSON,
           "price_from": Boolean, "is_quote_line": Boolean, "online_booking": Boolean}
 _TEXT = {"trade", "place", "open_days", "kind", "customer_name", "customer_phone", "address", "notes", "status",
-         "source", "currency_code", "public_token"}
+         "source", "business_timezone", "currency_code", "public_token"}
 
 
 def _table(name: str, columns: str):
@@ -34,6 +33,8 @@ appointments = _table("appointments", "id merchant_id shop_id kind product_id cu
                       "duration_minutes place address notes status source created_at")
 quotes = _table("quotes", "id merchant_id shop_id number trade customer_name customer_phone details items total_amount "
                 "deposit_amount currency_code status notes source public_token created_at")
+
+_shops = _table("shops", "id business_timezone")  # colonne du Shop, absente du modèle d'Online
 
 _ready: set[str] = set()  # bases où les tables ont déjà été vues (elles ne sont jamais retirées à chaud)
 
@@ -89,7 +90,7 @@ def agenda_settings(*, shop_id: int, db: Session) -> dict:
 
 def shop_now(*, shop_id: int, db: Session) -> datetime:
     """L'heure qu'il est dans la boutique, sans fuseau : c'est ainsi que l'agenda enregistre ses rendez-vous."""
-    name = db.query(Shop.business_timezone).filter(Shop.id == shop_id).scalar()
+    name = db.execute(select(_shops.c.business_timezone).where(_shops.c.id == shop_id)).scalar()
     try:
         zone = ZoneInfo(name or "Africa/Porto-Novo")
     except Exception:  # noqa: BLE001 - fuseau mal saisi : la réservation reste possible
