@@ -4,6 +4,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.db.base import Base
+from app.domains.online.internal.catalog_models import OnlineProductPublication
 from app.domains.online.internal.catalog_service import publish_product
 from app.domains.online.internal.order_models import OnlineOrder
 from app.domains.online.internal.order_service import update_order_status
@@ -24,6 +25,7 @@ from app.models.shop_inventory import ShopInventory
 from app.models.shop_operation import ShopOperation
 from app.models.stock_movement import StockMovement
 from app.services.live_finance_service import live_financial_metrics
+from scripts.check_online_sales import unattached_sales
 
 
 @pytest.fixture()
@@ -184,3 +186,31 @@ def test_numerotation_par_commercant(db):
     _advance(db, m2, o2)
     numbers = {s.merchant_id: s.sale_number for s in db.query(Sale)}
     assert numbers == {m1.id: 1, m2.id: 1}
+
+
+@pytest.mark.parametrize("mode, daily", [("unlimited", None), ("daily", 5)])
+def test_une_vente_sans_stock_suivi_entre_dans_les_chiffres_de_la_boutique(db, mode, daily):
+    merchant, shop, product, order = _setup(db, f"bridge-{mode}", qty=2)
+    pub = db.query(OnlineProductPublication).filter_by(product_id=product.id).one()
+    pub.stock_mode, pub.daily_quantity = mode, daily
+    db.commit()
+    _advance(db, merchant, order)
+    _pay(db, merchant, order)
+
+    op = db.query(ShopOperation).filter_by(entity_type="sale").one()
+    assert (op.shop_id, op.entity_id) == (shop.id, db.query(Sale).one().id)
+    assert live_financial_metrics(db, merchant.id, shop.id)["sales_paid"] == 10000
+    db.expire_all()
+    assert db.query(ShopInventory).filter_by(shop_id=shop.id).one().stock == 10  # stock intact
+    assert unattached_sales(db) == []
+
+
+def test_sans_boutique_designee_la_vente_reste_signalee(db):
+    merchant, shop, product, order = _setup(db, "bridge-ambig", qty=2)
+    db.query(OnlineProductPublication).filter_by(product_id=product.id).one().stock_mode = "unlimited"
+    db.add(Shop(merchant_id=merchant.id, name="Seconde", code="B"))
+    db.commit()
+    _advance(db, merchant, order)
+
+    assert db.query(ShopOperation).filter_by(entity_type="sale").count() == 0
+    assert [o.id for o, _ in unattached_sales(db)] == [order.id]
