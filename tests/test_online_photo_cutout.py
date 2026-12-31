@@ -256,3 +256,23 @@ def test_lot_isole_entre_commercants(env):
     assert _open(client) == [] and _batch(client, ids).status_code == 400
     res = client.post("/merchant-api/photo-cutouts/decisions", json={"cutout_ids": [cutout], "keep": True}, headers=HEADERS).json()
     assert res["errors"] == 1 and res["images"] == {}
+
+
+def test_isolated_specks_are_removed_but_second_product_stays():
+    import io
+
+    from PIL import Image
+
+    from app.domains.online.internal import photo_cutout
+
+    def square(*boxes):
+        image = Image.new("RGBA", (800, 800), (0, 0, 0, 0))
+        for box in boxes:
+            image.paste((200, 0, 0, 255), box)
+        out = io.BytesIO()
+        image.save(out, "PNG")
+        return Image.open(io.BytesIO(photo_cutout._on_white_square(out.getvalue()))).convert("L").point(lambda v: 255 if v < 200 else 0).getbbox()
+
+    alone = square((100, 100, 300, 700))
+    assert square((100, 100, 300, 700), (600, 400, 606, 420)) == alone
+    assert square((100, 100, 300, 700), (500, 500, 600, 700)) != alone
