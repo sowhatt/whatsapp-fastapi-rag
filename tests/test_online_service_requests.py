@@ -293,7 +293,7 @@ def test_le_referencement_dit_le_metier_la_ville_les_horaires_et_les_prix(db, mo
     html, data = page.text, _json_ld(page.text)
     assert "noindex" in page.headers["x-robots-tag"]  # l'ouverture à Google se décide boutique par boutique
     assert "<title>Chez Awa : salon de coiffure à Cotonou</title>" in html
-    assert "Salon de coiffure à Cotonou, Akpakpa, près du marché. Tresses (15\u00a0000\u00a0FCFA)." in html
+    assert "Salon de coiffure à Cotonou, Akpakpa, près du marché. Rendez-vous en ligne. Tresses (15\u00a0000\u00a0FCFA)." in html
     assert "Mardi au samedi, 9 h à 18 h 30" in html and "Infos pratiques" in html and "google.com/maps" in html
     assert data["@type"] == "HairSalon" and data["address"]["addressLocality"] == "Cotonou"
     hours = data["openingHoursSpecification"][0]
@@ -308,6 +308,7 @@ def test_le_referencement_dit_le_metier_la_ville_les_horaires_et_les_prix(db, mo
 
 def test_un_prix_a_partir_de_est_un_minimum_pour_google(db, monkeypatch):
     _, _, _, store = salon(db, price_from=True)
+    assert "Tresses (dès 15" in _page(db, monkeypatch, f"/shop/{store.slug}").text
     offer = _json_ld(_page(db, monkeypatch, f"/shop/{store.slug}/p/tresses").text)["@graph"][0]["offers"]
     assert "price" not in offer and offer["priceSpecification"]["minPrice"] == "15000"
 

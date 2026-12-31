@@ -110,13 +110,13 @@ def _service_store_text(store: dict[str, Any], products: list[dict[str, Any]]) -
     place = _with_city(activity(store) or _clean(store.get("display_name")), _clean(store.get("city")))
     address = _clean(store.get("address"))
     parts = [_sentence(f"{place}, {address}" if address else place)]
+    if store["service"]["booking"]:
+        parts.append("Rendez-vous en ligne.")
     offers = [p for p in products if p.get("service")][:3]
     if offers:
         parts.append(_sentence(", ".join(
-            _clean(p.get("name")) + (f" ({money(p['price'], store.get('currency') or 'XOF')})" if p.get("price") is not None else "")
+            _clean(p.get("name")) + (f" ({'dès ' if p['service']['price_from'] else ''}{money(p['price'], store.get('currency') or 'XOF')})" if p.get("price") is not None else "")
             for p in offers)))
-    if store["service"]["booking"]:
-        parts.append("Rendez-vous en ligne.")
     if _clean(store.get("description")):
         parts.append(_sentence(_clean(store.get("description"))))
     return " ".join(parts)
