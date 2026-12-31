@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import requests
+from PIL import Image
 from sqlalchemy import Connection, DateTime, ForeignKey, Integer, String, func, text
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
@@ -170,8 +171,6 @@ def _call_provider(data: bytes, content_type: str) -> bytes:
 
 def _on_white_square(cutout: bytes) -> bytes:
     """Produit centré sur un carré blanc : la vitrine affiche des images carrées et couperait le reste."""
-    from PIL import Image
-
     try:
         with Image.open(io.BytesIO(cutout)) as opened:
             image = opened.convert("RGBA")
