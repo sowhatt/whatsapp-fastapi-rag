@@ -26,7 +26,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import requests
-from PIL import Image
+from PIL import Image, ImageChops, ImageFilter
 from sqlalchemy import Connection, DateTime, ForeignKey, Integer, String, func, text
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
@@ -39,6 +39,7 @@ from app.shared.tenancy.rls import apply_rls_context
 logger = logging.getLogger(__name__)
 # Offre « Remove Background » : 0,02 $ l'image (l'autre adresse de Photoroom, v2/edit, est à 0,10 $).
 ENDPOINT = "https://sdk.photoroom.com/v1/segment"
+SPECK = 0.01  # sous 1 % du plus grand morceau, un morceau isolé est effacé
 SIDE, MARGIN = 1000, 0.07
 MAX_BATCH = 100
 FREE_REFUSALS, KEPT_PER_EXTRA_REFUSAL, REFUSAL_DAYS = 10, 4, 30
@@ -190,6 +191,36 @@ def _call_provider(data: bytes, content_type: str) -> bytes:
     return response.content
 
 
+def _without_specks(alpha: Image.Image) -> Image.Image:
+    """Efface les miettes laissées loin du produit : elles se voient, et elles décentrent la photo."""
+    small = alpha.copy()
+    small.thumbnail((200, 200), Image.BOX)
+    width, height = small.size
+    todo = {i for i, value in enumerate(small.tobytes()) if value > 8}
+    groups: list[list[int]] = []
+    while todo:
+        group = [todo.pop()]
+        for i in group:  # la liste grandit pendant le parcours
+            x, y = i % width, i // width
+            for near_y in range(max(0, y - 1), min(height, y + 2)):
+                for near_x in range(max(0, x - 1), min(width, x + 2)):
+                    near = near_y * width + near_x
+                    if near in todo:
+                        todo.remove(near)
+                        group.append(near)
+        groups.append(group)
+    if len(groups) < 2:
+        return alpha
+    least = max(map(len, groups)) * SPECK
+    keep = bytearray(width * height)
+    for group in groups:
+        if len(group) >= least:
+            for i in group:
+                keep[i] = 255
+    mask = Image.frombytes("L", (width, height), bytes(keep)).filter(ImageFilter.MaxFilter(3))
+    return ImageChops.darker(alpha, mask.resize(alpha.size, Image.NEAREST))
+
+
 def _on_white_square(cutout: bytes) -> bytes:
     """Produit centré sur un carré blanc : la vitrine affiche des images carrées et couperait le reste."""
     try:
@@ -198,6 +229,7 @@ def _on_white_square(cutout: bytes) -> bytes:
     except Exception as exc:  # noqa: BLE001 - Pillow lève des erreurs variées
         logger.error("Image Photoroom illisible : %s", type(exc).__name__)
         raise CutoutUnavailable(UNAVAILABLE) from None
+    image.putalpha(_without_specks(image.getchannel("A")))
     box = image.getchannel("A").getbbox()
     if box is None:
         raise ValueError("Aucun produit n’a été trouvé sur cette photo. Prenez-le seul, en entier, bien au centre.")
