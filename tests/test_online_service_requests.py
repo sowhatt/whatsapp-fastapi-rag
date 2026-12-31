@@ -243,3 +243,111 @@ def test_l_heure_est_celle_de_la_boutique(db, monkeypatch):
     db.execute(text("UPDATE shops SET business_timezone='Africa/Porto-Novo'"))
     late = desk.shop_now(shop_id=shop.id, db=db) - datetime.utcnow()
     assert timedelta(minutes=59) < late <= timedelta(minutes=60)
+
+
+# ---------- Page du salon : agenda visible, référencement ----------
+
+
+def _page(db, monkeypatch, path, look="2020-01-01"):
+    from app.online_main import app
+    monkeypatch.setenv("ONLINE_NEW_LOOK_SINCE", look)
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        return TestClient(app).get(path)
+    finally:
+        app.dependency_overrides.clear()
+
+
+def _json_ld(html):
+    import json, re
+    return json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S).group(1))
+
+
+def test_la_page_du_salon_montre_l_agenda_sans_rien_dire_des_autres_clientes(db, monkeypatch):
+    _, _, product, store = salon(db, place="both", open_days="123456")
+    book(db, store, product, place="shop")
+    db.execute(text("UPDATE appointments SET customer_name='Secret Client', notes='allergie'"))
+    page = _page(db, monkeypatch, f"/shop/{store.slug}").text
+    assert 'id="prestation-choisie"' in page and "Prendre rendez-vous" in page and 'href="#prestation"' in page
+    assert f'<option value="{product.id}" data-place="both" data-info="1 h 30 · 15\u00a0000\u00a0FCFA">Tresses' in page
+    assert "/p/tresses#rdv" in page and "Réserver" in page
+    slots = _page(db, monkeypatch, f"/online/{store.slug}/services/{product.id}/slots").text
+    for private in ("Secret", "allergie", "197000000"):
+        assert private not in page and private not in slots
+    # Recherche : la liste seule, sans l'agenda.
+    assert 'id="prestation-choisie"' not in _page(db, monkeypatch, f"/shop/{store.slug}?q=tresses").text
+
+
+def test_reservation_coupee_pas_d_agenda_sur_la_page(db, monkeypatch):
+    _, _, _, store = salon(db, online_booking=False)
+    page = _page(db, monkeypatch, f"/shop/{store.slug}")
+    assert page.status_code == 200 and 'id="prestation-choisie"' not in page.text
+    assert "potentialAction" not in page.text and "Lundi au samedi, 9 h à 19 h" in page.text
+
+
+def test_le_referencement_dit_le_metier_la_ville_les_horaires_et_les_prix(db, monkeypatch):
+    _, _, _, store = salon(db, open_days="23456", closes_at=1110)
+    store.city, store.address = "Cotonou", "Akpakpa, près du marché"
+    db.commit()
+    page = _page(db, monkeypatch, f"/shop/{store.slug}")
+    html, data = page.text, _json_ld(page.text)
+    assert "noindex" in page.headers["x-robots-tag"]  # l'ouverture à Google se décide boutique par boutique
+    assert "<title>Chez Awa : salon de coiffure à Cotonou</title>" in html
+    assert "Salon de coiffure à Cotonou, Akpakpa, près du marché. Tresses (15\u00a0000\u00a0FCFA)." in html
+    assert "Mardi au samedi, 9 h à 18 h 30" in html and "Infos pratiques" in html and "google.com/maps" in html
+    assert data["@type"] == "HairSalon" and data["address"]["addressLocality"] == "Cotonou"
+    hours = data["openingHoursSpecification"][0]
+    assert (hours["opens"], hours["closes"], hours["dayOfWeek"][0], len(hours["dayOfWeek"])) == ("09:00", "18:30", "Tuesday", 5)
+    offer = data["hasOfferCatalog"]["itemListElement"][0]
+    assert offer["price"] == "15000" and offer["itemOffered"]["url"].endswith("/p/tresses")
+    assert data["potentialAction"]["@type"] == "ReserveAction" and "15" in data["priceRange"]
+    item = _json_ld(_page(db, monkeypatch, f"/shop/{store.slug}/p/tresses").text)["@graph"][0]
+    assert item["@type"] == "Service" and item["provider"]["@type"] == "HairSalon"
+    assert item["areaServed"]["name"] == "Cotonou" and item["serviceType"] == "Salon de coiffure"
+
+
+def test_un_prix_a_partir_de_est_un_minimum_pour_google(db, monkeypatch):
+    _, _, _, store = salon(db, price_from=True)
+    offer = _json_ld(_page(db, monkeypatch, f"/shop/{store.slug}/p/tresses").text)["@graph"][0]["offers"]
+    assert "price" not in offer and offer["priceSpecification"]["minPrice"] == "15000"
+
+
+def test_des_horaires_jamais_regles_ne_sont_pas_publies(db, monkeypatch):
+    _, _, _, store = salon(db)
+    page = _page(db, monkeypatch, f"/shop/{store.slug}").text
+    assert 'id="prestation-choisie"' in page and "Horaires" not in page and "openingHours" not in page
+
+
+def test_une_superette_garde_sa_page(db, monkeypatch):
+    _, _, _, store = salon(db, business="grocery")
+    page = _page(db, monkeypatch, f"/shop/{store.slug}").text
+    assert 'id="prestation-choisie"' not in page and "Infos pratiques" not in page and _json_ld(page)["@type"] == "Store"
+
+
+@pytest.mark.parametrize("days,expected", [("1234567", "Tous les jours, 9 h à 19 h"), ("135", "Lundi, mercredi, vendredi, 9 h à 19 h"),
+                                           ("6", "Samedi, 9 h à 19 h"), ("", "")])
+def test_les_jours_se_lisent_en_francais(days, expected):
+    assert requests.hours_text({"open_days": days, "opens_at": 540, "closes_at": 1140}) == expected
+
+
+@pytest.mark.parametrize("business", ["hairdressing", "grocery"])
+def test_ouvrir_sa_page_publie_les_prestations_d_un_metier_de_service(db, monkeypatch, business):
+    from app.domains.online.internal.catalog_models import OnlineProductPublication
+    from app.domains.online.internal.models import OnlineStore
+    from app.online_main import app
+    merchant, shop, product, store = salon(db, business=business)
+    db.query(OnlineProductPublication).delete(); db.query(OnlineStore).delete()
+    shop.address = "Akpakpa, Cotonou"
+    db.add(Product(merchant_id=merchant.id, name="Shampoing", unit="pièce", price=2000, purchase_price=1000, stock=3, threshold=0))
+    db.commit()
+    monkeypatch.setenv("ONLINE_SHOP_BRIDGE_KEY", "k" * 40)
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        r = TestClient(app).post("/shop-bridge/access", json={"merchant_id": merchant.id, "create": True},
+                                 headers={"X-Shop-Bridge-Key": "k" * 40})
+    finally:
+        app.dependency_overrides.clear()
+    assert r.status_code == 200, r.text
+    published = [p for (p,) in db.query(OnlineProductPublication.product_id).filter_by(is_published=True)]
+    assert published == ([product.id] if business == "hairdressing" else [])
+    assert db.query(OnlineStore).one().address == ("Akpakpa, Cotonou" if business == "hairdressing" else None)

@@ -48,7 +48,7 @@ class ServiceInfo(NamedTuple):
     details: dict
 
 
-def _tables_ready(db: Session) -> bool:
+def tables_ready(db: Session) -> bool:
     bind = db.get_bind()
     key = str(bind.engine.url)
     if key in _ready and bind.dialect.name == "postgresql":
@@ -66,7 +66,7 @@ def _tables_ready(db: Session) -> bool:
 
 def services_of(*, merchant_id: int, db: Session, product_id: int | None = None) -> dict[int, ServiceInfo]:
     """{produit: sa prestation} ; vide si le Shop n'a pas cette fonction. Un produit absent est une marchandise."""
-    if merchant_id is None or not _tables_ready(db):
+    if merchant_id is None or not tables_ready(db):
         return {}
     c = sheets.c
     query = select(c.product_id, c.trade, c.duration_minutes, c.place, c.price_from, c.is_quote_line, c.details
@@ -86,6 +86,13 @@ def agenda_settings(*, shop_id: int, db: Session) -> dict:
     row = db.execute(select(c.open_days, c.opens_at, c.closes_at, c.capacity, c.online_booking)
                      .where(c.shop_id == shop_id)).first()
     return dict(row._mapping) if row else {**agenda_slots.DEFAULT_HOURS, "online_booking": True}
+
+
+def saved_hours(*, shop_id: int, db: Session) -> dict | None:
+    """Les horaires enregistrés par le commerçant, ou None s'il n'a jamais réglé son agenda."""
+    c = settings.c
+    row = db.execute(select(c.open_days, c.opens_at, c.closes_at).where(c.shop_id == shop_id)).first()
+    return dict(row._mapping) if row else None
 
 
 def shop_now(*, shop_id: int, db: Session) -> datetime:

@@ -9,7 +9,8 @@ from app.domains.online.internal.catalog_models import OnlineProductImage, Onlin
 from app.domains.online.internal.store_service import get_public_store, get_store_capabilities
 from app.domains.online.internal.catalog_service import list_online_catalog, search_online_catalog
 from app.domains.online.public import seo_rollout
-from app.domains.online.public.service_requests import service_payload
+from app.domains.online.public.seo_content import TRADES
+from app.domains.online.public.service_requests import service_payload, store_service
 from app.domains.core.public.service_desk import services_of
 from app.domains.online.foundation import require_business_type, require_capability
 from app.domains.online.foundation.seo import SeoProfile
@@ -20,7 +21,8 @@ from app.domains.online.internal.stock_policy import (
 )
 
 
-def _store_payload(store) -> dict[str, Any]:
+def _store_payload(store, db: Session) -> dict[str, Any]:
+    service = store_service(merchant_id=store.merchant_id, db=db)
     seo = SeoProfile.for_store(
         business_type=store.business_type,
         display_name=store.display_name,
@@ -45,7 +47,8 @@ def _store_payload(store) -> dict[str, Any]:
         "seo_title": seo.title,
         "seo_description": seo.description,
         "canonical_domain": seo.canonical_domain,
-        "schema_type": seo.schema_type,
+        "schema_type": TRADES[service["trade"]][0] if service else seo.schema_type,
+        "service": service,
         "address": store.address,
         "city": store.city,
         "postal_code": store.postal_code,
@@ -59,7 +62,7 @@ def read_public_store(*, slug: str, db: Session) -> dict[str, Any] | None:
     store = get_public_store(slug=slug, db=db)
     if store is None:
         return None
-    return _store_payload(store)
+    return _store_payload(store, db)
 
 
 def store_has_new_look(*, slug: str, db: Session) -> bool:
@@ -99,7 +102,7 @@ def read_public_catalog(
         )
 
     return {
-        "store": _store_payload(store),
+        "store": _store_payload(store, db),
         "products": products,
         "limit": limit,
         "offset": offset,

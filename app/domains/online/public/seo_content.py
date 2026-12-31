@@ -7,6 +7,21 @@ from __future__ import annotations
 from typing import Any
 
 
+# Métier du Shop -> type schema.org le plus précis qui existe, et mots que l'on tape dans Google.
+TRADES = {
+    "hairdressing": ("HairSalon", "Salon de coiffure"),
+    "tailoring": ("LocalBusiness", "Atelier de couture"),
+    "plumbing": ("Plumber", "Plomberie"),
+    "other_service": ("LocalBusiness", ""),
+}
+_DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def activity(store: dict[str, Any]) -> str:
+    service = store.get("service")
+    return TRADES[service["trade"]][1] if service else ""
+
+
 def _clean(value: Any) -> str:
     return " ".join(str(value or "").split())
 
@@ -64,13 +79,22 @@ def store_title(store: dict[str, Any]) -> str:
     name = _clean(store.get("display_name")) or "Boutique"
     custom = _clean(store.get("seo_title"))
     # La façade met le nom de la boutique par défaut : ce n'est pas un titre choisi.
-    return custom if custom and custom != name else _with_city(name, _clean(store.get("city"))) + " | Boutique en ligne"
+    if custom and custom != name:
+        return custom
+    if store.get("service"):
+        what, city = activity(store), _clean(store.get("city"))
+        if what:
+            return f"{name} : {_with_city(what[0].lower() + what[1:], city)}"
+        return _with_city(name, city) + (" | Réservation en ligne" if store["service"]["booking"] else "")
+    return _with_city(name, _clean(store.get("city"))) + " | Boutique en ligne"
 
 
 def store_description(store: dict[str, Any], products: list[dict[str, Any]]) -> str:
     custom, own = _clean(store.get("seo_description")), _clean(store.get("description"))
     if custom and custom != own:
         return custom
+    if store.get("service"):
+        return _shorten(_service_store_text(store, products))
     parts = [_sentence(own)] if own else []
     parts.append(_sentence(_with_city(f"{_clean(store.get('display_name'))}, boutique en ligne", _clean(store.get("city")))))
     names = [_clean(p.get("name")) for p in products[:3]]
@@ -79,6 +103,23 @@ def store_description(store: dict[str, Any], products: list[dict[str, Any]]) -> 
     if fulfilment(store):
         parts.append(_sentence(fulfilment(store)))
     return _shorten(" ".join(parts))
+
+
+def _service_store_text(store: dict[str, Any], products: list[dict[str, Any]]) -> str:
+    """Métier, lieu, prestations avec leur prix, réservation : ce que cherche une cliente dans Google."""
+    place = _with_city(activity(store) or _clean(store.get("display_name")), _clean(store.get("city")))
+    address = _clean(store.get("address"))
+    parts = [_sentence(f"{place}, {address}" if address else place)]
+    offers = [p for p in products if p.get("service")][:3]
+    if offers:
+        parts.append(_sentence(", ".join(
+            _clean(p.get("name")) + (f" ({money(p['price'], store.get('currency') or 'XOF')})" if p.get("price") is not None else "")
+            for p in offers)))
+    if store["service"]["booking"]:
+        parts.append("Rendez-vous en ligne.")
+    if _clean(store.get("description")):
+        parts.append(_sentence(_clean(store.get("description"))))
+    return " ".join(parts)
 
 
 def product_title(store: dict[str, Any], product: dict[str, Any]) -> str:
@@ -106,6 +147,8 @@ def product_description(store: dict[str, Any], product: dict[str, Any]) -> str:
     how = f"{service['duration']}, {service['place_label'].lower()}" if service else fulfilment(store)
     if how:
         parts.append(_sentence(how))
+    if service and service["booking"]:
+        parts.append("Réservez en ligne.")
     return _shorten(" ".join(parts))
 
 
@@ -119,6 +162,43 @@ def _absolute(url: Any, base_url: str) -> str | None:
     if text.startswith("/"):
         return base_url + text
     return text if text.startswith(("https://", "http://")) else None
+
+
+def _hours(store: dict[str, Any]) -> list[dict[str, Any]]:
+    hours = (store.get("service") or {}).get("hours")
+    if not hours:
+        return []
+    clock = lambda minutes: f"{min(minutes, 1439) // 60:02d}:{min(minutes, 1439) % 60:02d}"  # noqa: E731
+    return [{"@type": "OpeningHoursSpecification", "dayOfWeek": [_DAYS[int(d) - 1] for d in sorted(set(hours["open_days"]))],
+             "opens": clock(hours["opens_at"]), "closes": clock(hours["closes_at"])}]
+
+
+def _service_offers(store: dict[str, Any], products: list[dict[str, Any]], url: str) -> dict[str, Any]:
+    """Prestations, prix et réservation en ligne, dans la fiche du commerce."""
+    data: dict[str, Any] = {}
+    offers = [p for p in products if p.get("service") and p.get("seo_slug")]
+    prices = [p["price"] for p in offers if p.get("price") is not None]
+    currency = store.get("currency") or "XOF"
+    if prices:
+        low, high = min(prices), max(prices)
+        data["priceRange"] = money(low, currency) + (f" - {money(high, currency)}" if high != low else "")
+    if offers:
+        data["hasOfferCatalog"] = {"@type": "OfferCatalog", "name": "Prestations", "itemListElement": [{
+            "@type": "Offer",
+            "itemOffered": {"@type": "Service", "name": p.get("name"), "url": f"{url}/p/{p['seo_slug']}"},
+            **_price(p, currency)} for p in offers]}
+    if store["service"]["booking"] and offers:
+        data["potentialAction"] = {"@type": "ReserveAction", "name": "Prendre rendez-vous", "target": f"{url}#prestation"}
+    return data
+
+
+def _price(product: dict[str, Any], currency: str) -> dict[str, Any]:
+    if product.get("price") is None:
+        return {}
+    price = str(product["price"])
+    if (product.get("service") or {}).get("price_from"):  # « à partir de » : un minimum, pas un prix ferme
+        return {"priceSpecification": {"@type": "PriceSpecification", "minPrice": price, "priceCurrency": currency}}
+    return {"price": price, "priceCurrency": currency}
 
 
 def _place(store: dict[str, Any], url: str) -> dict[str, Any]:
@@ -145,11 +225,16 @@ def _place(store: dict[str, Any], url: str) -> dict[str, Any]:
         pass
     else:
         data["geo"] = {"@type": "GeoCoordinates", "latitude": latitude, "longitude": longitude}
+    if _hours(store):
+        data["openingHoursSpecification"] = _hours(store)
     return data
 
 
-def store_json_ld(store: dict[str, Any], *, url: str, base_url: str, description: str) -> dict[str, Any]:
+def store_json_ld(store: dict[str, Any], *, url: str, base_url: str, description: str,
+                  products: list[dict[str, Any]] = ()) -> dict[str, Any]:
     data = {"@context": "https://schema.org", **_place(store, url), "description": description}
+    if store.get("service"):
+        data.update(_service_offers(store, products, url))
     image = _absolute(store.get("banner_url") or store.get("logo_url"), base_url)
     if image:
         data["image"] = image
@@ -184,6 +269,14 @@ def product_json_ld(store: dict[str, Any], product: dict[str, Any], *, url: str,
         item["@type"] = "Service"
         del item["sku"]
         item["provider"] = _place(store, store_url)
+        if activity(store):
+            item["serviceType"] = activity(store)
+        if _clean(store.get("city")):
+            item["areaServed"] = {"@type": "City", "name": _clean(store.get("city"))}
+        if item.get("offers") and product["service"]["price_from"]:
+            currency = item["offers"].pop("priceCurrency")
+            del item["offers"]["price"]
+            item["offers"].update(_price(product, currency))
     trail = {
         "@type": "BreadcrumbList",
         "itemListElement": [

@@ -77,6 +77,40 @@ def service_payload(*, info: desk.ServiceInfo, merchant_id: int, db: Session) ->
     }
 
 
+_WEEK = ("Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche")
+
+
+def _clock(minutes: int) -> str:
+    return f"{minutes // 60} h" + (f" {minutes % 60:02d}" if minutes % 60 else "")
+
+
+def hours_text(hours: dict) -> str:
+    """« Lundi au samedi, 9 h à 19 h » ; des jours qui ne se suivent pas sont cités un par un."""
+    days = [int(d) - 1 for d in sorted(set(hours["open_days"])) if d in "1234567"]
+    if not days:
+        return ""
+    if len(days) == 7:
+        names = "Tous les jours"
+    elif len(days) > 2 and days[-1] - days[0] == len(days) - 1:
+        names = f"{_WEEK[days[0]]} au {_WEEK[days[-1]].lower()}"
+    else:
+        names = ", ".join([_WEEK[days[0]], *(_WEEK[d].lower() for d in days[1:])])
+    return f"{names}, {_clock(hours['opens_at'])} à {_clock(hours['closes_at'])}"
+
+
+def store_service(*, merchant_id: int, db: Session) -> dict[str, Any] | None:
+    """Ce que toute la boutique partage quand c'est un métier de service ; None pour un commerce de marchandises."""
+    trade = desk.merchant_trade(merchant_id=merchant_id, db=db)
+    if trade is None:
+        return None
+    shop_id = resolve_stock_policy(merchant_id=merchant_id, product_id=None, db=db).shop_id
+    ready = shop_id is not None and desk.tables_ready(db)
+    # Sans horaires enregistrés, l'agenda en suppose : on ne les publie pas comme s'ils étaient ceux du commerçant.
+    hours = desk.saved_hours(shop_id=shop_id, db=db) if ready else None
+    return {"trade": trade, "places": config_for(trade)["places"], "hours": hours, "hours_text": hours_text(hours) if hours else "",
+            "booking": bool(ready and desk.agenda_settings(shop_id=shop_id, db=db)["online_booking"])}
+
+
 def _load(slug: str, product_id: int, db: Session):
     store = get_public_store(slug=slug, db=db)
     if store is None:

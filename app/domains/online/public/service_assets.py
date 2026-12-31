@@ -1,6 +1,6 @@
 """Formulaires « Réserver » et « Demander un devis » de la page d'une prestation (les deux présentations)."""
 
-SERVICE_VERSION = "20261231a"
+SERVICE_VERSION = "20261231b"
 
 SERVICE_CSS = r'''
 #prestation [hidden]{display:none!important}
@@ -22,19 +22,23 @@ SERVICE_CSS = r'''
 .service-form .done a{display:inline-flex;align-items:center;justify-content:center;min-height:50px;border-radius:12px;background:#15703a;color:#fff;font-weight:700;text-decoration:none;padding:0 18px}
 .service-facts{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0 0;padding:0;list-style:none;font-weight:600}
 .service-link{display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:10px;background:var(--brand);color:var(--on-brand);font-weight:700;text-decoration:none}
+.home-agenda{scroll-margin-top:120px;margin:0 0 28px}.home-agenda .service-form{margin:0}.home-agenda .service-form h2{font-size:1.5rem}@media(min-width:900px){.home-agenda form{grid-template-columns:1fr 1fr;align-items:start}.home-agenda form>.send,.home-agenda form>.error{grid-column:1/-1}}
+#prestation-info{margin-top:8px;font-weight:600}
+.practical{margin-top:40px;max-width:720px}.practical h2{font-size:1.5rem;margin:0 0 4px}.practical .facts{margin-top:12px}.practical .facts a{color:var(--brand)}
 .service-time{margin:0 0 8px;color:#5f5850;font-size:.94rem}
 '''
 
 SERVICE_JS = r'''
 (function(){
   var root=document.getElementById("prestation");if(!root)return;
-  var base="/online/"+encodeURIComponent(document.body.dataset.storeSlug)+"/services/"+encodeURIComponent(root.dataset.productId);
+  var pick=document.getElementById("prestation-choisie"),turn=0;
+  function base(){return "/online/"+encodeURIComponent(document.body.dataset.storeSlug)+"/services/"+encodeURIComponent(root.dataset.productId);}
   var me="whatzabi_client",days=null;
   function $(id){return document.getElementById(id);}
   function el(tag,attrs,text){var n=document.createElement(tag);Object.keys(attrs||{}).forEach(function(k){n.setAttribute(k,attrs[k]);});if(text!=null)n.textContent=text;return n;}
   async function call(path,body){
     var response;
-    try{response=await fetch(base+path,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});}
+    try{response=await fetch(base()+path,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});}
     catch(_){throw new Error("Connexion coupée. Vérifiez votre réseau puis réessayez : votre demande ne sera pas envoyée deux fois.");}
     var data={};try{data=await response.json();}catch(_){}
     if(!response.ok){var e=new Error(typeof data.detail==="string"?data.detail:"Vérifiez ce que vous avez écrit puis réessayez.");e.status=response.status;throw e;}
@@ -50,9 +54,9 @@ SERVICE_JS = r'''
     $("heures").hidden=!day;
   }
   async function loadDays(){
-    var note=$("jours-note"),list=$("jours");note.textContent="Recherche des créneaux libres…";note.hidden=false;
-    try{days=(await call("/slots")).days;}
-    catch(e){days=null;note.textContent=e.message;list.replaceChildren();$("heures").hidden=true;return;}
+    var current=++turn,note=$("jours-note"),list=$("jours");note.textContent="Recherche des créneaux libres…";note.hidden=false;
+    try{var found=(await call("/slots")).days;if(current!==turn)return;days=found;}
+    catch(e){if(current!==turn)return;days=null;note.textContent=e.message;list.replaceChildren();$("heures").hidden=true;return;}
     list.replaceChildren();
     if(!days.length){note.textContent="Aucun créneau libre dans les trois prochaines semaines. Écrivez à la boutique.";$("heures").hidden=true;return;}
     note.hidden=true;
@@ -64,7 +68,8 @@ SERVICE_JS = r'''
   }
   function address(){
     var box=$("adresse");if(!box)return;var picked=document.querySelector("#rdv-form [name=place]:checked");
-    var home=(picked?picked.value:root.dataset.place)==="home";box.hidden=!home;box.querySelector("input").required=home;
+    var both=root.dataset.place==="both",home=(both&&picked?picked.value:root.dataset.place)==="home",where=$("lieux");
+    if(where){where.hidden=!both;where.disabled=!both;}box.hidden=!home;box.querySelector("input").required=home;
   }
   function open(kind){
     ["rdv","devis"].forEach(function(id){
@@ -76,6 +81,12 @@ SERVICE_JS = r'''
     $(kind).scrollIntoView({block:"start"});$(kind).querySelector("h2").focus({preventScroll:true});
   }
   root.querySelectorAll("[aria-controls]").forEach(function(b){b.addEventListener("click",function(){open(b.getAttribute("aria-controls"));});});
+  function choose(){
+    var option=pick.selectedOptions[0];root.dataset.productId=pick.value;root.dataset.place=option.dataset.place;$("prestation-info").textContent=option.dataset.info;
+    days=null;$("jours").replaceChildren();$("heures").hidden=true;address();loadDays();
+  }
+  if(pick){fill($("rdv-form"));choose();pick.addEventListener("change",choose);}
+  else if(location.hash==="#rdv"&&$("rdv"))open("rdv");
   root.addEventListener("change",function(event){
     if(event.target.name==="date")times(event.target.value);
     if(event.target.name==="place")address();
@@ -99,7 +110,7 @@ SERVICE_JS = r'''
       done.append(title,el("p",{},booking?result.kind+" : "+result.service+", "+result.when+".":"Votre demande concerne « "+result.service+" »."),
         el("p",{"class":"hint"},booking?"La boutique doit encore confirmer ce rendez-vous. Elle vous répond au "+body.customer_phone+".":"La boutique prépare le prix et vous répond au "+body.customer_phone+"."));
       if(result.merchant_whatsapp_url)done.append(el("a",{href:result.merchant_whatsapp_url,target:"_blank",rel:"noopener"},"Prévenir la boutique sur WhatsApp"));
-      panel.replaceChildren(done);root.querySelector(".service-actions").hidden=true;title.focus();panel.scrollIntoView({block:"nearest"});
+      panel.replaceChildren(done);var actions=root.querySelector(".service-actions");if(actions)actions.hidden=true;title.focus();panel.scrollIntoView({block:"nearest"});
     }catch(e){
       error.textContent=e.message;error.hidden=false;
       if(booking&&e.status===409)await loadDays();

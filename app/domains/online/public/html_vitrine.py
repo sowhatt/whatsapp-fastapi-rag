@@ -12,7 +12,9 @@ from urllib.parse import quote
 from app.domains.online.internal.store_service import normalize_store_slug
 from app.domains.online.public import seo_content, seo_rollout
 from app.domains.online.public.demo_credits import CREDITS, LICENSE
-from app.domains.online.public.html_service import SERVICE_HEAD, SERVICE_SCRIPT, all_services, card_action, service_block, shown_price
+from app.domains.online.public.html_service import (
+    SERVICE_HEAD, SERVICE_SCRIPT, agenda_block, all_services, card_action, practical_block, service_block, shown_price,
+)
 from app.domains.online.public.html_storefront import (
     _CART_BAR, ASSET_VERSION, _availability_state, _badge, _head, _theme_style, _whatsapp_url,
 )
@@ -67,7 +69,7 @@ def _card(store: dict[str, Any], product: dict[str, Any]) -> str:
     disabled = "" if product.get("available") and price is not None else "disabled"
     # « En stock » est l'état normal : on ne signale que ce qui change la décision.
     badge = "" if product.get("service") or _availability_state(product) == "in_stock" else _badge(product)
-    action = card_action(product, url) if product.get("service") else f'''<div class="card-actions" data-product-id="{product_id}"><button class="add-to-cart" data-product-id="{product_id}" aria-label="Ajouter {_e(product["name"])} au panier" {disabled}>Ajouter</button>
+    action = card_action(product, url, bool((store.get("service") or {}).get("booking"))) if product.get("service") else f'''<div class="card-actions" data-product-id="{product_id}"><button class="add-to-cart" data-product-id="{product_id}" aria-label="Ajouter {_e(product["name"])} au panier" {disabled}>Ajouter</button>
 <div class="qty-stepper" hidden><button type="button" class="qty-minus" aria-label="Retirer une unité">−</button><span class="qty-value">0</span><button type="button" class="qty-plus" aria-label="Ajouter une unité">+</button></div></div>'''
     return f'''<article class="product-card" data-price="{'' if price is None else int(price)}" data-available="{int(bool(product.get('available')))}">
 <a class="product-image" href="{url}" tabindex="-1" aria-hidden="true">{_picture(store, product, "product-placeholder", 'loading="lazy"')}</a>
@@ -99,7 +101,7 @@ def _document(*, store: dict[str, Any], head: str, main: str, chat: str | None, 
     logo = f'<img class="store-logo" src="{_e(store["logo_url"])}" alt="">' if store.get("logo_url") else ""
     return f'''<!doctype html>
 <html lang="fr">
-<head>{head}<link rel="stylesheet" href="/shop/assets/vitrine.css?v={VITRINE_VERSION}">{SERVICE_HEAD if services else ""}</head>
+<head>{head}<link rel="stylesheet" href="/shop/assets/vitrine.css?v={VITRINE_VERSION}">{SERVICE_HEAD if services or store.get("service") else ""}</head>
 <body class="vitrine" data-store-slug="{slug}" data-currency-label="{label}">
 {demo}<header class="store-header"><div class="header-inner">{logo}<a class="store-name" href="/shop/{slug}">{_e(store.get("display_name") or "Boutique")}</a>
 <form class="search" method="get" action="/shop/{slug}" role="search"><input type="search" name="q" value="{_e(query)}" placeholder="{what}" aria-label="{what}"><button type="submit">Chercher</button></form>
@@ -162,26 +164,31 @@ def render_vitrine(*, store: dict[str, Any], products: list[dict[str, Any]], cat
     else:
         url = store_url
         title, description = seo_content.store_title(store), seo_content.store_description(store, products)
-        json_ld = seo_content.store_json_ld(store, url=url, base_url=base_url, description=description)
+        json_ld = seo_content.store_json_ld(store, url=url, base_url=base_url, description=description, products=products)
         intro = f'<h1>{_e(name)}</h1>'
+        if seo_content.activity(store):  # le métier et la ville, en toutes lettres sur la page
+            intro += f'<p class="place">{_e(seo_content.activity(store))}{_e(" à " + store["city"]) if store.get("city") else ""}</p>'
         if store.get("description"):
             intro += f'<p>{_e(store["description"])}</p>'
         place = " · ".join(x for x in (_where(store), "" if all_services(products) else seo_content.fulfilment(store)) if x)
         if place:
             intro += f'<p class="place">{_e(place)}</p>'
+    agenda = agenda_block(store, products, lambda p: _price(p, store)) if not query and not category else ""
     if query:
         front = f'<h1>{_e(count)} pour « {_e(query)} »</h1>'
     else:
         photos = _front_photos(store, products, banner=not category)
-        actions = f'<a class="btn btn-light" href="#produits">Voir {"les " if len(products) > 1 else ""}{count}</a>' if products else ""
+        actions = '<a class="btn btn-light" href="#prestation">Prendre rendez-vous</a>' if agenda else ""
+        actions += f'<a class="btn btn-{"line" if agenda else "light"}" href="#produits">Voir {"les " if len(products) > 1 else ""}{count}</a>' if products else ""
         if chat:
             actions += f'<a class="btn btn-line" href="{_e(chat)}" rel="noopener" target="_blank">{_WHATSAPP_ICON.format(20)}Écrire sur WhatsApp</a>'
         front = f'<section class="front{"" if photos else " no-photo"}"><div class="front-text">{intro}<div class="actions">{actions}</div></div>{photos}</section>'
     empty = "Aucun produit ne correspond. Essayez un autre mot." if query else "Aucun produit publié pour le moment."
     grid = "".join(_card(store, p) for p in products) or f'<p class="catalog-empty">{empty}</p>'
-    main = (front + _shelf(store, categories, category, products)
+    main = (front + agenda + _shelf(store, categories, category, products)
             + f'<section id="produits" class="catalog-grid" aria-label="Produits">{grid}</section>'
-            + '<p id="aucun" class="catalog-empty" hidden>Aucun produit disponible en ce moment dans cette sélection.</p>')
+            + '<p id="aucun" class="catalog-empty" hidden>Aucun produit disponible en ce moment dans cette sélection.</p>'
+            + (practical_block(store, _where(store)) if not query else ""))
     image = store.get("banner_url") or next((p["image_url"] for p in products if p.get("image_url")), None)
     head = _head(title, description, url, seo_content._absolute(image, base_url), json_ld, _theme_style(store))
     return _document(store=store, head=head, main=main, chat=chat, query=query or "", products=products)
