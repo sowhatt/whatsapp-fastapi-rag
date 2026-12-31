@@ -2,6 +2,7 @@ import {el, empty, money} from '../components/ui.js';
 import {api} from '../api.js';
 import {photoPicker, removePhoto} from '../components/image.js';
 import {hold} from '../store.js';
+import {cutoutsView} from './cutouts.js';
 
 const MODES = [['tracked', 'Je suis mon stock'], ['daily', 'Quantité du jour'], ['unlimited', 'Sur commande']];
 const stockText = item => {
@@ -89,11 +90,25 @@ export function catalogView(initial) {
     if (window.confirm(`Mettre ${plural(ready, 'produit')} en ligne ? Vos clients pourront les voir et les commander.${skipped}`))
       act(() => api('/catalog/publish-all', {method:'POST', body:'{}'}));
   }
+  function openBatch() {
+    trial = null; message = ''; openId = null;
+    root.replaceChildren(cutoutsView(data, updated => { data = updated; draw(); window.scrollTo(0, 0); }));
+    window.scrollTo(0, 0);
+  }
+  function batchCard() {
+    const offer = data.cutout;
+    if (!data.media_enabled || !offer?.enabled) return null;
+    const todo = data.items.filter(i => i.image_url && !i.white_background).length;
+    if (!offer.ready && !offer.waiting && todo < 2) return null;
+    const label = offer.ready ? `Vérifier ${plural(offer.ready, 'photo')} sur fond blanc` : offer.waiting ? `Fond blanc : ${plural(offer.waiting, 'photo')} en cours` : 'Fond blanc sur plusieurs photos';
+    return el('div', {class:'catalog-actions'}, el('button', {type:'button', class:offer.ready ? 'primary' : 'secondary', disabled:busy ? '' : null, onclick:openBatch}, label));
+  }
   function draw() {
     const hidden = data.items.filter(i => !i.is_published); const ready = hidden.filter(i => i.price > 0 && (i.name || '').trim()).length;
     root.replaceChildren(...[el('p', {class:'eyebrow'}, 'VOTRE BOUTIQUE EN LIGNE'), el('h1', {}, 'Mes produits'),
       el('p', {class:'intro'}, data.total_count ? `${plural(data.published_count, 'produit')} en ligne sur ${data.total_count}.` : ''),
       ready ? el('div', {class:'catalog-actions'}, el('button', {type:'button', class:'primary', onclick:() => publishAll(ready, hidden.length - ready)}, 'Tout publier')) : null,
+      batchCard(),
       message && openId === null ? el('p', {role:'alert', class:'form-error'}, message) : null,
       data.items.length ? el('ul', {class:'catalog-list'}, data.items.map(row)) : empty('Aucun produit', 'Ajoutez vos produits dans Whatzabi Shop, ils apparaîtront ici.')].filter(Boolean));
   }

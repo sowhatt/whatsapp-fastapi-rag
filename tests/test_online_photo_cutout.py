@@ -93,14 +93,14 @@ def test_refuser_ne_change_rien_et_ne_compte_rien(env):
     assert _answer(client, trial["cutout_id"], True).status_code == 400
 
 
-def test_trop_d_essais_refuses_dans_la_journee(env):
+def test_trop_de_refus_dans_le_mois(env):
     db, client, fake = env
     _, p, _ = _shop(db, client)
-    for _ in range(5):
-        assert _try(client, p.id).status_code == 200
+    for _ in range(10):
+        assert _answer(client, _try(client, p.id).json()["cutout_id"], False).status_code == 200
     res = _try(client, p.id)
-    assert res.status_code == 400 and "demain" in res.json()["detail"] and len(fake.calls) == 5
-    assert len(fake.objects) == 2  # photo actuelle + dernier essai : les essais abandonnés sont effacés
+    assert res.status_code == 400 and "refusé beaucoup" in res.json()["detail"] and len(fake.calls) == 10
+    assert len(fake.objects) == 1
 
 
 def test_panne_du_prestataire_ne_compte_rien(env):
@@ -178,3 +178,81 @@ def test_mode_essai_et_adresse_de_l_offre_basic(env, monkeypatch):
     _, p, _ = _shop(db, client); _try(client, p.id)
     url, kwargs = fake.calls[0]
     assert url == "https://sdk.photoroom.com/v1/segment" and kwargs["headers"]["x-api-key"] == "sandbox_cle"
+
+
+def _products(db, client, n, name="Awa"):
+    row, first, _ = _shop(db, client, name)
+    ids = [first.id]
+    for i in range(n - 1):
+        p = Product(merchant_id=row.id, name=f"P{i}", price=100, stock=1, unit="pièce"); db.add(p); db.commit()
+        _photo(client, p.id); ids.append(p.id)
+    return row, ids
+
+
+def _batch(client, ids): return client.post("/merchant-api/photo-cutouts/batch", json={"product_ids": ids}, headers=HEADERS)
+def _open(client): return client.get("/merchant-api/photo-cutouts").json()["items"]
+def _drain(db):
+    while photo_cutout.process_next(db=db): pass
+
+
+def test_lot_traite_en_arriere_plan_puis_tout_garder(env):
+    db, client, fake = env
+    _, ids = _products(db, client, 3)
+    assert _batch(client, ids).json() == {"queued": 3} and fake.calls == []
+    assert {i["state"] for i in _open(client)} == {"waiting"}
+    assert "déjà" in _try(client, ids[0]).json()["detail"] and _batch(client, ids[:1]).status_code == 400
+    _drain(db)
+    rows = _open(client); assert {i["state"] for i in rows} == {"ready"} and _left(client) == 5
+    assert client.get("/merchant-api/catalog").json()["cutout"]["ready"] == 3
+    res = client.post("/merchant-api/photo-cutouts/decisions", json={"cutout_ids": [r["cutout_id"] for r in rows[:2]] + [9999], "keep": True}, headers=HEADERS).json()
+    assert res["left"] == 3 and res["errors"] == 1 and set(res["images"]) == {str(i) for i in ids[:2]}
+    res = client.post("/merchant-api/photo-cutouts/decisions", json={"cutout_ids": [rows[2]["cutout_id"]], "keep": False}, headers=HEADERS).json()
+    assert res["left"] == 3 and _open(client) == [] and len(fake.objects) == 3
+
+
+def test_lot_jamais_plus_grand_que_les_credits(env):
+    db, client, fake = env
+    _, ids = _products(db, client, 6)
+    assert "Il vous reste 5 crédits" in _batch(client, ids).json()["detail"]
+    assert _batch(client, ids[:4]).status_code == 200
+    assert "dont 4" in _batch(client, ids[4:]).json()["detail"]
+    assert _batch(client, []).status_code == 400 and _batch(client, list(range(1, 102))).status_code == 400
+
+
+def test_lot_reessaie_une_panne_passagere_sans_bloquer_les_autres(env, monkeypatch):
+    db, client, fake = env
+    monkeypatch.setattr(photo_cutout.time, "sleep", lambda _s: None)
+    _, ids = _products(db, client, 2); _batch(client, ids)
+    fake.reply = Reply(500); photo_cutout.process_next(db=db)
+    fake.reply = Reply(200, _png()); _drain(db)
+    assert [i["state"] for i in _open(client)] == ["ready", "ready"] and len(fake.calls) == 3
+
+
+def test_lot_panne_durable_et_photo_sans_produit(env, monkeypatch):
+    db, client, fake = env
+    monkeypatch.setattr(photo_cutout.time, "sleep", lambda _s: None)
+    _, ids = _products(db, client, 2); _batch(client, ids[:1])
+    fake.reply = Reply(500); _drain(db)
+    assert len(fake.calls) == 3 and [i["state"] for i in _open(client)] == ["failed"]
+    fake.reply = Reply(200, _png(box=None)); assert _batch(client, ids).status_code == 200; _drain(db)
+    assert [i["state"] for i in _open(client)] == ["empty", "empty"] and _left(client) == 5
+
+
+def test_lot_repris_apres_un_redemarrage(env, monkeypatch):
+    db, client, fake = env
+    monkeypatch.setattr(photo_cutout.time, "sleep", lambda _s: None)
+    _, ids = _products(db, client, 1); _batch(client, ids)
+    row = db.query(photo_cutout.OnlinePhotoCutout).one()
+    row.status, row.attempts, row.claimed_at = "running", 1, photo_cutout._now(); db.commit()
+    assert photo_cutout.process_next(db=db) is False
+    row.claimed_at -= photo_cutout.STALE_AFTER * 2; db.commit(); _drain(db)
+    assert _open(client)[0]["state"] == "ready"
+
+
+def test_lot_isole_entre_commercants(env):
+    db, client, _ = env
+    _, ids = _products(db, client, 1, "Alpha"); _batch(client, ids); _drain(db); cutout = _open(client)[0]["cutout_id"]
+    _shop(db, client, "Beta")
+    assert _open(client) == [] and _batch(client, ids).status_code == 400
+    res = client.post("/merchant-api/photo-cutouts/decisions", json={"cutout_ids": [cutout], "keep": True}, headers=HEADERS).json()
+    assert res["errors"] == 1 and res["images"] == {}
