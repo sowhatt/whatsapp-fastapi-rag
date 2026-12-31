@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.db.tenant import get_current_merchant
 from app.models.customer import Customer
 from app.models.product import Product
-from app.models.service_desk import Appointment, Quote, ServiceSettings, ServiceSheet, ShopLocation
+from app.models.service_desk import Appointment, CustomerMeasures, Quote, ServiceSettings, ServiceSheet, ShopLocation
 from app.models.shop import Shop
 from app.services import agenda_slots
 from app.services.trades import stages_of
@@ -117,7 +117,7 @@ def digits(phone: str | None) -> str:
     return "".join(ch for ch in str(phone or "") if ch.isdigit())
 
 
-def find_or_create_customer(db: Session, name: str, phone: str | None) -> Customer:
+def find_customer(db: Session, name: str, phone: str | None) -> Customer | None:
     wanted = digits(phone)
     if len(wanted) >= 8:
         # Les 8 derniers chiffres : « 01 90… » et « +229 01 90… » sont la même personne.
@@ -125,13 +125,36 @@ def find_or_create_customer(db: Session, name: str, phone: str | None) -> Custom
             if digits(customer.phone)[-8:] == wanted[-8:]:
                 return customer
     else:
-        same = db.query(Customer).filter(func.lower(Customer.name) == name.lower()).first()
-        if same is not None:
-            return same
+        return db.query(Customer).filter(func.lower(Customer.name) == name.lower()).first()
+    return None
+
+
+def find_or_create_customer(db: Session, name: str, phone: str | None) -> Customer:
+    customer = find_customer(db, name, phone)
+    if customer is not None:
+        return customer
     customer = Customer(name=name, phone=phone or None, debt=0, merchant_id=get_current_merchant(db))
     db.add(customer)
     db.flush()
     return customer
+
+
+def keep_measures(db: Session, customer: Customer, person: str, values: dict, today: date) -> None:
+    """Note des mesures dans la fiche. Un chiffre inchangé garde sa date ; ``None`` efface ; le reste ne bouge pas."""
+    rows = db.query(CustomerMeasures).filter(CustomerMeasures.customer_id == customer.id).all()
+    row = next((x for x in rows if x.person.lower() == person.lower()), None)
+    kept = dict(row.values) if row else {}
+    for key, value in values.items():
+        if value is None:
+            kept.pop(key, None)
+        elif key not in kept or kept[key][0] != value:
+            kept[key] = [value, today.isoformat()]
+    if row is None and kept:
+        db.add(CustomerMeasures(merchant_id=customer.merchant_id, customer_id=customer.id, person=person, values=kept))
+    elif row is not None and not kept:
+        db.delete(row)
+    elif row is not None and kept != row.values:
+        row.values = kept
 
 
 def next_quote_number(db: Session, merchant_id: int) -> int:

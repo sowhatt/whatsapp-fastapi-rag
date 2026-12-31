@@ -2761,3 +2761,13 @@ body.offline-started .express-voice-hint{display:none}
 .desk-voice button,.location-block button,.location-block .desk-link{min-height:48px}
 .field.said input{border-color:#0f766e;background:#e8f3f1}
 .location-block{display:grid;gap:10px}
+
+/* Mesures gardées dans la fiche du client */
+.known-measures{display:grid;gap:12px;padding:14px;border-radius:16px;background:#f3f8f7}
+.known-measures[hidden]{display:none}
+.known-measures>div{display:grid;gap:6px}
+.known-measures h3,.known-measures h4,.known-measures p,.known-measures ul{margin:0}
+.known-measures h3{font-size:16px}
+.known-measures ul{padding:0;list-style:none;display:grid;gap:2px}
+.known-measures button{min-height:44px;justify-self:start;padding:10px 14px}
+#statementMeasures{margin:12px 0}

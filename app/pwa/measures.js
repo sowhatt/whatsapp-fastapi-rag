@@ -81,7 +81,17 @@
 
   const isMeasure = (field) => field.type === 'number' && field.unit === 'cm' && field.key in WORDS;
 
-  const html = `<section class="field-wide desk-voice" data-voice>
+  const day = (key) => { const [y, m, d] = key.split('-').map(Number); return new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(y, m - 1, d)); };
+  const cm = (value) => `${String(value).replace('.', ',')} cm`;
+  /** Un seul jour : il est dit une fois. Plusieurs : chaque mesure porte le sien. */
+  function listing(person) {
+    const days = [...new Set(person.values.map((v) => v.on))];
+    const rows = person.values.map((v) => `<li>${esc(v.label)} : <strong>${cm(v.value)}</strong>${days.length > 1 ? ` <small>(${day(v.on)})</small>` : ''}</li>`).join('');
+    return `${days.length === 1 ? `<p class="muted small">Notées le ${day(days[0])}</p>` : ''}<ul>${rows}</ul>`;
+  }
+  const isOld = (person) => person.values.some((v) => Date.now() - new Date(v.on).getTime() > 183 * 86400000);
+
+  const html = `<section class="field-wide known-measures" data-known role="status" aria-live="polite" hidden></section><section class="field-wide desk-voice" data-voice>
       <button type="button" class="ghost" data-voice-start>🎙️ Dicter les mesures</button>
       <div data-voice-panel hidden>
         <p class="muted small" data-voice-help></p>
@@ -95,11 +105,21 @@
     const root = box.querySelector('[data-voice]');
     if (!root) return;
     const part = (name) => root.querySelector(`[data-voice-${name}]`);
+    known(box, fields, confirm);
     const start = part('start'), text = part('text'), check = part('check'), tick = check.querySelector('input');
     const input = (key) => box.querySelector(`[data-trade-field="${key}"]`);
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const byKeyboard = 'Touchez le micro du clavier de votre téléphone, puis dites par exemple : « poitrine 98, taille 82, hanches 104 ».';
-    let recognition = null, guard = 0;
+    let recognition = null, guard = 0, reused = false;
+    /** Mesures reprises de la fiche : à relire, comme les mesures dictées. */
+    function confirm() {
+      reused = true;
+      part('panel').hidden = false;
+      check.hidden = false;
+      tick.required = true;
+      tick.checked = false;
+      help('Le client a pu changer : relisez, puis corrigez ce qu’il faut ou dictez les nouveaux chiffres.');
+    }
 
     function fill() {
       const { found, doubts } = read(text.value);
@@ -107,8 +127,7 @@
       for (const f of done) { input(f.key).value = found[f.key]; input(f.key).closest('.field').classList.add('said'); }
       part('result').innerHTML = (done.length ? `<strong>${done.map((f) => `${esc(f.label)} : ${String(found[f.key]).replace('.', ',')} cm`).join('<br>')}</strong>` : '')
         + (doubts.length ? `<br>Pas compris : ${esc(doubts.join(', '))}. Dites le nom de la mesure avant le chiffre.` : '');
-      check.hidden = tick.required = Boolean(done.length);
-      check.hidden = !done.length;
+      if (done.length || !reused) { check.hidden = !done.length; tick.required = Boolean(done.length); }
       tick.checked = false;
     }
     const help = (message) => { part('help').textContent = message; };
@@ -150,6 +169,93 @@
     start.addEventListener('click', () => { if (recognition) recognition.stop(); else listen(); });
     text.addEventListener('input', fill);
     box.addEventListener('close', () => { const running = recognition; stopped(); running?.abort(); });
+  }
+
+  /** Client déjà mesuré : ses dernières mesures sont proposées, jamais mises d'office. */
+  function known(box, fields, confirm) {
+    const holder = box.querySelector('[data-known]'), f = box.querySelector('form').elements;
+    if (!f.customer_name) return;
+    let people = [], turn = 0, timer = 0;
+    async function look() {
+      const mine = ++turn, name = f.customer_name.value.trim(), phone = f.customer_phone.value.trim();
+      let found = [];
+      if (name || phone) {
+        try { found = (await api(`/pwa/measures?name=${encodeURIComponent(name)}&phone=${encodeURIComponent(phone)}`)).people; }
+        catch { found = []; } // sans réseau, on prend les mesures comme avant
+      }
+      if (mine !== turn || !box.isConnected) return;
+      people = found;
+      holder.hidden = !people.length;
+      holder.innerHTML = people.map((p, i) => `<div><h3>Mesures de ${esc(p.person)}</h3>${listing(p)}
+        ${isOld(p) ? '<p><strong>Plus de 6 mois : mieux vaut les reprendre.</strong></p>' : ''}
+        <button type="button" class="ghost" data-reuse="${i}">Reprendre ces mesures</button></div>`).join('');
+    }
+    const later = () => { clearTimeout(timer); timer = setTimeout(look, 400); };
+    for (const el of [f.customer_name, f.customer_phone]) { el.addEventListener('input', later); el.addEventListener('change', later); }
+    holder.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-reuse]');
+      if (!button) return;
+      // Choisir une autre personne remplace tout ; un chiffre tapé à la main est gardé.
+      for (const field of fields) {
+        const el = box.querySelector(`[data-trade-field="${field.key}"]`), v = people[button.dataset.reuse].values.find((x) => x.key === field.key);
+        if (el.value && !el.dataset.reused) continue;
+        el.value = v ? v.value : '';
+        el.dataset.reused = v ? '1' : '';
+        el.closest('.field').classList.toggle('said', Boolean(v));
+      }
+      confirm();
+      toast('Mesures reprises. Relisez-les.');
+    });
+    for (const field of fields) {
+      const el = box.querySelector(`[data-trade-field="${field.key}"]`);
+      el.addEventListener('input', () => { el.dataset.reused = ''; });
+    }
+    if (f.customer_name.value) void look();
+  }
+
+  // ---------- Dans la fiche du client ----------
+
+  const sheet = document.getElementById('statementMeasures');
+  let opened = 0, card = null;
+  const S = () => window.whatzabiServices;
+  const measured = () => (S()?.active() && can('sale.price_override') ? S().trade().quote_fields.filter(isMeasure) : []);
+
+  function draw() {
+    sheet.hidden = false;
+    sheet.innerHTML = `<h3>Mesures</h3>${card.people.map((p, i) => `<div>${card.people.length > 1 || p.person !== card.customer_name ? `<h4>${esc(p.person)}</h4>` : ''}${listing(p)}
+      <button type="button" class="ghost" data-measure-edit="${i}">Modifier</button></div>`).join('')}
+      <button type="button" class="ghost" data-measure-edit="new">${card.people.length ? 'Mesurer une autre personne' : 'Ajouter ses mesures'}</button>`;
+  }
+  function edit(person) {
+    const fields = measured(), box = S().dialog(person ? `Mesures de ${person.person}` : 'Nouvelles mesures', `
+      ${person ? '' : `<label class="field field-wide"><span>Pour qui ?</span><input name="person" maxlength="100" autocomplete="off" required value="${card.people.length ? '' : esc(card.customer_name)}"></label>`}
+      ${html}${fields.map((f) => S().fieldHtml(f, person?.values.find((v) => v.key === f.key)?.value ?? '')).join('')}
+      <p class="muted small field-wide">Une case vidée efface la mesure. Les commandes déjà enregistrées ne changent pas.</p>`);
+    wire(box, fields);
+    const id = opened;
+    S().onSubmit(box, async () => {
+      const given = S().readFields(box);
+      const saved = await api('/pwa/measures', { method: 'PUT', body: JSON.stringify({ customer_id: id, person: person?.person || box.querySelector('[name=person]').value,
+        values: Object.fromEntries(fields.map((f) => [f.key, given[f.key] === undefined ? null : Number(given[f.key])])) }) });
+      toast('Mesures enregistrées');
+      if (id === opened) { card = saved; draw(); }
+    });
+  }
+  if (sheet) {
+    window.addEventListener('whatzabi:customer', async ({ detail: id }) => {
+      opened = id;
+      card = null;
+      sheet.hidden = true;
+      if (!measured().length) return;
+      try {
+        const found = await api(`/pwa/measures?customer_id=${id}`);
+        if (opened === id && found.customer_id) { card = found; draw(); }
+      } catch { /* le relevé reste lisible sans les mesures */ }
+    });
+    sheet.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-measure-edit]');
+      if (button && card) edit(card.people[button.dataset.measureEdit] || null);
+    });
   }
 
   window.whatzabiMeasures = { read, isMeasure, html, wire };

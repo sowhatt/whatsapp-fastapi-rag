@@ -11,11 +11,12 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.db.tenant import get_current_merchant
 from app.models.category import Category
+from app.models.customer import Customer
 from app.models.merchant import Merchant
 from app.models.product import Product
 from app.models.sale import Sale
 from app.models.sale_item import SaleItem
-from app.models.service_desk import Appointment, Quote, QuoteFollower, ServiceSheet, ShopLocation
+from app.models.service_desk import Appointment, CustomerMeasures, Quote, QuoteFollower, ServiceSheet, ShopLocation
 from app.rbac import current_has_permission, require_permission
 from app.routers.products import _apply_shop_stock_view
 from app.schemas.product import ProductRead
@@ -23,7 +24,7 @@ from app.services import push, service_desk as desk
 from app.services.debt_reminder import whatsapp_number
 from app.services.operation_currency import operation_currency
 from app.services.shop_context_service import get_current_shop_id, set_initial_shop_stock
-from app.services.trades import TRADES, clean_details, config_for, stages_of, trade_of
+from app.services.trades import TRADES, clean_details, config_for, measure_fields, stages_of, trade_of
 
 router = APIRouter(tags=["métiers de service"])
 
@@ -453,11 +454,19 @@ def _fill_quote(db: Session, quote: Quote, payload: QuoteIn) -> None:
         raise HTTPException(422, "L’acompte ne peut pas dépasser le total.")
     if payload.valid_until is not None and payload.valid_until < _today(db):
         raise HTTPException(422, "La date de validité est déjà passée.")
-    quote.customer_name = _name(payload.customer_name)
+    before, name = quote.details or {}, _name(payload.customer_name)
+    if (quote.customer_name or "").lower() != name.lower():
+        before = {}
+    quote.customer_name = name
     quote.customer_phone = (payload.customer_phone or "").strip() or None
     quote.details = _details(payload.details, config_for(quote.trade)["quote_fields"])
     quote.items, quote.total_amount, quote.deposit_amount = items, total, payload.deposit_amount
     quote.valid_until, quote.notes = payload.valid_until, (payload.notes or "").strip() or None
+    # Seulement ce qui vient d'être noté : rouvrir un vieux devis ne ramène pas d'anciennes mesures dans la fiche.
+    taken = {f["key"]: quote.details[f["key"]] for f in measure_fields(quote.trade)
+             if quote.details.get(f["key"]) and quote.details[f["key"]] != before.get(f["key"])}
+    if taken:
+        desk.keep_measures(db, desk.find_or_create_customer(db, name, quote.customer_phone), name, taken, _today(db))
 
 
 @router.get("/quotes", dependencies=[Depends(service_trade)])
@@ -524,6 +533,56 @@ def quote_status(quote_id: int, payload: QuoteDecision, db: Session = Depends(ge
         quote.stage = quote.stage_at = quote.due_date = None
     db.commit()
     return _quote_view(db, quote, _today(db))
+
+
+# ---------- Mesures gardées dans la fiche du client ----------
+
+
+class MeasuresIn(BaseModel):
+    customer_id: int
+    person: str = Field(max_length=100)
+    values: dict[str, float | None] = Field(max_length=30)
+
+
+def _measures_view(db: Session, customer: Customer | None, trade: str, person: str = "") -> dict:
+    if customer is None:
+        return {"customer_id": None, "people": []}
+    fields = measure_fields(trade)
+    rows = db.query(CustomerMeasures).filter(CustomerMeasures.customer_id == customer.id).order_by(CustomerMeasures.updated_at.desc()).all()
+    people = [{"person": row.person, "values": [{"key": f["key"], "label": f["label"], "value": row.values[f["key"]][0], "on": row.values[f["key"]][1]}
+                                                for f in fields if f["key"] in row.values]} for row in rows]
+    people = [p for p in people if p["values"]]
+    people.sort(key=lambda p: p["person"].lower() != person.lower())
+    return {"customer_id": customer.id, "customer_name": customer.name, "people": people}
+
+
+@router.get("/measures")
+def read_measures(customer_id: int | None = None, name: str = Query(default="", max_length=100), phone: str = Query(default="", max_length=30),
+                  db: Session = Depends(get_db), trade: str = Depends(service_trade), _allowed: None = Depends(require_permission(QUOTE_RIGHT))):
+    """Par fiche, ou par le nom et le téléphone tapés dans une commande (la personne du même nom d'abord)."""
+    name = " ".join(name.split())
+    if customer_id is not None:
+        customer = db.query(Customer).filter(Customer.id == customer_id).first()
+    else:
+        customer = desk.find_customer(db, name, phone) if name or phone else None
+    return _measures_view(db, customer, trade, name)
+
+
+@router.put("/measures")
+def save_measures(payload: MeasuresIn, db: Session = Depends(get_db), trade: str = Depends(service_trade),
+                  _allowed: None = Depends(require_permission(QUOTE_RIGHT))):
+    """Corrige la fiche. Les commandes déjà enregistrées gardent les mesures avec lesquelles elles ont été faites."""
+    customer = db.query(Customer).filter(Customer.id == payload.customer_id).with_for_update().first()
+    if customer is None:
+        raise HTTPException(404, "Client introuvable.")
+    fields = measure_fields(trade)
+    values = _details(payload.values, fields)
+    if any(not 0 < value <= 300 for value in values.values()):
+        raise HTTPException(422, "Une mesure doit être comprise entre 1 et 300 cm.")
+    asked = {f["key"]: values.get(f["key"]) for f in fields if f["key"] in payload.values}
+    desk.keep_measures(db, customer, _name(payload.person), asked, _today(db))
+    db.commit()
+    return _measures_view(db, customer, trade)
 
 
 # ---------- Livraisons (métiers à délai) ----------

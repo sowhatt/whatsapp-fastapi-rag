@@ -2,7 +2,8 @@ import { test, expect, uid, OWNER, apiToken, apiGet } from './helpers';
 
 test.use({ viewport: { width: 390, height: 844 }, locale: 'fr-FR' });
 const shot = (name: string) => process.env.CAPTURES ? { path: `${process.env.CAPTURES}/${name}.png`, fullPage: true } : {};
-const day = (offset: number) => { const d = new Date(); d.setDate(d.getDate() + offset); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+// Le jour de la boutique, pas celui de la machine : ils diffèrent la nuit.
+const day = (offset: number) => new Date(Date.now() + offset * 86400000).toLocaleDateString('en-CA', { timeZone: 'Africa/Porto-Novo' });
 
 test('le tailleur suit ses tenues à livrer et le client voit l’avancement', async ({ page, request, browser }) => {
   const token = await apiToken(request), id = uid();

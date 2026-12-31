@@ -84,6 +84,7 @@
     if (!sheet || !customerId) return;
     opener = trigger || null;
     const mine = ++requestId;
+    window.dispatchEvent(new CustomEvent('whatzabi:customer', { detail: Number(customerId) }));
     el('statementTitle').textContent = 'Relevé de compte';
     el('statementMeta').textContent = '';
     el('statementTotals').innerHTML = '';

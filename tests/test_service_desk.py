@@ -314,3 +314,45 @@ def test_location_is_shown_only_when_the_merchant_agrees(db):
     with pytest.raises(HTTPException):
         r.save_location(r.LocationIn(latitude=6.3), db, None)
     assert r.save_location(r.LocationIn(), db, None)["location"] is None
+
+
+# ---------- Mesures gardées dans la fiche ----------
+
+
+def people(db, **kw):
+    return {p["person"]: {v["key"]: (v["value"], v["on"]) for v in p["values"]}
+            for p in r.read_measures(**{"customer_id": None, "name": "", "phone": "", **kw}, db=db, trade="tailoring", _allowed=None)["people"]}
+
+
+def test_measures_stay_on_the_customer_and_past_orders_do_not_change(db, monkeypatch):
+    db.query(Merchant).first().business_type = "tailoring"
+    db.commit()
+    now = [datetime(2027, 1, 4, 9)]
+    monkeypatch.setattr(r.desk, "shop_now", lambda *_: now[0])
+    first = quote(db, customer_name="Afi", customer_phone="0196000000", details={"chest": 98, "waist": 82, "garment": "Robe"})
+    now[0] = datetime(2027, 3, 1, 9)
+    # Même téléphone écrit autrement ; une autre personne de la famille garde ses propres mesures.
+    second = quote(db, customer_name="afi", customer_phone="+229 01 96 00 00 00", details={"chest": 98, "waist": 84})
+    quote(db, customer_name="Koffi", customer_phone="0196000000", details={"chest": 110})
+    assert people(db, name="AFI", phone="96000000") == {"Afi": {"chest": (98, "2027-01-04"), "waist": (84, "2027-03-01")}, "Koffi": {"chest": (110, "2027-03-01")}}
+    assert list(people(db, name="Koffi", phone="0196000000"))[0] == "Koffi"
+    old = db.get(Quote, first["id"])
+    assert old.details["waist"] == 82
+    # Rouvrir l'ancien devis sans toucher aux mesures ne ramène pas les vieux chiffres.
+    r.update_quote(first["id"], r.QuoteIn(customer_name="Afi", customer_phone="0196000000", details={"chest": 98, "waist": 82},
+                                          items=[{"label": "Pose", "unit_price": 5000}], deposit_amount=0), db, None)
+    customer = db.query(Customer).one()
+    assert people(db, customer_id=customer.id)["Afi"]["waist"][0] == 84
+    r.save_measures(r.MeasuresIn(customer_id=customer.id, person="Afi", values={"waist": 86, "chest": None, "autre": 3}), db, "tailoring", None)
+    assert people(db, customer_id=customer.id)["Afi"] == {"waist": (86, "2027-03-01")}
+    assert db.get(Quote, second["id"]).details["waist"] == 84
+    r.save_measures(r.MeasuresIn(customer_id=customer.id, person="Afi", values={"waist": None}), db, "tailoring", None)
+    assert list(people(db, customer_id=customer.id)) == ["Koffi"]
+    with pytest.raises(HTTPException):
+        r.save_measures(r.MeasuresIn(customer_id=customer.id, person="Afi", values={"waist": 900}), db, "tailoring", None)
+    assert people(db, name="Inconnue") == {}
+
+
+def test_a_quote_without_measures_creates_no_customer(db):
+    quote(db)
+    assert db.query(Customer).count() == 0

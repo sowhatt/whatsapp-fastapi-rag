@@ -158,6 +158,7 @@
         customer_name: f.customer_name.value, customer_phone: f.customer_phone.value || null, details: S.readFields(box),
         items: lines.map((l) => ({ product_id: l.product_id || null, label: l.label, quantity: num(l.quantity), unit_price: num(l.unit_price), unit_cost: num(l.unit_cost) })),
         deposit_amount: num(f.deposit.value), valid_until: order ? null : f.valid_until.value || null, notes: f.notes.value }) });
+      if (measures.some((m) => saved.details[m.key])) void refresh(); // la fiche du client a pu être créée
       if (order) return saveOrder(saved);
       filter = 'todo';
       await load();

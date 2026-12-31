@@ -135,6 +135,11 @@ def stages_of(trade: str | None) -> list[dict[str, str]]:
     return config_for(trade).get("stages", [])
 
 
+def measure_fields(trade: str | None) -> list[dict[str, Any]]:
+    """Les mesures du corps, gardées dans la fiche du client."""
+    return [f for f in config_for(trade)["quote_fields"] if f["type"] == "number" and f.get("unit") == "cm"]
+
+
 def clean_details(values: dict[str, Any] | None, fields: list[dict[str, Any]]) -> dict[str, Any]:
     """Garde seulement les champs du métier, au bon format. ValueError si une valeur est impossible."""
     found: dict[str, Any] = {}

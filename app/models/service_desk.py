@@ -66,6 +66,21 @@ class ShopLocation(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
+class CustomerMeasures(Base):
+    """Mesures gardées dans la fiche du client, par personne : un même téléphone sert souvent à toute la famille."""
+
+    __tablename__ = "customer_measures"
+    __table_args__ = (UniqueConstraint("customer_id", "person", name="uq_customer_measures_person"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    merchant_id: Mapped[int] = mapped_column(ForeignKey("merchants.id"), nullable=False, index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), nullable=False)
+    person: Mapped[str] = mapped_column(String(100), nullable=False)
+    # {"chest": [98, "2026-12-31"]} : le chiffre, et le jour où il a été noté.
+    values: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow, server_default=func.now(), onupdate=datetime.utcnow)
+
+
 class Quote(Base):
     __tablename__ = "quotes"
     __table_args__ = (
