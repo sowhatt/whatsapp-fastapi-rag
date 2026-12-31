@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.db.tenant import get_current_merchant
 from app.models.customer import Customer
 from app.models.product import Product
-from app.models.service_desk import Appointment, Quote, ServiceSettings, ServiceSheet
+from app.models.service_desk import Appointment, Quote, ServiceSettings, ServiceSheet, ShopLocation
 from app.models.shop import Shop
 from app.services import agenda_slots
 from app.services.trades import stages_of
@@ -77,6 +77,17 @@ def settings_of(db: Session, shop_id: int, *, lock: bool = False) -> ServiceSett
     query = db.query(ServiceSettings).filter(ServiceSettings.shop_id == shop_id)
     found = (query.with_for_update() if lock else query).first()
     return found or ServiceSettings(shop_id=shop_id, hour_value=0, online_booking=True, **agenda_slots.DEFAULT_HOURS)
+
+
+def location_of(db: Session, shop_id: int) -> ShopLocation | None:
+    return db.query(ShopLocation).filter(ShopLocation.shop_id == shop_id).first()
+
+
+def directions_url(place: ShopLocation | None) -> str | None:
+    """Ouvre l'application de cartes du téléphone, sans service payant."""
+    if place is None or place.latitude is None or place.longitude is None:
+        return None
+    return f"https://www.google.com/maps/dir/?api=1&destination={place.latitude:.6f},{place.longitude:.6f}"
 
 
 def shop_now(db: Session, shop_id: int) -> datetime:

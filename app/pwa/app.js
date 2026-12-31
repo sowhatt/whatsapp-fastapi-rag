@@ -1409,6 +1409,7 @@ function render() {
                     Modifier
                   </button>
                   ${window.whatzabiRetail?.button(product) || ''}
+                  ${window.whatzabiServices?.photo(product) || ''}
                 </div>
               ` : ''}
             </div>

@@ -21,7 +21,7 @@ from app.models.product import Product
 from app.models.product_detail_link import ProductDetailLink
 from app.models.purchase import Purchase
 from app.models.sale import Sale
-from app.models.service_desk import Appointment, Quote, QuoteFollower, ServiceSettings, ServiceSheet
+from app.models.service_desk import Appointment, Quote, QuoteFollower, ShopLocation, ServiceSettings, ServiceSheet
 from app.models.shop_inventory import ShopInventory
 from app.models.shop_operation import ShopOperation
 from app.models.stock_movement import StockMovement
@@ -51,7 +51,7 @@ TENANT_SCOPED_MODELS = (
     ServiceSheet,
     ServiceSettings,
     Quote,
-    QuoteFollower,
+    QuoteFollower, ShopLocation,
     Appointment,
 )
 

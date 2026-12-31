@@ -70,7 +70,8 @@
     }
   }
 
-  async function enter(create) {
+  /** `product` : ouvre directement la fiche de ce produit ou service, pour y mettre sa photo. */
+  async function enter(create, product = null) {
     if (busy) return;
     busy = true;
     const buttons = [$('onlineShopCreate'), $('onlineShopManage')];
@@ -79,12 +80,14 @@
     // Dans un navigateur, un nouvel onglet garde la caisse ouverte. Il doit s'ouvrir pendant l'appui.
     const tab = standalone ? null : window.open('', '_blank');
     try {
-      const { login_url: url } = await api('/pwa/online-shop/access', { method: 'POST', body: JSON.stringify({ create }) });
+      const { login_url: login } = await api('/pwa/online-shop/access', { method: 'POST', body: JSON.stringify({ create }) });
+      const url = product ? `${login}&produit=${product}` : login;
       say('');
       if (tab) { tab.opener = null; tab.location.replace(url); } else window.location.assign(url);
       if (create) void load({ silent: true });
     } catch (error) {
       tab?.close();
+      if (product) toast(offline(error) ? 'Pas de réseau. Réessayez avec une connexion.' : error.message);
       say(offline(error) ? 'Pas de réseau. Réessayez avec une connexion.' : error.message);
     } finally {
       busy = false;
@@ -111,5 +114,11 @@
     if (name === 'onlineShop') void load();
     else if (name === 'more') void load({ silent: true });
   };
-  window.whatzabiOnlineShop = { available: () => key() === account && Boolean(shop?.available), check: () => { if (key() !== account || !shop) void load({ silent: true }); } };
+  window.whatzabiOnlineShop = {
+    photo(product) {
+      if (shop?.exists) return void enter(false, product);
+      showTab('onlineShop');
+      toast('Ouvrez d’abord votre page : c’est là que vos clients voient les photos.');
+    },
+    available: () => key() === account && Boolean(shop?.available), check: () => { if (key() !== account || !shop) void load({ silent: true }); } };
 })();

@@ -2751,3 +2751,13 @@ body.offline-started .express-voice-hint{display:none}
 .home-panel .delivery-card button,.home-panel .delivery-card .desk-link,#servicesAlert button{min-height:44px}
 #servicesAlert h2,#servicesAlert p{margin:0}
 #servicesDeliveries .list{display:grid;gap:10px;margin-top:10px}
+
+/* Mesures dictées, position de l'atelier */
+.desk-voice{display:grid;gap:10px;padding:14px;border-radius:16px;background:#f3f8f7}
+.desk-voice p,.location-block p{margin:0}
+.desk-voice [data-voice-panel]{display:grid;gap:10px}
+.desk-voice [data-voice-panel][hidden],.desk-voice [hidden],.location-block [hidden]{display:none}
+.desk-voice .recording{background:#b42318;color:#fff}
+.desk-voice button,.location-block button,.location-block .desk-link{min-height:48px}
+.field.said input{border-color:#0f766e;background:#e8f3f1}
+.location-block{display:grid;gap:10px}

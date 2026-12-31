@@ -30,12 +30,12 @@ def main() -> None:
     raw = engine.raw_connection()
     try:
         raw.driver_connection.autocommit = True  # la migration gère elle-même sa transaction
-        for name in ("021_service_desk", "022_deliveries_and_alerts"):
+        for name in ("021_service_desk", "022_deliveries_and_alerts", "023_shop_locations"):
             raw.driver_connection.execute(Path(f"migrations/{name}.sql").read_text(encoding="utf-8"))
     finally:
         raw.driver_connection.autocommit = False
         raw.close()
-    print("Migrations 021 et 022 : appliquées.")
+    print("Migrations 021 à 023 : appliquées.")
 
     from app.auth import hash_password
     with engine.begin() as c:

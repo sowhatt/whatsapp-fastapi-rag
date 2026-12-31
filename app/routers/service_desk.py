@@ -15,7 +15,7 @@ from app.models.merchant import Merchant
 from app.models.product import Product
 from app.models.sale import Sale
 from app.models.sale_item import SaleItem
-from app.models.service_desk import Appointment, Quote, QuoteFollower, ServiceSheet
+from app.models.service_desk import Appointment, Quote, QuoteFollower, ServiceSheet, ShopLocation
 from app.rbac import current_has_permission, require_permission
 from app.routers.products import _apply_shop_stock_view
 from app.schemas.product import ProductRead
@@ -113,7 +113,42 @@ def service_desk(db: Session = Depends(get_db), _allowed: None = Depends(require
             "opens_at": _clock(settings.opens_at), "closes_at": _clock(settings.closes_at),
             "capacity": settings.capacity, "online_booking": settings.online_booking,
         },
+        "location": _location_view(desk.location_of(db, shop_id)),
     }
+
+
+def _location_view(place: ShopLocation | None) -> dict | None:
+    return place and {"latitude": place.latitude, "longitude": place.longitude, "landmark": place.landmark or "",
+                      "is_public": place.is_public, "directions_url": desk.directions_url(place)}
+
+
+class LocationIn(BaseModel):
+    latitude: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
+    longitude: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
+    landmark: str = Field(default="", max_length=200)
+    is_public: bool = False
+
+
+@router.put("/service-desk/location")
+def save_location(payload: LocationIn, db: Session = Depends(get_db),
+                  _allowed: None = Depends(require_permission("settings.update"))):
+    """Position et repère de la boutique active. Tout vider efface la position."""
+    if (payload.latitude is None) != (payload.longitude is None):
+        raise HTTPException(422, "Position incomplète.")
+    shop_id = _shop(db)
+    place, landmark = desk.location_of(db, shop_id), " ".join(payload.landmark.split())
+    if payload.latitude is None and not landmark:
+        if place:
+            db.delete(place)
+    else:
+        place = place or ShopLocation(shop_id=shop_id)
+        place.merchant_id = get_current_merchant(db)
+        place.latitude = None if payload.latitude is None else round(payload.latitude, 6)
+        place.longitude = None if payload.longitude is None else round(payload.longitude, 6)
+        place.landmark, place.is_public = landmark or None, payload.is_public
+        db.add(place)
+    db.commit()
+    return service_desk(db, None)
 
 
 @router.put("/service-desk/settings")

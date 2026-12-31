@@ -14,7 +14,7 @@ from app.models.merchant import Merchant
 from app.models.product import Product
 from app.models.sale import Sale
 from app.models.sale_item import SaleItem
-from app.models.service_desk import Appointment, Quote
+from app.models.service_desk import Appointment, Quote, ServiceSettings
 from app.models.shop import Shop
 from app.models.shop_inventory import ShopInventory
 from app.models.stock_movement import StockMovement
@@ -295,3 +295,22 @@ def test_online_requests_ring_once(db, monkeypatch):
     assert request_alert.run_once(db) == 2 and request_alert.run_once(db) == 0
     assert rung == [("Nouvelle réservation", "Afi : Tresses, samedi 9 janvier à 10:00. À confirmer.", "agenda"),
                     ("Demande de devis", "Bola. Demande en ligne : Tresses.", "quotes")]
+
+
+# ---------- Position de l'atelier ----------
+
+
+def test_location_is_shown_only_when_the_merchant_agrees(db):
+    q = order(db)
+    here = dict(latitude=6.3654321987, longitude=2.4183, landmark="  Face à la <pharmacie>  ")
+    saved = r.save_location(r.LocationIn(**here), db, None)["location"]
+    assert (saved["latitude"], saved["is_public"], saved["landmark"]) == (6.365432, False, "Face à la <pharmacie>")
+    assert "Itinéraire" not in page_of(db, q) and "pharmacie" not in page_of(db, q)
+    r.save_location(r.LocationIn(**here, is_public=True), db, None)
+    page = page_of(db, q)
+    assert "destination=6.365432,2.418300" in page and "Face à la &lt;pharmacie&gt;" in page
+    # Enregistrer une position ne crée pas d'horaires : ils seraient publiés sans avoir été réglés.
+    assert db.query(ServiceSettings).count() == 0
+    with pytest.raises(HTTPException):
+        r.save_location(r.LocationIn(latitude=6.3), db, None)
+    assert r.save_location(r.LocationIn(), db, None)["location"] is None

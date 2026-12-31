@@ -224,6 +224,8 @@
   document.addEventListener('click', (event) => {
     const button = event.target.closest('[data-edit-service]');
     if (button) window.whatzabiEditProduct(Number(button.dataset.editService));
+    const shot = event.target.closest('[data-photo-of]');
+    if (shot) window.whatzabiOnlineShop?.photo(Number(shot.dataset.photoOf));
   });
   $('settingsBusinessType').addEventListener('change', explainTrade);
 
@@ -273,6 +275,9 @@
   const customerId = (name, phone) => ((state.customers || []).find((c) => tail(phone).length === 8 && tail(c.phone) === tail(phone))
     || (tail(phone) ? null : (state.customers || []).find((c) => c.name.toLowerCase() === String(name).toLowerCase())))?.id || null;
 
+  /** Une photo se voit sur la page en ligne : le bouton mène droit à cette fiche. */
+  const photo = (product) => (window.whatzabiOnlineShop?.available()
+    ? `<button type="button" class="ghost product-stock-action" data-photo-of="${product.id}">📷 Photo</button>` : '');
   window.whatzabiServices = {
     active, load, explainTrade, trade, duration, dialog, onSubmit, customerFields, wireCustomer, customerId, fieldHtml, readFields,
     desk: () => desk,
@@ -280,7 +285,8 @@
     mode: setMode,
     list: () => (state.products || []).filter((p) => p.service && !p.service.is_quote_line),
     summary: (product) => `${duration(product.service.duration_minutes)} · ${trade(product.service.trade)?.places?.[product.service.place] || { shop: 'Sur place', home: 'À domicile', both: 'Sur place ou à domicile' }[product.service.place]}`,
-    button: (product) => (priced() && active() ? `<div class="product-stock-actions"><button type="button" class="ghost product-stock-action" data-edit-service="${product.id}">Modifier</button></div>` : ''),
+    button: (product) => (priced() && active() ? `<div class="product-stock-actions"><button type="button" class="ghost product-stock-action" data-edit-service="${product.id}">Modifier</button>${photo(product)}</div>` : ''),
+    photo: (product) => (priced() && active() ? photo(product) : ''),
     edit(product) {
       if (!active()) { toast('Choisissez votre métier dans les paramètres pour modifier ce service.'); return; }
       editing = product;
@@ -291,6 +297,12 @@
       $('serviceCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
     },
   };
+
+  let photos = false;
+  window.addEventListener('whatzabi:online', () => {
+    const on = active() && Boolean(window.whatzabiOnlineShop?.available());
+    if (on !== photos) { photos = on; render(); }
+  });
 
   const basePermissions = window.renderPermissions;
   window.renderPermissions = function () { basePermissions(); paint(); };

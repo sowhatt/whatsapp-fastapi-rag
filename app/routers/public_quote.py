@@ -30,7 +30,7 @@ h2{font-size:17px;margin:0 0 10px}p{margin:0 0 8px}.muted{color:#566a67}.line{di
 .line span:first-child{min-width:0;overflow-wrap:anywhere}.line span:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}.total{font-weight:800;font-size:20px}
 .state{border-radius:14px;padding:14px 16px;font-weight:700;margin:0 0 14px;background:#e8f3f1;color:#0c5f58}.state.no{background:#fdecea;color:#912018}
 form{display:grid;gap:10px}button{min-height:52px;border-radius:14px;border:0;font:inherit;font-weight:750;background:#0f766e;color:#fff;width:100%}
-button.no{background:#fff;color:#912018;border:1px solid #e3b7b2}button:focus-visible{outline:3px solid #17302d;outline-offset:2px}.notes{white-space:pre-line}[hidden]{display:none!important}
+button.no{background:#fff;color:#912018;border:1px solid #e3b7b2}button:focus-visible{outline:3px solid #17302d;outline-offset:2px}.go{display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:14px;background:#e8f3f1;color:#0c5f58;font-weight:750;text-decoration:none}.notes{white-space:pre-line}[hidden]{display:none!important}
 .when{font-size:20px;font-weight:800;margin:0 0 14px}.steps{list-style:none;margin:0;padding:0}.steps li{position:relative;padding:0 0 18px 34px;color:#566a67}.steps li:last-child{padding-bottom:0}
 .steps li:before{content:"";position:absolute;left:3px;top:5px;width:12px;height:12px;border-radius:50%;border:2px solid #9db2ae;background:#fff}
 .steps li:not(:last-child):after{content:"";position:absolute;left:10px;top:21px;bottom:-5px;width:2px;background:#d3e0dd}
@@ -101,7 +101,7 @@ def _page(title: str, body: str, extra: str = "") -> str:
             f"<title>{escape(title)}</title><style>{CSS}</style>{extra}</head><body><main>{body}</main></body></html>")
 
 
-def _tracking(quote: Quote, token: str) -> str:
+def _tracking(quote: Quote, token: str, place=None) -> str:
     """Où en est la commande : date prévue, étapes, et l'alerte sur le téléphone du client."""
     stages = stages_of(quote.trade)
     keys = [s["key"] for s in stages]
@@ -120,7 +120,16 @@ def _tracking(quote: Quote, token: str) -> str:
     follow = (f'<div class="card" id="prevenir" data-key="{escape(push.public_key())}"><h2>Être prévenu</h2>'
               '<button type="button">Me prévenir sur ce téléphone</button><p class="muted" role="status"></p></div>'
               if push.enabled() and current < last else "")
-    return f'<div class="card"><h2>Votre commande</h2>{when}<ol class="steps">{steps}</ol></div>{follow}'
+    return f'<div class="card"><h2>Votre commande</h2>{when}<ol class="steps">{steps}</ol></div>{_find_us(place) if current < last else ""}{follow}'
+
+
+def _find_us(place) -> str:
+    """Repère et itinéraire, seulement si le commerçant a choisi de les montrer."""
+    if place is None or not place.is_public:
+        return ""
+    url = desk.directions_url(place)
+    return ('<div class="card"><h2>Nous trouver</h2>' + (f"<p>{escape(place.landmark)}</p>" if place.landmark else "")
+            + (f'<a class="go" href="{escape(url)}" target="_blank" rel="noopener noreferrer">Itinéraire</a>' if url else "") + "</div>")
 
 
 @router.get("/devis/suivi.js", include_in_schema=False)
@@ -206,7 +215,7 @@ def show_quote(token: str, db: Session = Depends(get_db)):
               '<button name="answer" value="accepted">J’accepte ce devis</button>'
               '<button class="no" name="answer" value="refused">Je refuse</button></form></div>'
               if quote.status == "sent" and not expired else "")
-    tracking = _tracking(quote, token)
+    tracking = _tracking(quote, token, desk.location_of(db, quote.shop_id))
     if tracking:
         state = ""  # le suivi dit déjà que la commande est acceptée
     body = (f'<div class="card"><p class="muted">Devis n° {quote.number}</p><h1>{escape(name)}</h1>'

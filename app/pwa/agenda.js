@@ -44,7 +44,7 @@
     const what = item.service_name || item.kind;
     const shop = state.merchant?.shop_name ? ` ${state.merchant.shop_name}` : '';
     return item.status === 'requested' || item.status === 'confirmed'
-      ? `Bonjour ${item.customer_name}, votre rendez-vous est confirmé : ${what}, ${when}. À bientôt !${shop ? '\n' + shop.trim() : ''}`
+      ? `Bonjour ${item.customer_name}, votre rendez-vous est confirmé : ${what}, ${when}.${item.place === 'shop' ? window.whatzabiWayText?.() || '' : ''} À bientôt !${shop ? '\n' + shop.trim() : ''}`
       : `Bonjour ${item.customer_name},`;
   }
 

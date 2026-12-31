@@ -101,9 +101,10 @@
     let lines = (quote?.items || []).map((l) => ({ ...l }));
     if (!lines.length) lines = [{ product_id: null, label: '', quantity: 1, unit_price: 0, unit_cost: 0 }];
     const services = S.list(), products = (state.products || []).filter((p) => !p.service);
+    const M = window.whatzabiMeasures, measures = t.quote_fields.filter(M.isMeasure);
     const box = S.dialog(quote ? `Devis n° ${quote.number}` : order ? 'Nouvelle commande' : 'Nouveau devis', `
       ${S.customerFields(quote?.customer_name, quote?.customer_phone || '')}
-      ${t.quote_fields.map((f) => S.fieldHtml(f, quote?.details?.[f.key])).join('')}
+      ${t.quote_fields.map((f) => (f === measures[0] ? M.html : '') + S.fieldHtml(f, quote?.details?.[f.key])).join('')}
       <section class="field-wide desk-cost"><h3>Prix</h3><div data-lines></div>
         <button type="button" class="ghost" data-line-add>Ajouter une ligne</button><dl class="desk-sum" data-sum role="status"></dl></section>
       <label class="field"><span>Acompte${order ? '' : ' demandé'}</span><input name="deposit" type="number" min="0" step="1" inputmode="numeric" value="${quote?.deposit_amount || ''}"></label>
@@ -112,6 +113,7 @@
     { submit: order ? 'Enregistrer la commande' : 'Enregistrer le devis' });
     const f = box.querySelector('form').elements, holder = box.querySelector('[data-lines]');
     S.wireCustomer(box);
+    M.wire(box, measures);
     const due = box.querySelector('[data-trade-field=delivery_date]');
     if (order && due) { due.required = true; due.min = isoDay(0); }
     const option = (p) => (l) => `<option value="${p.id}"${Number(l.product_id) === Number(p.id) ? ' selected' : ''}>${esc(p.name)}</option>`;

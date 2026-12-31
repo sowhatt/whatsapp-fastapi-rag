@@ -25,7 +25,7 @@
   $('servicesWalkIn').after($('servicesDeliveries'));
   home.querySelector('.home-hero').after($('servicesAlert'));
   $('quickAddSale').after($('quickAppointment'), $('quickQuote'));
-  $('quickAddSale').parentElement.append($('quickOnline'));
+  $('quickAddSale').parentElement.append($('quickCatalog'), $('quickOnline'));
 
   function menu() {
     // Métier pas encore connu (démarrage, pas de réseau) : on garde le menu des services.
@@ -47,6 +47,7 @@
     $('servicesTrade').hidden = !can('settings.update');
     for (const id of ['servicesWalkIn', 'statAppointmentsCard', 'servicesDay', 'quickAppointment']) $(id).hidden = !sells;
     for (const id of ['statQuotesCard', 'quickQuote']) $(id).hidden = !quotes;
+    $('quickCatalog').hidden = !on || $('moreProducts').hidden;
     $('quickOnline').hidden = !on || !window.whatzabiOnlineShop?.available();
     $('servicesWalkIn').querySelector('strong').textContent = walkInLabel();
 

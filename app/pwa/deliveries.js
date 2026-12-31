@@ -41,7 +41,7 @@
   function tellLink(q, label, primary) {
     const stage = stages(q)[at(q)];
     const date = q.due_date && days(q) >= 0 && !['ready', 'delivered'].includes(q.stage) ? ` Livraison prévue le ${write(q.due_date)}.` : '';
-    const text = `Bonjour ${q.customer_name}, ${stage.client.charAt(0).toLowerCase()}${stage.client.slice(1)}${date} Suivez votre commande ici : ${location.origin}${q.public_path}`;
+    const text = `Bonjour ${q.customer_name}, ${stage.client.charAt(0).toLowerCase()}${stage.client.slice(1)}${date} Suivez votre commande ici : ${location.origin}${q.public_path}${['fitting', 'ready'].includes(q.stage) ? window.whatzabiWayText?.() || '' : ''}`;
     return `<a class="desk-link${primary ? ' primary quote-send' : ''}" data-tell target="_blank" rel="noopener" href="https://wa.me/${q.whatsapp || ''}?text=${encodeURIComponent(text)}">${label}</a>`;
   }
 

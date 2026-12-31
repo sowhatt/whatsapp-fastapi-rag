@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -48,6 +48,22 @@ class ServiceSettings(Base):
     # Nombre de clients pris en même temps.
     capacity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     online_booking: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class ShopLocation(Base):
+    """Où se trouve l'atelier. Montré aux clients seulement si le commerçant le choisit : certains travaillent chez eux."""
+
+    __tablename__ = "shop_locations"
+    __table_args__ = (UniqueConstraint("shop_id", name="uq_shop_locations_shop"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    merchant_id: Mapped[int] = mapped_column(ForeignKey("merchants.id"), nullable=False, index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), nullable=False)
+    latitude: Mapped[float | None] = mapped_column(Float(53), nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float(53), nullable=True)
+    landmark: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    is_public: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
 class Quote(Base):

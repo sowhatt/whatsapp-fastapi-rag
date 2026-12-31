@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Whatzabi</title>
   <link rel="manifest" href="/auth/manifest.webmanifest">
-  <link rel="stylesheet" href="/auth/styles.css?v=75-livraisons-20261231">
+  <link rel="stylesheet" href="/auth/styles.css?v=76-atelier-20261231">
   <link rel="stylesheet" href="/auth/express-sale.css?v=7-categories-20261208">
 </head>
 <body>
@@ -134,6 +134,9 @@
         </button>
         <button id="quickQuote" type="button" class="home-action" hidden>
           <span class="home-action-icon">📝</span><span>Nouveau devis</span>
+        </button>
+        <button id="quickCatalog" data-open-tab="products" type="button" class="home-action" hidden>
+          <span class="home-action-icon">🗂️</span><span>Catalogue et prix</span>
         </button>
         <button id="quickOnline" type="button" class="home-action" hidden>
           <span class="home-action-icon">🌐</span><span>Ma page en ligne</span>
@@ -577,6 +580,15 @@
             <span>
               <strong>Ma boutique en ligne</strong>
               <small>Vos produits et commandes sur internet</small>
+            </span>
+            <span aria-hidden="true">›</span>
+          </button>
+
+          <button id="moreLocation" type="button" class="more-menu-item" hidden>
+            <span class="more-menu-icon" aria-hidden="true">📍</span>
+            <span>
+              <strong>Mon adresse et l’itinéraire</strong>
+              <small id="moreLocationInfo">Aider vos clients à vous trouver</small>
             </span>
             <span aria-hidden="true">›</span>
           </button>
@@ -2255,7 +2267,7 @@
   <script src="/auth/quick-auth.js?v=2" defer></script>
   <script src="/auth/passkeys.js?v=1" defer></script>
   <script src="/auth/offline-start.js?v=1-horsligne-20261229" defer></script>
-  <script src="/auth/app.js?v=89-metiers-20261231" defer></script>
+  <script src="/auth/app.js?v=90-atelier-20261231" defer></script>
   <script src="/auth/categories.js?v=1-categories-20261208" defer></script>
   <script src="/auth/product-categories.js?v=1-classement-20261215" defer></script>
   <script src="/auth/customer-statement.js?v=1-releve-20261216" defer></script>
@@ -2276,12 +2288,14 @@
   <script src="/auth/cash-register.js?v=4-accueil-20261123" defer></script>
   <script src="/auth/inventory.js?v=6-services-20261231" defer></script>
   <script src="/auth/activity.js?v=1-journal-20261219" defer></script>
-  <script src="/auth/services.js?v=3-services-20261231" defer></script>
-  <script src="/auth/agenda.js?v=2-services-20261231" defer></script>
-  <script src="/auth/deliveries.js?v=2-livraisons-20261231" defer></script>
-  <script src="/auth/quotes.js?v=3-livraisons-20261231" defer></script>
-  <script src="/auth/metiers.js?v=5-livraisons-20261231" defer></script>
-  <script src="/auth/online-shop.js?v=2-services-20261231" defer></script>
+  <script src="/auth/services.js?v=4-atelier-20261231" defer></script>
+  <script src="/auth/agenda.js?v=3-atelier-20261231" defer></script>
+  <script src="/auth/deliveries.js?v=3-atelier-20261231" defer></script>
+  <script src="/auth/location.js?v=1-atelier-20261231" defer></script>
+  <script src="/auth/measures.js?v=1-atelier-20261231" defer></script>
+  <script src="/auth/quotes.js?v=4-atelier-20261231" defer></script>
+  <script src="/auth/metiers.js?v=6-atelier-20261231" defer></script>
+  <script src="/auth/online-shop.js?v=3-atelier-20261231" defer></script>
 
 
   <div id="catalogSheet" class="catalog-sheet" hidden>
