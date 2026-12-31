@@ -12,7 +12,9 @@ import {stockView} from './views/stock.js';
 import {shopSettingsView} from './views/shop-settings.js';
 import {moduleView} from './views/module-placeholder.js';
 let revision = 0;
+let updateReady = false;
 async function render() {
+  if (updateReady) { location.reload(); return; }
   const current = ++revision;
   releaseAll();
   let content = shell(null);
@@ -79,5 +81,10 @@ window.addEventListener('offline', () => { showNetwork(); if (!isHeld()) { clear
 window.addEventListener('online', () => { showNetwork(); resume(); });
 window.addEventListener('pageshow', event => { if (event.persisted) { if (isHeld()) resume(); else { clearState(); render(); } } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); else if (!isHeld()) { ++revision; clearState(); shell(null); } });
+// Nouvelle version installée : on l'affiche tout de suite, sauf si une saisie est en cours (alors au prochain écran).
+// À la toute première visite, il n'y a rien à remplacer.
+if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { updateReady = true; if (!isHeld() && !document.activeElement?.matches('input,textarea,select')) location.reload(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/merchant/service-worker.js', {scope:'/merchant', updateViaCache:'none'}).catch(() => {});
+// Une application laissée ouverte en arrière-plan ne se recharge pas : on cherche la nouvelle version à chaque retour.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) navigator.serviceWorker?.getRegistration('/merchant').then(found => found?.update()).catch(() => {}); });
 startRouter(render); render();
