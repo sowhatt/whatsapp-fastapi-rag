@@ -13,7 +13,28 @@
   const say = (text) => { $('onlineShopStatus').textContent = text || ''; };
   const offline = (error) => error?.isNetworkError || !navigator.onLine;
 
+  // Métier de service : la page sert à réserver, pas à commander. Mêmes écrans, autres mots.
+  const WORDS = {
+    goods: { title: 'Ma boutique en ligne', info: 'Vos produits et commandes sur internet', open: 'Ouvrez votre boutique en ligne',
+      text: 'Vos clients voient vos produits et commandent depuis leur téléphone. Vous choisissez les produits à montrer.',
+      note: 'La page est visible dès l’ouverture par ceux qui ont l’adresse, sans aucun produit tant que vous n’en publiez pas.',
+      create: 'Ouvrir ma boutique en ligne', manage: 'Gérer mes produits et commandes' },
+    services: { title: 'Ma page en ligne', info: 'Vos clients réservent et demandent un devis', open: 'Ouvrez votre page en ligne',
+      text: 'Vos clients voient vos services, vos prix et vos créneaux libres. Ils réservent ou demandent un devis depuis leur téléphone, et vous confirmez.',
+      note: 'La page est visible dès l’ouverture par ceux qui ont l’adresse, avec vos services, leurs prix et les horaires de votre agenda : vérifiez-les d’abord. Les noms de vos clients n’y sont jamais montrés.',
+      create: 'Ouvrir ma page en ligne', manage: 'Gérer ma page' },
+  };
+  function words() {
+    const w = WORDS[window.whatzabiServices?.active() ? 'services' : 'goods'];
+    item.querySelector('strong').textContent = w.title;
+    item.querySelector('small').textContent = w.info;
+    for (const [id, text] of [['Title', w.title], ['NewTitle', w.open], ['NewText', w.text], ['NewNote', w.note], ['Create', w.create], ['Manage', w.manage]]) $('onlineShop' + id).textContent = text;
+  }
+  window.addEventListener('whatzabi:trade', words);
+
   function render() {
+    words();
+    window.dispatchEvent(new Event('whatzabi:online'));
     const ready = Boolean(shop?.available);
     $('onlineShopNew').hidden = !ready || shop.exists;
     $('onlineShopReady').hidden = !ready || !shop.exists;
@@ -26,6 +47,8 @@
     $('onlineShopState').textContent = shop.is_active ? 'En ligne' : 'Hors ligne';
     $('onlineShopState').classList.toggle('off', !shop.is_active);
     $('onlineShopShare').hidden = !shop.is_active;
+    $('onlineShopView').hidden = !shop.is_active || !/^https?:\/\//.test(shop.public_url || '');
+    if (!$('onlineShopView').hidden) $('onlineShopView').href = shop.public_url;
     $('onlineShopOffline').hidden = shop.is_active;
   }
 
@@ -88,4 +111,5 @@
     if (name === 'onlineShop') void load();
     else if (name === 'more') void load({ silent: true });
   };
+  window.whatzabiOnlineShop = { available: () => key() === account && Boolean(shop?.available), check: () => { if (key() !== account || !shop) void load({ silent: true }); } };
 })();

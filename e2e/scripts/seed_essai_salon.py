@@ -39,6 +39,9 @@ def main() -> None:
     from app.auth import hash_password
     with engine.begin() as c:
         if c.execute(text("SELECT 1 FROM merchants WHERE whatsapp_number = :p"), {"p": PHONE}).scalar():
+            if inspect(engine).has_table("online_stores"):  # quartier inventé, pour voir la page complète
+                c.execute(text("UPDATE online_stores SET address = 'Akpakpa (quartier d’essai)' "
+                               "WHERE slug = 'salon-awa-essai' AND address IS NULL"))
             print("Salon : déjà présent, rien à faire.")
             return
         pw = hash_password(os.environ["RECETTE_PASSWORD"])

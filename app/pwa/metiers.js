@@ -22,6 +22,7 @@
   home.querySelector('.home-stats').prepend($('statAppointmentsCard'), $('statQuotesCard'));
   home.querySelector('.home-actions').closest('.home-section').before($('servicesDay'));
   $('quickAddSale').after($('quickAppointment'), $('quickQuote'));
+  $('quickAddSale').parentElement.append($('quickOnline'));
 
   function menu() {
     // Métier pas encore connu (démarrage, pas de réseau) : on garde le menu des services.
@@ -43,6 +44,7 @@
     $('servicesTrade').hidden = !can('settings.update');
     for (const id of ['servicesWalkIn', 'statAppointmentsCard', 'servicesDay', 'quickAppointment']) $(id).hidden = !sells;
     for (const id of ['statQuotesCard', 'quickQuote']) $(id).hidden = !quotes;
+    $('quickOnline').hidden = !on || !window.whatzabiOnlineShop?.available();
     $('servicesWalkIn').querySelector('strong').textContent = walkInLabel();
 
     const mine = data?.scope === scope() ? data : null;
@@ -73,6 +75,7 @@
     await S.load();
     render();
     if (!S.active()) return;
+    window.whatzabiOnlineShop?.check();
     const quiet = (promise) => promise.catch((error) => { if (error.isNetworkError || !navigator.onLine) throw error; return null; });
     const agenda = (day) => (can('sale.create') ? quiet(api(`/pwa/agenda?since=${day}&until=${day}`)) : null);
     try {
@@ -130,6 +133,8 @@
   $('servicesWalkIn').addEventListener('click', walkIn);
   $('quickAppointment').addEventListener('click', () => window.whatzabiAgenda.openForm({}, { fresh: true }));
   $('quickQuote').addEventListener('click', () => window.whatzabiQuotes.openForm());
+  $('quickOnline').addEventListener('click', () => showTab('onlineShop'));
+  window.addEventListener('whatzabi:online', () => { if (visible()) render(); });
   $('statQuotesCard').addEventListener('click', () => showTab('quotes'));
   for (const id of ['statAppointmentsCard', 'servicesAgenda']) $(id).addEventListener('click', () => showTab('agenda'));
   $('servicesTrade').addEventListener('click', () => $('moreSettings').click());

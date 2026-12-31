@@ -124,6 +124,9 @@
         <button id="quickQuote" type="button" class="home-action" hidden>
           <span class="home-action-icon">📝</span><span>Nouveau devis</span>
         </button>
+        <button id="quickOnline" type="button" class="home-action" hidden>
+          <span class="home-action-icon">🌐</span><span>Ma page en ligne</span>
+        </button>
       </div>
 
       <section id="dashboard" class="panel active home-panel">
@@ -945,19 +948,19 @@
         <div class="panel-heading">
           <div>
             <span class="eyebrow">Sur internet</span>
-            <h2>Ma boutique en ligne</h2>
+            <h2 id="onlineShopTitle">Ma boutique en ligne</h2>
           </div>
         </div>
         <p id="onlineShopStatus" class="muted" role="status" aria-live="polite"></p>
 
         <article id="onlineShopNew" class="card online-shop-card" hidden>
-          <h3>Ouvrez votre boutique en ligne</h3>
-          <p>Vos clients voient vos produits et commandent depuis leur téléphone. Vous choisissez les produits à montrer.</p>
+          <h3 id="onlineShopNewTitle">Ouvrez votre boutique en ligne</h3>
+          <p id="onlineShopNewText">Vos clients voient vos produits et commandent depuis leur téléphone. Vous choisissez les produits à montrer.</p>
           <dl>
             <dt>Nom affiché</dt><dd id="onlineShopNewName"></dd>
             <dt>Adresse</dt><dd id="onlineShopNewAddress"></dd>
           </dl>
-          <p class="muted small">L’adresse ne change plus après l’ouverture. Si le nom n’est pas le bon, corrigez-le d’abord dans Paramètres. La page est visible dès l’ouverture par ceux qui ont l’adresse, sans aucun produit tant que vous n’en publiez pas.</p>
+          <p class="muted small">L’adresse ne change plus après l’ouverture. Si le nom n’est pas le bon, corrigez-le d’abord dans Paramètres. <span id="onlineShopNewNote">La page est visible dès l’ouverture par ceux qui ont l’adresse, sans aucun produit tant que vous n’en publiez pas.</span></p>
           <button id="onlineShopCreate" type="button">Ouvrir ma boutique en ligne</button>
         </article>
 
@@ -968,6 +971,7 @@
           </div>
           <p id="onlineShopAddress" class="online-shop-address"></p>
           <p id="onlineShopOffline" class="muted small" hidden>Vos clients ne voient pas cette boutique pour le moment.</p>
+          <a id="onlineShopView" class="desk-link" target="_blank" rel="noopener">Voir la page comme mes clients</a>
           <button id="onlineShopManage" type="button">Gérer mes produits et commandes</button>
           <button id="onlineShopShare" type="button" class="ghost">Partager l’adresse à mes clients</button>
         </article>
@@ -2263,8 +2267,8 @@
   <script src="/auth/services.js?v=3-services-20261231" defer></script>
   <script src="/auth/agenda.js?v=2-services-20261231" defer></script>
   <script src="/auth/quotes.js?v=2-services-20261231" defer></script>
-  <script src="/auth/metiers.js?v=3-services-20261231" defer></script>
-  <script src="/auth/online-shop.js?v=1-boutique-20261230" defer></script>
+  <script src="/auth/metiers.js?v=4-services-20261231" defer></script>
+  <script src="/auth/online-shop.js?v=2-services-20261231" defer></script>
 
 
   <div id="catalogSheet" class="catalog-sheet" hidden>

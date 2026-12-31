@@ -1,4 +1,4 @@
-const CACHE = 'whatzabi-pwa-v135-services-20261231';
+const CACHE = 'whatzabi-pwa-v136-services-20261231';
 const ASSETS = [
   '/auth/express-sale.css?v=7-categories-20261208',
   '/auth/app',
@@ -30,8 +30,8 @@ const ASSETS = [
   '/auth/services.js?v=3-services-20261231',
   '/auth/agenda.js?v=2-services-20261231',
   '/auth/quotes.js?v=2-services-20261231',
-  '/auth/metiers.js?v=3-services-20261231',
-  '/auth/online-shop.js?v=1-boutique-20261230',
+  '/auth/metiers.js?v=4-services-20261231',
+  '/auth/online-shop.js?v=2-services-20261231',
   '/auth/manifest.webmanifest',
   '/auth/icon.svg',
   // Whatzabi Service : même application, autre accueil et autres couleurs.
