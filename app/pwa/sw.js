@@ -1,4 +1,4 @@
-const CACHE = 'whatzabi-pwa-v137-livraisons-20261231';
+const CACHE = 'whatzabi-pwa-v138-livraisons-20261231';
 const ASSETS = [
   '/auth/express-sale.css?v=7-categories-20261208',
   '/auth/app',
@@ -29,7 +29,7 @@ const ASSETS = [
   '/auth/activity.js?v=1-journal-20261219',
   '/auth/services.js?v=3-services-20261231',
   '/auth/agenda.js?v=2-services-20261231',
-  '/auth/deliveries.js?v=1-livraisons-20261231',
+  '/auth/deliveries.js?v=2-livraisons-20261231',
   '/auth/quotes.js?v=3-livraisons-20261231',
   '/auth/metiers.js?v=5-livraisons-20261231',
   '/auth/online-shop.js?v=2-services-20261231',
