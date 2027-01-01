@@ -365,3 +365,11 @@ def test_l_itineraire_n_apparait_que_si_le_commercant_le_montre(db, monkeypatch)
     page = _page(db, monkeypatch, f"/shop/{store.slug}").text
     assert "destination=6.365432,2.418300" in page and "Itinéraire" in page and "Face à la &lt;pharmacie&gt;" in page
     assert _json_ld(page)["geo"] == {"@type": "GeoCoordinates", "latitude": 6.365432, "longitude": 2.4183}
+
+
+def test_changer_de_metier_change_les_mots_des_services_deja_crees(db):
+    _, _, product, store = salon(db, trade="tailoring", business="hairdressing", minutes=240)
+    info = desk.services_of(merchant_id=store.merchant_id, db=db)[product.id]
+    shown = requests.service_payload(info=info, merchant_id=store.merchant_id, db=db)
+    assert shown["appointment_kind"] == "Rendez-vous" and shown["place_label"] == "Au salon"
+    assert [f["key"] for f in shown["quote_fields"]] == ["style", "hair_length", "people"]

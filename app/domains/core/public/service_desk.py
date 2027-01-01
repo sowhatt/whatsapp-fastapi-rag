@@ -74,7 +74,9 @@ def services_of(*, merchant_id: int, db: Session, product_id: int | None = None)
                    ).where(c.merchant_id == merchant_id)
     if product_id is not None:
         query = query.where(c.product_id == product_id)
-    return {row[0]: ServiceInfo(*row[1:6], row[6] or {}) for row in db.execute(query)}
+    # Le métier choisi aujourd'hui décide des mots et des questions, même pour un service créé sous un autre.
+    trade = merchant_trade(merchant_id=merchant_id, db=db)
+    return {row[0]: ServiceInfo(trade or row[1], *row[2:6], row[6] or {}) for row in db.execute(query)}
 
 
 def merchant_trade(*, merchant_id: int, db: Session) -> str | None:
