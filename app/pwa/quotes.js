@@ -8,7 +8,7 @@
   const LABEL = { requested: 'Demande en ligne', draft: 'À envoyer', sent: 'Envoyé', accepted: 'Accepté', refused: 'Refusé', sold: 'Vendu' };
   const D = window.whatzabiDeliveries;
   const FILTERS = {
-    todo: ['À traiter', (q) => ['requested', 'draft'].includes(q.status) || (q.status === 'accepted' && !q.stage)],
+    todo: ['À traiter', (q) => ['requested', 'draft'].includes(q.status) || (q.status === 'accepted' && !(q.stage && D.active()))],
     sent: ['En attente du client', (q) => q.status === 'sent'],
     all: ['Tous', () => true],
   };
@@ -64,7 +64,7 @@
     const ready = ['draft', 'sent'].includes(q.status) && q.items.length;
     const open = ['requested', 'draft', 'sent'].includes(q.status);
     return `<article class="card quote-card" data-quote="${q.id}">
-      <div class="quote-head"><div><h3>${esc(q.customer_name)}</h3><p class="muted">Devis n° ${q.number} · ${esc(fmtDueDate(q.created_at.slice(0, 10)))}</p></div>
+      <div class="quote-head"><div><h3>${esc(q.customer_name)}</h3><p class="muted">Devis n° ${q.number}${q.trade && q.trade !== S.desk()?.trade ? ` (${esc(S.trade(q.trade).label.toLowerCase())})` : ''} · ${esc(fmtDueDate(q.created_at.slice(0, 10)))}</p></div>
         <span class="badge quote-${q.expired ? 'refused' : q.status}">${label}</span></div>
       ${q.items.length ? `<ul class="quote-lines">${q.items.map((l) => `<li><span>${esc(l.label)}${l.quantity > 1 ? ` × ${l.quantity}` : ''}</span><span>${fmt(l.quantity * l.unit_price)}</span></li>`).join('')}</ul>
       <p class="quote-total"><span>Total</span><strong>${fmt(q.total_amount)}</strong></p>` : ''}
@@ -219,7 +219,7 @@
     if (action === 'sell') return void sell(q.id);
     if (action === 'plan') return window.whatzabiAgenda.openForm({ customer_name: q.customer_name, customer_phone: q.customer_phone, quote_id: q.id,
       product_id: q.items.find((l) => S.list().some((p) => p.id === l.product_id))?.product_id || null,
-      address: q.details.address || '', kind: S.trade(q.trade).appointments.at(-1) });
+      address: q.details.address || '', kind: S.trade().appointments.at(-1) });
     try {
       if (action === 'copy') {
         // Le lien ne s'ouvre qu'une fois le devis envoyé.
@@ -233,11 +233,12 @@
       }
       if (action === 'sent') return await markSent(q);
       await decide(q.id, action);
-      if (action === 'accepted') toast(q.stage || D.active() ? 'Devis accepté. La commande est dans « À livrer ».' : 'Devis accepté. Fixez le rendez-vous ou faites la vente.');
+      if (action === 'accepted') toast(D.active() ? 'Devis accepté. La commande est dans « À livrer ».' : 'Devis accepté. Fixez le rendez-vous ou faites la vente.');
     } catch (error) { toast(error.message || 'Action impossible.'); }
   });
   $('quoteAdd').addEventListener('click', () => openForm());
   $('quoteOrder').addEventListener('click', () => openForm(null, { order: true }));
+  window.addEventListener('whatzabi:trade', render);
   window.addEventListener('whatzabi:deliveries', () => { if ($('quotes').classList.contains('active')) render(); });
 
   const baseShowTab = window.showTab;

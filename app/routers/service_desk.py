@@ -217,7 +217,7 @@ def _write_service(db: Session, payload: ServiceIn, product: Product | None) -> 
     created = product is None
     if created:
         product = Product(merchant_id=merchant_id, unit="prestation", stock=0, threshold=0)
-        sheet = ServiceSheet(merchant_id=merchant_id, trade=_trade(db))
+        sheet = ServiceSheet(merchant_id=merchant_id)
     else:
         sheet = desk.sheet_of(db, product.id)
     product.name, product.category_id = name[:1].upper() + name[1:], payload.category_id
@@ -229,8 +229,11 @@ def _write_service(db: Session, payload: ServiceIn, product: Product | None) -> 
     sheet.product_id = product.id
     sheet.duration_minutes, sheet.hour_value, sheet.labour_cost = payload.duration_minutes, payload.hour_value, labour
     sheet.place, sheet.price_from, sheet.supplies = payload.place, payload.price_from, supplies
-    # Une fiche garde les champs du métier avec lequel elle a été créée.
-    sheet.details = _details(payload.details, config_for(sheet.trade)["service_fields"])
+    # La fiche suit le métier choisi aujourd'hui ; ce qui était noté pour l'ancien reste, au cas où l'on y revient.
+    sheet.trade = _trade(db)
+    fields = config_for(sheet.trade)["service_fields"]
+    kept = {key: value for key, value in (sheet.details or {}).items() if key not in {f["key"] for f in fields}}
+    sheet.details = {**kept, **_details(payload.details, fields)}
     db.add(sheet)
 
     # La valeur de l'heure sert de point de départ à la prochaine fiche.

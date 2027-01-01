@@ -195,6 +195,7 @@
     if (stepButton) steps().find((s) => s.key === stepButton.dataset.onbStep)?.run();
   });
 
+  window.addEventListener('whatzabi:trade', render);
   window.whatzabiOnboarding = { render, apply, openTypeSheet, openCategorySheet };
   render();
 })();

@@ -6,6 +6,8 @@
   let mode = 'service';
   let editing = null;
   let drawnTrade = null;
+  let shownTrade;
+  let readAt = 0;
   let supplies = [];
 
   const active = () => Boolean(desk?.is_service_trade);
@@ -19,14 +21,25 @@
     return h ? `${h} h${m ? ' ' + String(m).padStart(2, '0') : ''}` : `${m} min`;
   }
 
+  /** Le métier a pu changer sur un autre téléphone : l'accueil revérifie, sans redessiner pour rien. */
+  async function check() {
+    if (!desk || Date.now() - readAt < 20000) return load();
+    try {
+      const fresh = await api('/pwa/service-desk'), changed = fresh.trade !== desk.trade;
+      desk = fresh;
+      readAt = Date.now();
+      if (changed) redraw();
+    } catch { /* hors ligne : le dernier métier connu reste */ }
+    return desk;
+  }
+
   async function load(force = false) {
     if (!state.merchant?.id || !can('product.read')) return null;
     if (loading) { await loading; if (!force) return desk; }
     if (desk && !force) return desk;
-    loading = api('/pwa/service-desk').then((data) => { desk = data; }).catch(() => {}).finally(() => { loading = null; });
+    loading = api('/pwa/service-desk').then((data) => { desk = data; readAt = Date.now(); }).catch(() => {}).finally(() => { loading = null; });
     await loading;
-    paint();
-    explainTrade();
+    redraw();
     return desk;
   }
 
@@ -41,8 +54,8 @@
     $('productCreateCard').classList.toggle('desk-off', form && mode === 'service');
     document.querySelectorAll('[data-service-mode]').forEach((button) =>
       button.setAttribute('aria-pressed', String(button.dataset.serviceMode === mode)));
-    // Métier changé : la fiche vierge suit ; une modification en cours est gardée.
-    if (form && mode === 'service' && (!$('serviceForm') || (!editing && drawnTrade !== desk.trade))) drawForm();
+    // Métier changé : la fiche suit.
+    if (form && mode === 'service' && (!$('serviceForm') || drawnTrade !== desk.trade)) drawForm();
     stockBlocks();
     $('moreServicesApp').hidden = !on || document.body.dataset.app === 'services';
     window.dispatchEvent(new Event('whatzabi:trade'));
@@ -52,6 +65,15 @@
   function stockBlocks() {
     $('products').classList.toggle('only-services', active() && !(state.products || []).some((p) => !p.service));
     $('productSearchTitle').textContent = active() ? 'Rechercher un service ou un produit' : 'Rechercher dans le stock';
+  }
+
+  /** Appelé chaque fois que la liste du catalogue est dessinée. */
+  function catalogDrawn() { shownTrade = desk?.trade; stockBlocks(); }
+  /** Le catalogue dit le lieu et les boutons avec les mots du métier : il est redessiné quand le métier change. */
+  function redraw() {
+    if (desk && state.products?.length && shownTrade !== desk.trade) window.render();
+    else paint();
+    explainTrade();
   }
 
   function setMode(next) {
@@ -95,7 +117,7 @@
   function drawForm() {
     drawnTrade = desk.trade;
     const service = editing?.service;
-    const t = trade(service?.trade);
+    const t = trade(); // le métier d'aujourd'hui, même pour un service créé sous un autre
     const minutes = service?.duration_minutes ?? t.default_minutes;
     supplies = (service?.supplies || []).map((s) => ({ ...s }));
     const card = $('serviceCard');
@@ -136,7 +158,7 @@
   }
 
   function drawSupplies() {
-    const t = trade(editing?.service?.trade);
+    const t = trade();
     const products = (state.products || []).filter((p) => !p.service);
     $('supplyList').innerHTML = supplies.map((s, i) => `
       <div class="desk-supply" data-supply="${i}">
@@ -289,12 +311,12 @@
   const photo = (product) => (window.whatzabiOnlineShop?.available()
     ? `<button type="button" class="ghost product-stock-action" data-photo-of="${product.id}">📷 Photo</button>` : '');
   window.whatzabiServices = {
-    active, load, explainTrade, trade, duration, dialog, onSubmit, customerFields, wireCustomer, customerId, fieldHtml, readFields, stockBlocks,
+    active, load, check, explainTrade, trade, duration, dialog, onSubmit, customerFields, wireCustomer, customerId, fieldHtml, readFields, catalogDrawn,
     desk: () => desk,
     setDesk: (data) => { desk = data; },
     mode: setMode,
     list: () => (state.products || []).filter((p) => p.service && !p.service.is_quote_line),
-    summary: (product) => `${duration(product.service.duration_minutes)} · ${trade(product.service.trade)?.places?.[product.service.place] || { shop: 'Sur place', home: 'À domicile', both: 'Sur place ou à domicile' }[product.service.place]}`,
+    summary: (product) => `${duration(product.service.duration_minutes)} · ${trade()?.places?.[product.service.place] || { shop: 'Sur place', home: 'À domicile', both: 'Sur place ou à domicile' }[product.service.place]}`,
     button: (product) => (priced() && active() ? `<div class="product-stock-actions"><button type="button" class="ghost product-stock-action" data-edit-service="${product.id}">Modifier</button>${photo(product)}</div>` : ''),
     photo: (product) => (priced() && active() ? photo(product) : ''),
     edit(product) {

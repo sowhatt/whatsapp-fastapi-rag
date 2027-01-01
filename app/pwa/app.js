@@ -1376,7 +1376,7 @@ function render() {
       services ? `${services} service${services > 1 ? 's' : ''}` : '',
       goods || !services ? `${goods} produit${goods > 1 ? 's' : ''}` : '',
     ].filter(Boolean).join(', ');
-    window.whatzabiServices?.stockBlocks();
+    window.whatzabiServices?.catalogDrawn();
   }
 
   $('productList').innerHTML = filteredProducts.length

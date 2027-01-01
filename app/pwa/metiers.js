@@ -72,7 +72,7 @@
     $('statAppointments').textContent = mine?.items ? String(items.length + done.length) : '—';
     $('statAppointmentsInfo').textContent = requests.length ? `Aujourd’hui · ${requests.length} à confirmer ›` : 'Aujourd’hui ›';
     const asked = (mine?.quotes || []).filter((q) => q.status === 'requested').length;
-    const accepted = (mine?.quotes || []).filter((q) => q.status === 'accepted' && !q.stage).length;
+    const accepted = (mine?.quotes || []).filter((q) => q.status === 'accepted' && !(q.stage && D.active())).length;
     const drafts = (mine?.quotes || []).filter((q) => q.status === 'draft').length;
     $('statQuotes').textContent = mine?.quotes ? String(asked + accepted + drafts) : '—';
     $('statQuotesInfo').textContent = `${[asked && count(asked, 'demande', 'demandes'),
@@ -120,7 +120,7 @@
   async function load() {
     if (!state.merchant?.id || !token || state.offline) return;
     const current = ++sequence, forScope = scope();
-    await S.load();
+    await S.check();
     render();
     if (!S.active()) return;
     window.whatzabiOnlineShop?.check();

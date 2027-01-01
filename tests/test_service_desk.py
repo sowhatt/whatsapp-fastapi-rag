@@ -366,3 +366,21 @@ def test_a_service_gets_no_barcode(db):
     with pytest.raises(HTTPException) as refused:
         generate_internal_barcode(service["id"] if isinstance(service, dict) else service.id, db, None)
     assert refused.value.status_code == 400
+
+
+def test_a_service_follows_the_trade_chosen_today_and_keeps_the_old_notes(db):
+    merchant = db.query(Merchant).one()
+    merchant.business_type = "tailoring"
+    db.commit()
+    dress = r.create_service(r.ServiceIn(name="Robe", price=20000, duration_minutes=240, hour_value=0,
+                                         details={"fabric": "Au choix", "lead_days": 7}), db, None)
+    edit = lambda **details: r.update_service(dress.id, r.ServiceIn(  # noqa: E731
+        name="Robe", price=20000, duration_minutes=60, hour_value=0, details=details), db, None).service
+    merchant.business_type = "hairdressing"
+    db.commit()
+    service = edit(audience="Femme")
+    assert service["trade"] == "hairdressing"
+    assert service["details"] == {"fabric": "Au choix", "lead_days": 7, "audience": "Femme"}
+    merchant.business_type = "tailoring"
+    db.commit()
+    assert edit(lead_days="3")["details"] == {"audience": "Femme", "lead_days": 3}
