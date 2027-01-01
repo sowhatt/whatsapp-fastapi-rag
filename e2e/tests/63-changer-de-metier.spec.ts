@@ -48,6 +48,7 @@ test('changer de métier change tous les écrans, dans les deux sens, sans rien 
       await expect(page.locator('#servicesWalkIn')).toContainText(sewing ? 'Client sans' : 'Cliente sans');
       await page.waitForTimeout(400);
       await clean('#dashboard');
+      await expect(page.locator('.home-hero .eyebrow')).toContainText(sewing ? 'Couture' : 'Coiffure');
       await page.screenshot(shot(`${step}-accueil`));
       await page.locator('#servicesWalkIn').click();
       await expect(box).toContainText(robe);

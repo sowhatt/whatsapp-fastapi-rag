@@ -5146,6 +5146,7 @@ function renderStockIntelligence() {
 
   if ($('statLowStock')) {
     $('statLowStock').textContent = String(toOrder);
+    $('statLowStockCard')?.classList.toggle('home-stat-alert', toOrder > 0); // rouge : seulement s'il faut commander
   }
 
   if ($('statStockInsight')) {

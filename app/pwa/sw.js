@@ -1,11 +1,11 @@
-const CACHE = 'whatzabi-pwa-v142-metier-20270101';
+const CACHE = 'whatzabi-pwa-v143-accueil-20270101';
 const ASSETS = [
   '/auth/express-sale.css?v=7-categories-20261208',
   '/auth/app',
   '/auth/styles.css?v=78-retours-20270101',
   '/auth/offline-start.js?v=1-horsligne-20261229',
   '/auth/retail.js?v=1-detail-20261229',
-  '/auth/app.js?v=92-metier-20270101',
+  '/auth/app.js?v=93-accueil-20270101',
   '/auth/categories.js?v=1-categories-20261208',
   '/auth/product-categories.js?v=1-classement-20261215',
   '/auth/customer-statement.js?v=2-mesures-20261231',
@@ -24,7 +24,7 @@ const ASSETS = [
   '/auth/price-changes.js?v=2-prix-20261125',
   '/auth/price-requests.js?v=1-demandes-20261125',
   '/auth/push.js?v=4-retours-20270101',
-  '/auth/cash-register.js?v=4-accueil-20261123',
+  '/auth/cash-register.js?v=5-accueil-20270101',
   '/auth/inventory.js?v=6-services-20261231',
   '/auth/activity.js?v=1-journal-20261219',
   '/auth/services.js?v=6-metier-20270101',
@@ -33,7 +33,7 @@ const ASSETS = [
   '/auth/location.js?v=1-atelier-20261231',
   '/auth/measures.js?v=2-mesures-20261231',
   '/auth/quotes.js?v=6-metier-20270101',
-  '/auth/metiers.js?v=8-metier-20270101',
+  '/auth/metiers.js?v=9-accueil-20270101',
   '/auth/online-shop.js?v=3-atelier-20261231',
   '/auth/manifest.webmanifest',
   '/auth/icon.svg',

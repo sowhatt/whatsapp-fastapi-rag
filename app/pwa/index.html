@@ -124,6 +124,10 @@
           <button id="servicesDeliveriesAdd" type="button" class="primary-action">Nouvelle commande</button>
           <div id="servicesDeliveriesList" class="list"></div>
         </section>
+        <section id="servicesRequests" class="home-section" hidden>
+          <div class="home-section-heading"><h2>Demandes à confirmer</h2></div>
+          <div id="servicesRequestList" class="list"></div>
+        </section>
         <section id="servicesDay" class="home-section" hidden>
           <div class="home-section-heading"><h2>Rendez-vous du jour</h2><button id="servicesAgenda" type="button" class="text-action">Agenda</button></div>
           <p id="servicesStatus" class="muted desk-status" role="status" aria-live="polite"></p>
@@ -1109,7 +1113,7 @@
 
         <div id="cashClosedBox" class="card" hidden>
           <h3>Ouvrir la caisse</h3>
-          <p class="muted">Compte les espèces présentes dans le tiroir avant de commencer à vendre.</p>
+          <p class="muted">Comptez les espèces présentes dans le tiroir avant de commencer à vendre.</p>
           <label>Fond de caisse (espèces comptées)
             <input id="cashOpenFloat" type="number" inputmode="numeric" min="0" step="1" placeholder="0">
           </label>
@@ -2267,7 +2271,7 @@
   <script src="/auth/quick-auth.js?v=2" defer></script>
   <script src="/auth/passkeys.js?v=1" defer></script>
   <script src="/auth/offline-start.js?v=1-horsligne-20261229" defer></script>
-  <script src="/auth/app.js?v=92-metier-20270101" defer></script>
+  <script src="/auth/app.js?v=93-accueil-20270101" defer></script>
   <script src="/auth/categories.js?v=1-categories-20261208" defer></script>
   <script src="/auth/product-categories.js?v=1-classement-20261215" defer></script>
   <script src="/auth/customer-statement.js?v=2-mesures-20261231" defer></script>
@@ -2285,7 +2289,7 @@
   <script src="/auth/price-changes.js?v=2-prix-20261125" defer></script>
   <script src="/auth/price-requests.js?v=1-demandes-20261125" defer></script>
   <script src="/auth/push.js?v=4-retours-20270101" defer></script>
-  <script src="/auth/cash-register.js?v=4-accueil-20261123" defer></script>
+  <script src="/auth/cash-register.js?v=5-accueil-20270101" defer></script>
   <script src="/auth/inventory.js?v=6-services-20261231" defer></script>
   <script src="/auth/activity.js?v=1-journal-20261219" defer></script>
   <script src="/auth/services.js?v=6-metier-20270101" defer></script>
@@ -2294,7 +2298,7 @@
   <script src="/auth/location.js?v=1-atelier-20261231" defer></script>
   <script src="/auth/measures.js?v=2-mesures-20261231" defer></script>
   <script src="/auth/quotes.js?v=6-metier-20270101" defer></script>
-  <script src="/auth/metiers.js?v=8-metier-20270101" defer></script>
+  <script src="/auth/metiers.js?v=9-accueil-20270101" defer></script>
   <script src="/auth/online-shop.js?v=3-atelier-20261231" defer></script>
 
 

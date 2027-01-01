@@ -15,7 +15,7 @@
     $('statCash').textContent = s ? 'Ouverte' : 'Fermée';
     $('statCashDetail').textContent = s
       ? (sellerBlind() ? `Depuis ${when(s.opened_at)} ›` : `Attendu ${money(s.expected_cash)} ›`)
-      : (current.required ? 'Ouverture obligatoire ›' : 'Touche pour ouvrir ›');
+      : (current.required ? 'Ouverture obligatoire ›' : 'Touchez pour ouvrir ›');
     card.classList.toggle('home-stat-alert', !s && !!current.required);
   }
 
@@ -139,7 +139,7 @@
 
   $('cashOpenBtn').addEventListener('click', async () => {
     const value = $('cashOpenFloat').value;
-    if (value === '' || Number(value) < 0) { toast('Indique les espèces comptées (0 si le tiroir est vide).'); return; }
+    if (value === '' || Number(value) < 0) { toast('Indiquez les espèces comptées (0 si le tiroir est vide).'); return; }
     try {
       await api('/pwa/cash/open', { method: 'POST', body: JSON.stringify({ opening_float: Number(value), note: $('cashOpenNote').value || null }) });
       $('cashOpenFloat').value = ''; $('cashOpenNote').value = '';
@@ -152,7 +152,7 @@
 
   $('cashCloseBtn').addEventListener('click', async () => {
     const value = $('cashCountedInput').value;
-    if (value === '' || Number(value) < 0) { toast('Compte les espèces du tiroir avant de fermer.'); return; }
+    if (value === '' || Number(value) < 0) { toast('Comptez les espèces du tiroir avant de fermer.'); return; }
     const reason = $('cashReasonInput').value.trim();
     try {
       const result = await api('/pwa/cash/close', { method: 'POST', body: JSON.stringify({ counted_cash: Number(value), reason: reason || null }) });

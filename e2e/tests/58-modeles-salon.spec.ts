@@ -93,5 +93,5 @@ test('le salon montre un modèle, une cliente le choisit et réserve', async ({ 
   await page.locator('#phone').fill(OWNER.phone);
   await page.locator('#password').fill(OWNER.password);
   await page.locator('#loginForm button[type=submit]').click();
-  await expect(page.locator('#servicesList .agenda-item', { hasText: `Afi ${id}` })).toContainText('Modèle choisi : « Nattes collées »');
+  await expect(page.locator('#servicesRequestList .agenda-item', { hasText: `Afi ${id}` })).toContainText('Modèle choisi : « Nattes collées »');
 });

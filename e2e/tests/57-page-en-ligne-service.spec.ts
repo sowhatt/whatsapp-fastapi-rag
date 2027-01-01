@@ -59,5 +59,5 @@ test('le salon ouvre sa page, une cliente y réserve, la demande arrive dans l�
   await phone.close();
 
   await page.locator('.bottom-nav [data-tab=dashboard]').click();
-  await expect(page.locator('#servicesList .agenda-item', { hasText: `Afi ${id}` })).toContainText('À confirmer');
+  await expect(page.locator('#servicesRequestList .agenda-item', { hasText: `Afi ${id}` })).toContainText('À confirmer');
 });

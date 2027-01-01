@@ -70,3 +70,31 @@ test('le tailleur voit ses livraisons d’abord, son métier n’est pas redeman
     await expect(page.locator('#barcodeEngineCard')).toBeVisible();
   } finally { await setTrade(cur.business_type); }
 });
+
+test('une demande pour un autre jour n’est pas rangée dans les rendez-vous du jour, et un stock à 0 n’est pas en rouge', async ({ page }) => {
+  await page.route('**/pwa/service-desk', async (route) => {
+    const response = await route.fetch(), desk = await response.json();
+    await route.fulfill({ response, json: { ...desk, trade: 'hairdressing', is_service_trade: true } });
+  });
+  const visit = (id: number, customer_name: string, starts_at: string, status: string) => ({ id, customer_name, starts_at, status, kind: 'Rendez-vous',
+    product_id: null, service_name: null, duration_minutes: 60, place: 'shop', source: 'online', whatsapp: null });
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Porto-Novo' });
+  const asked = visit(2, 'Afi', '2030-01-07T09:00', 'requested');
+  await page.route('**/pwa/agenda?*', (route) => route.fulfill({ json: { now: `${today}T08:00`, items: [visit(1, 'Mireille', `${today}T10:00`, 'confirmed')], requests: [asked] } }));
+  await page.route('**/pwa/quotes', (route) => route.fulfill({ json: [] }));
+  await page.goto('/auth/metiers');
+  await page.locator('#phone').fill(OWNER.phone);
+  await page.locator('#password').fill(OWNER.password);
+  await page.locator('#loginForm button[type=submit]').click();
+  await expect(page.locator('#servicesRequests')).toContainText('Afi');
+  await expect(page.locator('#servicesRequests')).toContainText('Demandes à confirmer');
+  await expect(page.locator('#servicesDay')).toContainText('Mireille');
+  await expect(page.locator('#servicesDay')).not.toContainText('Afi');
+  await expect(page.locator('#statCashDetail')).not.toContainText('Touche ');
+  const stock = page.locator('#statLowStock');
+  await expect(stock).toHaveText(/^\d+$/);
+  const red = (await page.locator('#statLowStockCard').getAttribute('class'))!.includes('home-stat-alert');
+  expect(red).toBe(Number(await stock.textContent()) > 0);
+  await page.locator('#servicesRequests').scrollIntoViewIfNeeded();
+  await page.screenshot(shot('r3-demandes'));
+});

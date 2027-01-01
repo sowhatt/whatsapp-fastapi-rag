@@ -21,7 +21,9 @@
   // Même accueil que la vente : on y ajoute seulement ce qui est propre au service.
   home.querySelector('.home-hero').after($('servicesOther'), $('servicesWalkIn'));
   home.querySelector('.home-stats').prepend($('statAppointmentsCard'), $('statQuotesCard'));
-  home.querySelector('.home-actions').closest('.home-section').before($('servicesDay'));
+  home.querySelector('.home-actions').closest('.home-section').before($('servicesRequests'), $('servicesDay'));
+  const eyebrow = home.querySelector('.home-hero .eyebrow');
+  const usualEyebrow = eyebrow.textContent;
   home.querySelector('.home-hero').after($('servicesAlert'));
   /** Couture : les tenues à livrer et la nouvelle commande d'abord. Ailleurs : le client qui attend. */
   function order(jobs) {
@@ -60,6 +62,8 @@
     $('quickCatalog').hidden = !on || $('moreProducts').hidden;
     $('quickOnline').hidden = !on || !window.whatzabiOnlineShop?.available();
     $('servicesWalkIn').querySelector('strong').textContent = walkInLabel();
+    // Le métier choisi se lit sur l'accueil : c'est lui qui décide des écrans.
+    eyebrow.textContent = on ? `${usualEyebrow} · ${S.trade().label}` : usualEyebrow;
 
     const mine = data?.scope === scope() ? data : null;
     const today = on && can('report.read') ? mine?.money?.activity : null;
@@ -88,9 +92,11 @@
     }
     void alertCard(on);
 
-    $('servicesList').innerHTML = requests.map((a) => window.whatzabiAgenda.card(a, true)).join('')
-      + ([...items, ...done].map((a) => window.whatzabiAgenda.card(a)).join('')
-      || (mine?.items ? '<p class="card muted">Aucun rendez-vous aujourd’hui.</p>' : ''));
+    // Une demande peut être pour un autre jour : elle a sa propre liste.
+    $('servicesRequests').hidden = !sells || !requests.length;
+    $('servicesRequestList').innerHTML = requests.map((a) => window.whatzabiAgenda.card(a, true)).join('');
+    $('servicesList').innerHTML = [...items, ...done].map((a) => window.whatzabiAgenda.card(a)).join('')
+      || (mine?.items ? '<p class="card muted">Aucun rendez-vous aujourd’hui.</p>' : '');
   }
 
   /** Une réservation sans sonnerie est une cliente perdue : on propose l'alerte tant qu'elle n'est pas activée. */
@@ -190,7 +196,7 @@
   $('statQuotesCard').addEventListener('click', () => showTab('quotes'));
   for (const id of ['statAppointmentsCard', 'servicesAgenda']) $(id).addEventListener('click', () => showTab('agenda'));
   $('servicesTrade').addEventListener('click', () => $('moreSettings').click());
-  $('servicesList').addEventListener('click', (event) =>
+  for (const id of ['servicesList', 'servicesRequestList']) $(id).addEventListener('click', (event) =>
     void window.whatzabiAgenda.act(event, [...(data?.items || []), ...(data?.requests || [])]));
 
   const baseShowTab = window.showTab;
