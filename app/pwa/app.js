@@ -1370,9 +1370,13 @@ function render() {
     : categoryScoped;
 
   if ($('productSearchCount')) {
-    $('productSearchCount').textContent =
-      filteredProducts.length +
-      (filteredProducts.length > 1 ? ' produits' : ' produit');
+    const services = filteredProducts.filter((product) => product.service).length;
+    const goods = filteredProducts.length - services;
+    $('productSearchCount').textContent = [
+      services ? `${services} service${services > 1 ? 's' : ''}` : '',
+      goods || !services ? `${goods} produit${goods > 1 ? 's' : ''}` : '',
+    ].filter(Boolean).join(', ');
+    window.whatzabiServices?.stockBlocks();
   }
 
   $('productList').innerHTML = filteredProducts.length

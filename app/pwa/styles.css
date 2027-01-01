@@ -2729,6 +2729,8 @@ body.offline-started .express-voice-hint{display:none}
 .services-walk-in strong{font-size:18px}
 .services-walk-in small{font-size:14px;font-weight:500}
 .services-walk-icon{font-size:30px;line-height:1}
+.services-walk-in.second{min-height:60px;background:#fff;color:#7a2a86;border:1px solid #d8cfe0}
+#products.only-services :is(#productStockIntelligenceLink,#criticalStockList,#barcodeEngineCard){display:none}
 .more-menu-link{text-decoration:none;font-weight:750}
 .walk-in-list{display:grid;gap:8px}
 .walk-in-list .walk-in-item{margin:0;display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:60px;background:#f3f8f7;color:#17302d;text-align:left}

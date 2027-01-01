@@ -35,25 +35,25 @@
   async function refresh() {
     if (!supported) {
       say(isIOS && !standalone
-        ? "Sur iPhone : ajoute d'abord l'app à l'écran d'accueil (Partager → Sur l'écran d'accueil)."
+        ? "Sur iPhone : ajoutez d'abord l'app à l'écran d'accueil (Partager → Sur l'écran d'accueil)."
         : "Ce navigateur ne gère pas les notifications.");
       return;
     }
     if (isIOS && !standalone) {
-      say("Ajoute l'app à l'écran d'accueil (Partager → Sur l'écran d'accueil), puis rouvre-la ici.");
+      say("Ajoutez l'app à l'écran d'accueil (Partager → Sur l'écran d'accueil), puis rouvrez-la ici.");
       return;
     }
     if (Notification.permission === 'denied') {
-      say('Bloquées dans les réglages du téléphone : autorise-les pour Whatzabi.');
+      say('Bloquées dans les réglages du téléphone : autorisez-les pour Whatzabi.');
       return;
     }
     try {
       const { sub } = await currentSubscription();
       if (sub && Notification.permission === 'granted') {
         try { await sendToServer(sub); } catch (e) { /* hors ligne : on réessaiera */ }
-        say('Activées sur cet appareil. Touche pour désactiver.');
+        say('Activées sur cet appareil. Touchez pour désactiver.');
       } else {
-        say('Désactivées. Touche pour recevoir les alertes.');
+        say('Désactivées. Touchez pour recevoir les alertes.');
       }
     } catch (e) {
       say('Indisponibles pour le moment.');
@@ -75,13 +75,13 @@
       const info = await api('/pwa/push/public-key');
       if (!info || !info.enabled) { say("Pas encore disponibles sur le serveur."); return; }
       const permission = await Notification.requestPermission();
-      if (permission !== 'granted') { say('Refusées. Tu peux les autoriser dans les réglages du téléphone.'); return; }
+      if (permission !== 'granted') { say('Refusées. Vous pouvez les autoriser dans les réglages du téléphone.'); return; }
       const created = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(info.public_key) });
       await sendToServer(created);
-      say('Activées sur cet appareil. Touche pour désactiver.');
+      say('Activées sur cet appareil. Touchez pour désactiver.');
       try { await api('/pwa/push/test', { method: 'POST' }); } catch (e) { /* l'essai est facultatif */ }
     } catch (e) {
-      say("Impossible d'activer les notifications. Réessaie.");
+      say("Impossible d'activer les notifications. Réessayez.");
     } finally {
       busy = false;
     }

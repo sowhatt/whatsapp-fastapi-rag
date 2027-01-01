@@ -59,6 +59,7 @@
     try {
       const data = await api('/pwa/settings/commerce');
       apply(data.business_type || 'general_retail');
+      render();
     } catch { apply('general_retail'); }
   }
 
@@ -77,6 +78,10 @@
     write('type', '1');
     apply(type);
   }
+
+  // Déjà choisi sur un autre appareil ou dans les paramètres : ne pas le redemander ici,
+  // un seul toucher changerait le métier de toute la boutique.
+  const chosen = () => read('type') === '1' || currentType !== 'general_retail';
 
   function closeSheet() { document.getElementById('onboardingSheet')?.remove(); }
 
@@ -99,7 +104,7 @@
       <p class="muted">Whatzabi s'adapte : catégories, unités et vocabulaire.</p></div>
       <button type="button" class="ghost" data-onb-close aria-label="Fermer">✕</button></div>
       <div class="onb-types">${TYPES.map(([key, icon, label]) => `
-        <button type="button" class="onb-type${key === currentType && read('type') ? ' active' : ''}" data-onb-type="${key}">
+        <button type="button" class="onb-type${key === currentType && chosen() ? ' active' : ''}" data-onb-type="${key}">
           <span aria-hidden="true">${icon}</span><strong>${esc(label)}</strong></button>`).join('')}</div>`);
     box.addEventListener('click', async (event) => {
       if (event.target === box || event.target.closest('[data-onb-close]')) return closeSheet();
@@ -152,9 +157,9 @@
   function steps() {
     const products = Array.isArray(state.products) ? state.products : [];
     return [
-      { key: 'type', label: 'Choisir mon activité', done: read('type') === '1', run: openTypeSheet },
+      { key: 'type', label: 'Choisir mon activité', done: chosen(), run: openTypeSheet },
       { key: 'cats', label: 'Mes catégories', done: (state.categories || []).length > 0,
-        run: () => (read('type') === '1' ? openCategorySheet() : openTypeSheet()) },
+        run: () => (chosen() ? openCategorySheet() : openTypeSheet()) },
       { key: 'products', label: window.whatzabiServices?.active() ? 'Ajouter mes services' : 'Ajouter mes produits', done: products.length > 0,
         run: () => document.querySelector('[data-open-tab="products"]')?.click() },
       { key: 'push', label: 'Activer le bilan de 19h',

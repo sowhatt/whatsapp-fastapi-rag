@@ -507,6 +507,8 @@ def generate_internal_barcode(product_id: int, db: Session = Depends(get_db),
     product = db.query(Product).filter(Product.id == product_id, Product.merchant_id == merchant_id).first()
     if product is None:
         raise HTTPException(404, 'Produit introuvable')
+    if is_service(db, product.id):
+        raise HTTPException(400, 'Un service n’a pas de code-barres.')
     try:
         return generate(product, merchant_id, db)
     except Exception:
@@ -548,6 +550,7 @@ def generate_internal_barcodes(payload: InternalBarcodeBatch, db: Session = Depe
     if payload.product_ids:
         query = query.filter(Product.id.in_(payload.product_ids))
     coded = {pid for (pid,) in db.query(ProductBarcode.product_id).filter(ProductBarcode.merchant_id == merchant_id)}
+    coded |= {pid for (pid,) in db.query(ServiceSheet.product_id)}  # un service ne s'étiquette pas
     created = []
     for product in query.order_by(Product.id).all():
         if product.id in coded:

@@ -22,8 +22,18 @@
   home.querySelector('.home-hero').after($('servicesOther'), $('servicesWalkIn'));
   home.querySelector('.home-stats').prepend($('statAppointmentsCard'), $('statQuotesCard'));
   home.querySelector('.home-actions').closest('.home-section').before($('servicesDay'));
-  $('servicesWalkIn').after($('servicesDeliveries'));
   home.querySelector('.home-hero').after($('servicesAlert'));
+  /** Couture : les tenues à livrer et la nouvelle commande d'abord. Ailleurs : le client qui attend. */
+  function order(jobs) {
+    const [first, last] = jobs ? [$('servicesDeliveries'), $('servicesWalkIn')] : [$('servicesWalkIn'), $('servicesDeliveries')];
+    $('servicesWalkIn').classList.toggle('second', jobs);
+    const before = jobs ? $('servicesAlert') : $('servicesOther');
+    if (jobs ? first.nextElementSibling !== before : before.nextElementSibling !== first) {
+      if (jobs) before.before(first); else before.after(first);
+    }
+    const anchor = jobs ? $('servicesOther') : first;
+    if (anchor.nextElementSibling !== last) anchor.after(last);
+  }
   $('quickAddSale').after($('quickAppointment'), $('quickQuote'));
   $('quickAddSale').parentElement.append($('quickCatalog'), $('quickOnline'));
 
@@ -70,6 +80,7 @@
 
     const jobs = D.active();
     $('servicesDeliveries').hidden = !jobs;
+    order(Boolean(jobs));
     if (jobs) {
       $('servicesDeliveriesTitle').textContent = D.title();
       $('servicesDeliveriesInfo').textContent = mine ? D.summary() : '';

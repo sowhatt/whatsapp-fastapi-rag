@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Whatzabi</title>
   <link rel="manifest" href="/auth/manifest.webmanifest">
-  <link rel="stylesheet" href="/auth/styles.css?v=77-mesures-20261231">
+  <link rel="stylesheet" href="/auth/styles.css?v=78-retours-20270101">
   <link rel="stylesheet" href="/auth/express-sale.css?v=7-categories-20261208">
 </head>
 <body>
@@ -745,7 +745,7 @@
             <span class="settings-card-icon">🏪</span>
             <div>
               <h3>Mon commerce</h3>
-              <small>Identité et profil de ton activité</small>
+              <small>Identité et profil de votre activité</small>
             </div>
           </div>
 
@@ -1788,7 +1788,7 @@
             <label class="field field-wide">
               <span>Catégorie</span>
               <input id="productCategory" list="categoryOptions" placeholder="Ex. Femme, Homme, Boissons" autocomplete="off" maxlength="100">
-              <small class="muted">Sert à classer les produits à la vente. Tape une nouvelle catégorie pour la créer.</small>
+              <small class="muted">Sert à classer les produits à la vente. Tapez une nouvelle catégorie pour la créer.</small>
             </label>
 
             <label class="field">
@@ -1835,7 +1835,7 @@
                 <option value="tas">tas</option>
               </select>
               <input id="productUnit" placeholder="Ou saisir une autre unité" value="unité" aria-describedby="productUnitHelp" required>
-              <small id="productUnitHelp" class="muted">Choisis une unité ou saisis la tienne.</small>
+              <small id="productUnitHelp" class="muted">Choisissez une unité ou saisissez la vôtre.</small>
             </div>
 
             <input id="productType" type="hidden">
@@ -1958,7 +1958,7 @@
           <div class="product-stock-search-head">
             <div>
               <span class="eyebrow">Catalogue</span>
-              <h3>Rechercher dans le stock</h3>
+              <h3 id="productSearchTitle">Rechercher dans le stock</h3>
             </div>
             <strong id="productSearchCount">0 produit</strong>
           </div>
@@ -2267,34 +2267,34 @@
   <script src="/auth/quick-auth.js?v=2" defer></script>
   <script src="/auth/passkeys.js?v=1" defer></script>
   <script src="/auth/offline-start.js?v=1-horsligne-20261229" defer></script>
-  <script src="/auth/app.js?v=90-atelier-20261231" defer></script>
+  <script src="/auth/app.js?v=91-retours-20270101" defer></script>
   <script src="/auth/categories.js?v=1-categories-20261208" defer></script>
   <script src="/auth/product-categories.js?v=1-classement-20261215" defer></script>
   <script src="/auth/customer-statement.js?v=2-mesures-20261231" defer></script>
-  <script src="/auth/onboarding.js?v=2-metiers-20261231" defer></script>
+  <script src="/auth/onboarding.js?v=3-retours-20270101" defer></script>
   <script src="/auth/offline-sales.js?v=5-recu-20261229" defer></script>
   <script src="/auth/retail.js?v=1-detail-20261229" defer></script>
   <script src="/auth/smart-catalog.js?v=51-categories-20261208" defer></script>
   <script src="/auth/express-sale.js?v=29-metiers-20261231" defer></script>
   <script src="/auth/pending-sales.js?v=1-recu-20261229" defer></script>
-  <script src="/auth/unit-picker.js?v=1-unites-20261119" defer></script>
-  <script src="/auth/labels.js?v=2-roles-20261121" defer></script>
+  <script src="/auth/unit-picker.js?v=2-retours-20270101" defer></script>
+  <script src="/auth/labels.js?v=3-retours-20270101" defer></script>
   <script src="/auth/calculator.js?v=2-calculatrice-20261119" defer></script>
   <script src="/auth/purchases.js?v=34-metiers-20261231" defer></script>
   <script src="/auth/team.js?v=1-equipe-20261123" defer></script>
   <script src="/auth/price-changes.js?v=2-prix-20261125" defer></script>
   <script src="/auth/price-requests.js?v=1-demandes-20261125" defer></script>
-  <script src="/auth/push.js?v=3-alertes-20261231" defer></script>
+  <script src="/auth/push.js?v=4-retours-20270101" defer></script>
   <script src="/auth/cash-register.js?v=4-accueil-20261123" defer></script>
   <script src="/auth/inventory.js?v=6-services-20261231" defer></script>
   <script src="/auth/activity.js?v=1-journal-20261219" defer></script>
-  <script src="/auth/services.js?v=4-atelier-20261231" defer></script>
+  <script src="/auth/services.js?v=5-retours-20270101" defer></script>
   <script src="/auth/agenda.js?v=3-atelier-20261231" defer></script>
   <script src="/auth/deliveries.js?v=3-atelier-20261231" defer></script>
   <script src="/auth/location.js?v=1-atelier-20261231" defer></script>
   <script src="/auth/measures.js?v=2-mesures-20261231" defer></script>
   <script src="/auth/quotes.js?v=5-mesures-20261231" defer></script>
-  <script src="/auth/metiers.js?v=6-atelier-20261231" defer></script>
+  <script src="/auth/metiers.js?v=7-retours-20270101" defer></script>
   <script src="/auth/online-shop.js?v=3-atelier-20261231" defer></script>
 
 
@@ -2420,7 +2420,7 @@
     <button id="categoryManagerClose" class="voice-close" type="button" aria-label="Fermer">×</button>
     <span class="eyebrow">Produits</span>
     <h2 id="categoryManagerTitle">Catégories</h2>
-    <p class="muted small">Range ton catalogue : par exemple Homme, Femme, Garçon, Fille.</p>
+    <p class="muted small">Rangez votre catalogue : par exemple Homme, Femme, Garçon, Fille.</p>
     <div class="pcat-new">
       <input id="categoryNewName" type="text" maxlength="100" placeholder="Nouvelle catégorie" autocomplete="off" aria-label="Nouvelle catégorie">
       <button id="categoryNewAdd" type="button">Ajouter</button>

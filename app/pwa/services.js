@@ -5,6 +5,7 @@
   let loading = null;
   let mode = 'service';
   let editing = null;
+  let drawnTrade = null;
   let supplies = [];
 
   const active = () => Boolean(desk?.is_service_trade);
@@ -40,9 +41,17 @@
     $('productCreateCard').classList.toggle('desk-off', form && mode === 'service');
     document.querySelectorAll('[data-service-mode]').forEach((button) =>
       button.setAttribute('aria-pressed', String(button.dataset.serviceMode === mode)));
-    if (form && mode === 'service' && !$('serviceForm')) drawForm();
+    // Métier changé : la fiche vierge suit ; une modification en cours est gardée.
+    if (form && mode === 'service' && (!$('serviceForm') || (!editing && drawnTrade !== desk.trade))) drawForm();
+    stockBlocks();
     $('moreServicesApp').hidden = !on || document.body.dataset.app === 'services';
     window.dispatchEvent(new Event('whatzabi:trade'));
+  }
+
+  /** Aucun produit : les blocs de stock et de codes-barres n'ont rien à montrer. */
+  function stockBlocks() {
+    $('products').classList.toggle('only-services', active() && !(state.products || []).some((p) => !p.service));
+    $('productSearchTitle').textContent = active() ? 'Rechercher un service ou un produit' : 'Rechercher dans le stock';
   }
 
   function setMode(next) {
@@ -58,7 +67,7 @@
     const chosen = desk.trades[$('settingsBusinessType').value];
     if (!chosen) { help.textContent = 'Whatzabi adapte ses écrans à votre activité.'; return; }
     const fields = chosen.service_fields.map((f) => f.label.toLowerCase().replace(/ \?$/, ''));
-    help.textContent = `Vos services auront une durée, un lieu${fields.length ? ', ' + fields.join(', ') : ''} et un coût calculé avec votre temps. L’agenda et les devis apparaissent dans « Plus ». Vous pouvez aussi vendre des produits. « Ouvrir Whatzabi Service », dans « Plus », montre l’écran fait pour votre métier.`;
+    help.textContent = `Vos services auront une durée, un lieu${fields.length ? ', ' + fields.join(', ') : ''} et un coût calculé avec votre temps. L’agenda et les devis apparaissent dans « Plus ». Vous pouvez aussi vendre des produits.${document.body.dataset.app === 'services' ? '' : ' « Ouvrir Whatzabi Service », dans « Plus », montre l’écran fait pour votre métier.'}`;
   }
 
   // ---------- Champs générés ----------
@@ -84,6 +93,7 @@
   // ---------- Fiche service ----------
 
   function drawForm() {
+    drawnTrade = desk.trade;
     const service = editing?.service;
     const t = trade(service?.trade);
     const minutes = service?.duration_minutes ?? t.default_minutes;
@@ -279,7 +289,7 @@
   const photo = (product) => (window.whatzabiOnlineShop?.available()
     ? `<button type="button" class="ghost product-stock-action" data-photo-of="${product.id}">📷 Photo</button>` : '');
   window.whatzabiServices = {
-    active, load, explainTrade, trade, duration, dialog, onSubmit, customerFields, wireCustomer, customerId, fieldHtml, readFields,
+    active, load, explainTrade, trade, duration, dialog, onSubmit, customerFields, wireCustomer, customerId, fieldHtml, readFields, stockBlocks,
     desk: () => desk,
     setDesk: (data) => { desk = data; },
     mode: setMode,

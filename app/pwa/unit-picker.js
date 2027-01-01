@@ -86,7 +86,7 @@
     const preset = document.getElementById('productUnitPreset');
     if (preset) preset.hidden = true; // remplacé par la liste unique
     const help = document.getElementById('productUnitHelp');
-    if (help) help.textContent = 'Choisis l’unité dans la liste, ou « Autre unité… » pour en écrire une.';
+    if (help) help.textContent = 'Choisissez l’unité dans la liste, ou « Autre unité… » pour en écrire une.';
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   window.whatzabiUnitPicker = { enhance };

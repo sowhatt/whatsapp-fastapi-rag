@@ -38,7 +38,8 @@
     return index;
   }
 
-  const products = () => (typeof state !== 'undefined' && state?.products) || [];
+  // Un service ne s'étiquette pas.
+  const products = () => ((typeof state !== 'undefined' && state?.products) || []).filter((p) => !p.service);
   const canRead = () => typeof can === 'function' && can('product.read');
   const canWrite = () => typeof can === 'function' && can('product.barcode');
 
@@ -71,7 +72,7 @@
       const result = await api('/pwa/product-barcodes/generate', { method: 'POST', body: JSON.stringify({}) });
       await loadIndex(true);
       el('barcodeEngineStatus').textContent = result.count
-        ? `${result.count} code(s)-barres créé(s). Tu peux imprimer les étiquettes.`
+        ? `${result.count} code(s)-barres créé(s). Vous pouvez imprimer les étiquettes.`
         : 'Tous les produits avaient déjà un code-barres.';
       toast(result.count ? `${result.count} code(s)-barres créé(s)` : 'Aucun code à créer');
     } catch (error) {
@@ -88,7 +89,7 @@
       const code = index?.byProduct.get(p.id)?.find((c) => /^\d{13}$/.test(c)) || index?.byProduct.get(p.id)?.[0];
       return `<label class="barcode-print-row">
         <input type="checkbox" data-print-product="${p.id}" ${code ? '' : 'disabled'}>
-        <span>${esc(p.name)}<small>${code ? esc(code) : 'Pas encore de code : génère-le d’abord'}</small></span>
+        <span>${esc(p.name)}<small>${code ? esc(code) : 'Pas encore de code : générez-le d’abord'}</small></span>
         <input type="number" min="1" max="200" value="1" data-print-qty="${p.id}" aria-label="Nombre d’étiquettes" ${code ? '' : 'disabled'}>
       </label>`;
     }).join('') || '<p class="muted">Aucun produit.</p>';
@@ -105,7 +106,7 @@
   }
   function updateSummary() {
     const total = selection().reduce((s, x) => s + x.qty, 0);
-    el('barcodePrintSummary').textContent = total ? `${total} étiquette(s) à imprimer.` : 'Coche les produits à étiqueter.';
+    el('barcodePrintSummary').textContent = total ? `${total} étiquette(s) à imprimer.` : 'Cochez les produits à étiqueter.';
     el('barcodePrintGo').disabled = !total;
   }
 
@@ -143,7 +144,7 @@
     if (!items.length) return;
     const html = labelsHtml(items, el('barcodeFormat').value, el('barcodeWithPrice').value === '1');
     const win = window.open('', '_blank');
-    if (!win) return toast('Autorise l’ouverture de fenêtres pour imprimer.');
+    if (!win) return toast('Autorisez l’ouverture de fenêtres pour imprimer.');
     win.document.open(); win.document.write(html); win.document.close();
     dialog.close();
   });

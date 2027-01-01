@@ -356,3 +356,13 @@ def test_measures_stay_on_the_customer_and_past_orders_do_not_change(db, monkeyp
 def test_a_quote_without_measures_creates_no_customer(db):
     quote(db)
     assert db.query(Customer).count() == 0
+
+
+def test_a_service_gets_no_barcode(db):
+    from app.routers.products import InternalBarcodeBatch, generate_internal_barcode, generate_internal_barcodes
+    service = braids(db)
+    made = generate_internal_barcodes(InternalBarcodeBatch(), db, None)
+    assert [row["name"] for row in made["created"]] == ["Gel"]
+    with pytest.raises(HTTPException) as refused:
+        generate_internal_barcode(service["id"] if isinstance(service, dict) else service.id, db, None)
+    assert refused.value.status_code == 400
